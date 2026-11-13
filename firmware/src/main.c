@@ -20,6 +20,7 @@
 #include "audio/audio_clock.h"
 #include "audio/audio_config.h"
 #include "audio/event_queue.h"
+#include "audio/harmonic_field.h"
 #include "audio/harmonic_performer.h"
 #include "audio/harmonic_voice.h"
 #include "audio/i2s_out.h"
@@ -73,6 +74,14 @@ typedef enum {
     CONTROL_SUSTAIN,
     CONTROL_HARMONIC_MODE,
     CONTROL_GLIDE,
+    CONTROL_OSC2_RATIO,
+    CONTROL_DISSONANCE,
+    CONTROL_ROOT,
+    CONTROL_SCALE,
+    CONTROL_QUANTIZE,
+    CONTROL_USER_SCALE,
+    CONTROL_RANGE_LOW,
+    CONTROL_RANGE_HIGH,
 } control_type_t;
 
 typedef struct {
@@ -105,6 +114,7 @@ typedef struct {
     uint8_t harmonic_gate_voices;
     uint16_t harmonic_glide_ms;
     uint16_t harmonic_filter_env_q15;
+    harmonic_field_t harmonic_field;
 } audio_stats_t;
 
 static QueueHandle_t s_control_queue;
@@ -153,6 +163,11 @@ static bool queue_control(control_type_t type, int32_t value)
     return xQueueSend(s_control_queue, &msg, 0) == pdTRUE;
 }
 
+static void clear_note_map(int8_t *map)
+{
+    memset(map, 0xff, 128u * sizeof(map[0]));
+}
+
 #define HARMONIC_VOICE_LOOP(performer)                                     \
     for (uint8_t voice_index = 0u;                                          \
          voice_index < harmonic_performer_capacity(performer);              \
@@ -166,6 +181,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
                           uint32_t deadline_misses, uint32_t click_count,
                           uint16_t metronome_level_q15, bool tone_enabled,
                           harmonic_performer_t *performer,
+                          harmonic_field_t *field,
                           const transport_t *transport,
                           const event_queue_t *events)
 {
@@ -197,6 +213,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     s_stats.harmonic_gate_voices = harmonic_performer_gate_voices(performer);
     s_stats.harmonic_glide_ms =
         (uint16_t)harmonic_performer_glide_ms(performer);
+    s_stats.harmonic_field = *field;
     for (uint8_t i = 0u; i < harmonic_performer_capacity(performer); ++i) {
         const harmonic_voice_t *voice =
             harmonic_performer_voice(performer, i);
@@ -259,6 +276,11 @@ static void audio_task(void *arg)
     harmonic_performer_t harmonic;
     harmonic_performer_init(&harmonic, DRIFT_SAMPLE_RATE);
 
+    harmonic_field_t field;
+    harmonic_field_init(&field);
+    int8_t note_map[128];
+    clear_note_map(note_map);
+
     transport_t transport;
     transport_init(&transport, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
     event_queue_init(&s_events);
@@ -285,6 +307,7 @@ static void audio_task(void *arg)
             case CONTROL_STOP:
                 transport_stop(&transport, &s_events, block_start);
                 harmonic_performer_all_notes_off(&harmonic);
+                clear_note_map(note_map);
                 break;
             case CONTROL_TEMPO:
                 transport_set_bpm(&transport, &s_events, (uint32_t)msg.value,
@@ -302,17 +325,40 @@ static void audio_task(void *arg)
                 metronome_set_level_q15(&metronome, msg.value);
                 metronome_level_q15 = (uint16_t)msg.value;
                 break;
-            case CONTROL_NOTE_ON:
-                harmonic_performer_note_on(&harmonic,
-                                       (uint8_t)(msg.value & 0x7f),
-                                       (uint8_t)((msg.value >> 8) & 0x7f));
+            case CONTROL_NOTE_ON: {
+                uint8_t raw = (uint8_t)(msg.value & 0x7f);
+                uint8_t note = harmonic_field_select_note(&field, raw);
+                if (note <= 127u) {
+                    note_map[raw] = (int8_t)note;
+                    harmonic_performer_note_on(
+                        &harmonic, note,
+                        (uint8_t)((msg.value >> 8) & 0x7f));
+                }
                 break;
-            case CONTROL_NOTE_OFF:
-                harmonic_performer_note_off(&harmonic,
-                                       (uint8_t)(msg.value & 0x7f));
+            }
+            case CONTROL_NOTE_OFF: {
+                uint8_t raw = (uint8_t)(msg.value & 0x7f);
+                int8_t selected = note_map[raw];
+                note_map[raw] = -1;
+                if (selected < 0) {
+                    break;
+                }
+                bool still_held = false;
+                for (uint8_t i = 0u; i < 128u; ++i) {
+                    if (note_map[i] == selected) {
+                        still_held = true;
+                        break;
+                    }
+                }
+                if (!still_held) {
+                    harmonic_performer_note_off(&harmonic,
+                                                (uint8_t)selected);
+                }
                 break;
+            }
             case CONTROL_ALL_NOTES_OFF:
                 harmonic_performer_all_notes_off(&harmonic);
+                clear_note_map(note_map);
                 break;
             case CONTROL_PITCH_BEND:
                 HARMONIC_VOICE_LOOP(&harmonic)
@@ -445,6 +491,49 @@ static void audio_task(void *arg)
                 harmonic_performer_set_glide_ms(&harmonic,
                                                 (uint32_t)msg.value);
                 break;
+            case CONTROL_OSC2_RATIO:
+                HARMONIC_VOICE_LOOP(&harmonic)
+                    harmonic_voice_set_osc2_ratio(voice,
+                                                  (uint8_t)msg.value);
+                break;
+            case CONTROL_DISSONANCE:
+                HARMONIC_VOICE_LOOP(&harmonic)
+                    harmonic_voice_set_dissonance_cents(voice,
+                                                        (uint8_t)msg.value);
+                break;
+            case CONTROL_ROOT:
+                harmonic_field_set_root(&field, (uint8_t)msg.value);
+                harmonic_performer_all_notes_off(&harmonic);
+                clear_note_map(note_map);
+                break;
+            case CONTROL_SCALE:
+                harmonic_field_set_scale(&field, (uint8_t)msg.value);
+                harmonic_performer_all_notes_off(&harmonic);
+                clear_note_map(note_map);
+                break;
+            case CONTROL_QUANTIZE:
+                harmonic_field_set_quantize(&field, msg.value != 0);
+                harmonic_performer_all_notes_off(&harmonic);
+                clear_note_map(note_map);
+                break;
+            case CONTROL_USER_SCALE:
+                harmonic_field_set_user_degrees(&field,
+                                                (uint16_t)msg.value);
+                harmonic_performer_all_notes_off(&harmonic);
+                clear_note_map(note_map);
+                break;
+            case CONTROL_RANGE_LOW:
+                harmonic_field_set_range(&field, (uint8_t)msg.value,
+                                         harmonic_field_high(&field));
+                harmonic_performer_all_notes_off(&harmonic);
+                clear_note_map(note_map);
+                break;
+            case CONTROL_RANGE_HIGH:
+                harmonic_field_set_range(&field, harmonic_field_low(&field),
+                                         (uint8_t)msg.value);
+                harmonic_performer_all_notes_off(&harmonic);
+                clear_note_map(note_map);
+                break;
             }
         }
 
@@ -494,7 +583,7 @@ static void audio_task(void *arg)
             publish_stats(audio_clock_frames(&clock), render_us_total, blocks,
                           render_us_max, deadline_misses, click_count,
                           metronome_level_q15, tone_enabled, &harmonic,
-                          &transport, &s_events);
+                          &field, &transport, &s_events);
         }
     }
 }
@@ -522,7 +611,7 @@ static void build_state(drift_state_t *state)
         avg_us = 65535u;
     }
 
-    state->schema = 4u;
+    state->schema = 5u;
     state->bpm = (uint16_t)stats.bpm;
     state->metronome_level_q15 = stats.metronome_level_q15;
     if (stats.transport_running) {
@@ -627,6 +716,18 @@ static void build_state(drift_state_t *state)
     state->harmonic_capacity = stats.harmonic_capacity;
     state->harmonic_gate_voices = stats.harmonic_gate_voices;
     state->harmonic_glide_ms = stats.harmonic_glide_ms;
+    state->osc2_ratio = stats.harmonic.osc2_ratio;
+    state->harmonic_dissonance_cents = stats.harmonic.dissonance_cents;
+    state->harmonic_root = harmonic_field_root(&stats.harmonic_field);
+    state->harmonic_scale = harmonic_field_scale(&stats.harmonic_field);
+    state->harmonic_quantize =
+        harmonic_field_quantize(&stats.harmonic_field) ? 1u : 0u;
+    state->harmonic_range_low =
+        harmonic_field_low(&stats.harmonic_field);
+    state->harmonic_range_high =
+        harmonic_field_high(&stats.harmonic_field);
+    state->harmonic_user_scale =
+        harmonic_field_user_degrees(&stats.harmonic_field);
 }
 
 static bool protocol_submit(const drift_command_t *command)
@@ -721,6 +822,22 @@ static bool protocol_submit(const drift_command_t *command)
         return queue_control(CONTROL_HARMONIC_MODE, command->value);
     case DRIFT_PARAM_HARMONIC_GLIDE_MS:
         return queue_control(CONTROL_GLIDE, command->value);
+    case DRIFT_PARAM_OSC2_RATIO:
+        return queue_control(CONTROL_OSC2_RATIO, command->value);
+    case DRIFT_PARAM_HARMONIC_DISSONANCE_CENTS:
+        return queue_control(CONTROL_DISSONANCE, command->value);
+    case DRIFT_PARAM_HARMONIC_ROOT:
+        return queue_control(CONTROL_ROOT, command->value);
+    case DRIFT_PARAM_HARMONIC_SCALE:
+        return queue_control(CONTROL_SCALE, command->value);
+    case DRIFT_PARAM_HARMONIC_QUANTIZE:
+        return queue_control(CONTROL_QUANTIZE, command->value);
+    case DRIFT_PARAM_HARMONIC_USER_SCALE:
+        return queue_control(CONTROL_USER_SCALE, command->value);
+    case DRIFT_PARAM_HARMONIC_RANGE_LOW:
+        return queue_control(CONTROL_RANGE_LOW, command->value);
+    case DRIFT_PARAM_HARMONIC_RANGE_HIGH:
+        return queue_control(CONTROL_RANGE_HIGH, command->value);
     default:
         return false;
     }

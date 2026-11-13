@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 4,
+    schema: 5,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -85,6 +85,14 @@ function sampleState(overrides = {}) {
     harmonicCapacity: 2,
     harmonicGateVoices: 1,
     harmonicGlideMs: 2750,
+    osc2Ratio: 3,
+    harmonicDissonanceCents: 42,
+    harmonicRoot: 2,
+    harmonicScale: 4,
+    harmonicQuantize: 1,
+    harmonicRangeLow: 40,
+    harmonicRangeHigh: 88,
+    harmonicUserScale: 0x0ab5,
     ...overrides,
   };
 }
@@ -179,6 +187,14 @@ test("harmonic notes and parameters encode stable ids", async () => {
   await client.setParam(Core.PARAM.FILTER_CUTOFF_HZ, 4321);
   await client.setParam(Core.PARAM.HARMONIC_MODE, 2);
   await client.setParam(Core.PARAM.HARMONIC_GLIDE_MS, 2750);
+  await client.setParam(Core.PARAM.OSC2_RATIO, 3);
+  await client.setParam(Core.PARAM.HARMONIC_DISSONANCE_CENTS, 42);
+  await client.setParam(Core.PARAM.HARMONIC_ROOT, 2);
+  await client.setParam(Core.PARAM.HARMONIC_SCALE, 4);
+  await client.setParam(Core.PARAM.HARMONIC_QUANTIZE, 1);
+  await client.setParam(Core.PARAM.HARMONIC_USER_SCALE, 0x0ab5);
+  await client.setParam(Core.PARAM.HARMONIC_RANGE_LOW, 40);
+  await client.setParam(Core.PARAM.HARMONIC_RANGE_HIGH, 88);
 
   assert.equal(transport.frames[0].opcode, Core.OP.NOTE_ON);
   assert.deepEqual(Array.from(transport.frames[0].payload), [60, 100]);
@@ -196,12 +212,36 @@ test("harmonic notes and parameters encode stable ids", async () => {
   assert.equal(attack.getInt32(2, true), 5000);
   const cutoff = payloadView(transport.frames[6].payload);
   assert.equal(cutoff.getUint16(0, true), Core.PARAM.FILTER_CUTOFF_HZ);
-  const mode = payloadView(transport.frames[transport.frames.length - 2].payload);
+  const mode = payloadView(transport.frames[7].payload);
   assert.equal(mode.getUint16(0, true), Core.PARAM.HARMONIC_MODE);
   assert.equal(mode.getInt32(2, true), 2);
-  const glide = payloadView(transport.frames[transport.frames.length - 1].payload);
+  const glide = payloadView(transport.frames[8].payload);
   assert.equal(glide.getUint16(0, true), Core.PARAM.HARMONIC_GLIDE_MS);
   assert.equal(glide.getInt32(2, true), 2750);
+  const ratio = payloadView(transport.frames[9].payload);
+  assert.equal(ratio.getUint16(0, true), Core.PARAM.OSC2_RATIO);
+  assert.equal(ratio.getInt32(2, true), 3);
+  const dissonance = payloadView(transport.frames[10].payload);
+  assert.equal(dissonance.getUint16(0, true), Core.PARAM.HARMONIC_DISSONANCE_CENTS);
+  assert.equal(dissonance.getInt32(2, true), 42);
+  const root = payloadView(transport.frames[11].payload);
+  assert.equal(root.getUint16(0, true), Core.PARAM.HARMONIC_ROOT);
+  assert.equal(root.getInt32(2, true), 2);
+  const scale = payloadView(transport.frames[12].payload);
+  assert.equal(scale.getUint16(0, true), Core.PARAM.HARMONIC_SCALE);
+  assert.equal(scale.getInt32(2, true), 4);
+  const quantize = payloadView(transport.frames[13].payload);
+  assert.equal(quantize.getUint16(0, true), Core.PARAM.HARMONIC_QUANTIZE);
+  assert.equal(quantize.getInt32(2, true), 1);
+  const userScale = payloadView(transport.frames[14].payload);
+  assert.equal(userScale.getUint16(0, true), Core.PARAM.HARMONIC_USER_SCALE);
+  assert.equal(userScale.getInt32(2, true), 0x0ab5);
+  const rangeLow = payloadView(transport.frames[15].payload);
+  assert.equal(rangeLow.getUint16(0, true), Core.PARAM.HARMONIC_RANGE_LOW);
+  assert.equal(rangeLow.getInt32(2, true), 40);
+  const rangeHigh = payloadView(transport.frames[16].payload);
+  assert.equal(rangeHigh.getUint16(0, true), Core.PARAM.HARMONIC_RANGE_HIGH);
+  assert.equal(rangeHigh.getInt32(2, true), 88);
   assert.equal(cutoff.getInt32(2, true), 4321);
 
   assert.throws(() => client.noteOn(128, 1), /note and velocity/);
@@ -232,6 +272,14 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].harmonicCapacity, 2);
   assert.equal(states[0].harmonicGateVoices, 1);
   assert.equal(states[0].harmonicGlideMs, 2750);
+  assert.equal(states[0].osc2Ratio, 3);
+  assert.equal(states[0].harmonicDissonanceCents, 42);
+  assert.equal(states[0].harmonicRoot, 2);
+  assert.equal(states[0].harmonicScale, 4);
+  assert.equal(states[0].harmonicQuantize, 1);
+  assert.equal(states[0].harmonicRangeLow, 40);
+  assert.equal(states[0].harmonicRangeHigh, 88);
+  assert.equal(states[0].harmonicUserScale, 0x0ab5);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {
@@ -279,7 +327,10 @@ test("diagnostics formatting reports health and faults", () => {
   assert.equal(byLabel.get("Tempo").value, "137 BPM");
   assert.equal(byLabel.get("Running for").value, "1m 05.0s");
   assert.equal(byLabel.get("Note").value, "C4 (60)");
-  assert.equal(byLabel.get("Osc B").value, "Triangle 50%, +12 st -7 ct");
+  assert.equal(byLabel.get("Osc B").value, "Triangle 50%, 3:2 +12 st -7 ct");
+  assert.equal(byLabel.get("Dissonance").value, "42 ct");
+  assert.equal(byLabel.get("Field").value, "D Minor, quantized");
+  assert.equal(byLabel.get("Register").value, "E2..E6");
   assert.equal(byLabel.get("Underruns").value, "2");
   assert.equal(byLabel.get("Underruns").bad, true);
   assert.equal(byLabel.get("Queue overflows").value, "1");
@@ -311,4 +362,6 @@ test("tempo and level reject invalid local values", () => {
   assert.throws(() => client.setTempo(301), /tempo must be 30\.\.300/);
   assert.equal(Core.levelPercent(32767), 100);
   assert.equal(Core.levelPercent(0), 0);
+  assert.equal(Core.ratioName(3), "3:2");
+  assert.equal(Core.scaleName(6), "User");
 });

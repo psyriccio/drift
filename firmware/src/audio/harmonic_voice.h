@@ -21,6 +21,19 @@ typedef enum {
     HARMONIC_FILTER_HP = 2,
 } harmonic_filter_mode_t;
 
+typedef enum {
+    HARMONIC_RATIO_SEMITONES = 0,
+    HARMONIC_RATIO_UNISON = 1,
+    HARMONIC_RATIO_OCTAVE = 2,
+    HARMONIC_RATIO_FIFTH = 3,
+    HARMONIC_RATIO_FOURTH = 4,
+    HARMONIC_RATIO_MAJOR_THIRD = 5,
+    HARMONIC_RATIO_MINOR_THIRD = 6,
+    HARMONIC_RATIO_HARMONIC_SEVENTH = 7,
+    HARMONIC_RATIO_MAJOR_SECOND = 8,
+    HARMONIC_RATIO_COUNT = 9,
+} harmonic_ratio_t;
+
 typedef struct {
     int32_t level_q15;
     int16_t pan_q15;
@@ -30,6 +43,8 @@ typedef struct {
     int32_t osc2_level_q15;
     int8_t osc2_coarse;
     int16_t osc2_fine_cents;
+    uint8_t osc2_ratio;
+    uint8_t dissonance_cents;
     uint8_t osc1_wave;
     uint8_t osc2_wave;
     int16_t pitch_bend;
@@ -115,6 +130,9 @@ void harmonic_voice_set_osc2_level_q15(harmonic_voice_t *voice,
 void harmonic_voice_set_osc2_coarse(harmonic_voice_t *voice, int8_t semitones);
 void harmonic_voice_set_osc2_fine_cents(harmonic_voice_t *voice,
                                         int16_t cents);
+void harmonic_voice_set_osc2_ratio(harmonic_voice_t *voice, uint8_t ratio);
+void harmonic_voice_set_dissonance_cents(harmonic_voice_t *voice,
+                                         uint8_t cents);
 void harmonic_voice_set_osc1_wave(harmonic_voice_t *voice, uint8_t wave);
 void harmonic_voice_set_osc2_wave(harmonic_voice_t *voice, uint8_t wave);
 void harmonic_voice_set_pitch_bend(harmonic_voice_t *voice, int16_t bend);

@@ -118,6 +118,31 @@ static void test_oscillator_tuning(void)
     CHECK(sharp > 462.0 && sharp < 470.0);
 }
 
+static void test_ratio_intervals(void)
+{
+    harmonic_voice_t voice;
+    setup_single_oscillator(&voice, 0, 0, 0);
+    harmonic_voice_set_osc2_level_q15(&voice, 32767);
+    harmonic_voice_set_osc2_ratio(&voice, HARMONIC_RATIO_FIFTH);
+    double fifth = measure_frequency(&voice, 69u);
+    CHECK(fifth > 654.0 && fifth < 666.0);
+
+    setup_single_oscillator(&voice, 0, 0, 0);
+    harmonic_voice_set_osc2_level_q15(&voice, 32767);
+    harmonic_voice_set_osc2_ratio(&voice, HARMONIC_RATIO_MAJOR_THIRD);
+    double third = measure_frequency(&voice, 69u);
+    CHECK(third > 544.0 && third < 556.0);
+
+    setup_single_oscillator(&voice, 0, 0, 0);
+    harmonic_voice_set_osc2_level_q15(&voice, 32767);
+    harmonic_voice_set_osc2_ratio(&voice, HARMONIC_RATIO_HARMONIC_SEVENTH);
+    harmonic_voice_set_dissonance_cents(&voice, 100u);
+    harmonic_voice_note_on(&voice, 69u, 127u);
+    int32_t maximum = peak(&voice, DRIFT_SAMPLE_RATE / 2u);
+    CHECK(maximum > 1000);
+    CHECK(maximum <= 32767);
+}
+
 static void test_long_envelope(void)
 {
     harmonic_voice_t voice;
@@ -313,6 +338,7 @@ int main(void)
 {
     test_silence_and_bounds();
     test_oscillator_tuning();
+    test_ratio_intervals();
     test_long_envelope();
     test_click_free_transitions();
     test_note_stack_and_sustain();

@@ -148,6 +148,41 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           </label>
           <button id="allNotes" class="danger" disabled>All notes off</button>
         </div>
+        <div class="inline" style="margin-bottom:8px">
+          <label class="toggle">Root
+            <select id="root" disabled>
+              <option value="0">C</option>
+              <option value="1">C#</option>
+              <option value="2">D</option>
+              <option value="3">D#</option>
+              <option value="4">E</option>
+              <option value="5">F</option>
+              <option value="6">F#</option>
+              <option value="7">G</option>
+              <option value="8">G#</option>
+              <option value="9">A</option>
+              <option value="10">A#</option>
+              <option value="11">B</option>
+            </select>
+          </label>
+          <label class="toggle">Scale
+            <select id="scale" disabled>
+              <option value="0">Minor pentatonic</option>
+              <option value="1">Dorian</option>
+              <option value="2">Phrygian</option>
+              <option value="3">Major</option>
+              <option value="4">Minor</option>
+              <option value="5">Whole tone</option>
+              <option value="6">User</option>
+            </select>
+          </label>
+          <label class="toggle"><input id="quantize" type="checkbox" disabled> Quantize</label>
+        </div>
+        <div class="inline" style="margin-bottom:8px">
+          <label class="toggle">Low <input id="rangeLow" type="number" min="0" max="116" step="1" value="36" disabled></label>
+          <label class="toggle">High <input id="rangeHigh" type="number" min="11" max="127" step="1" value="96" disabled></label>
+        </div>
+        <div id="userScale" class="note-pads" style="margin-bottom:10px"></div>
         <div id="notePads" class="note-pads"></div>
         <div class="control-head" style="margin-top:10px">
           <label for="velocity">Velocity</label>
@@ -216,6 +251,17 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
             <option value="3">Square/PWM</option>
           </select>
           <input id="osc2Level" type="range" min="0" max="100" step="1" value="50" disabled>
+          <select id="osc2Ratio" disabled>
+            <option value="0">Semitones</option>
+            <option value="1">Ratio 1:1</option>
+            <option value="2">Ratio 2:1</option>
+            <option value="3">Ratio 3:2</option>
+            <option value="4">Ratio 4:3</option>
+            <option value="5">Ratio 5:4</option>
+            <option value="6">Ratio 6:5</option>
+            <option value="7">Ratio 7:4</option>
+            <option value="8">Ratio 9:8</option>
+          </select>
         </div>
         <div class="inline" style="margin-top:8px">
           <label class="toggle">Coarse
@@ -328,6 +374,15 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
+          <label for="dissonance">Dissonance</label>
+          <output id="dissonanceOut">0 ct</output>
+        </div>
+        <input id="dissonance" type="range" min="0" max="100" step="1" value="0" disabled>
+        <p class="hint">Spreads oscillator A and B apart for beating and clusters.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
           <label for="bend">Pitch bend</label>
           <output id="bendOut">0</output>
         </div>
@@ -373,7 +428,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 4;
+  const VERSION = 5;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 192;
@@ -428,6 +483,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     DRIFT_RATE_MILLIHZ: 0x021a,
     HARMONIC_MODE: 0x021b,
     HARMONIC_GLIDE_MS: 0x021c,
+    OSC2_RATIO: 0x021d,
+    HARMONIC_DISSONANCE_CENTS: 0x021e,
+    HARMONIC_ROOT: 0x021f,
+    HARMONIC_SCALE: 0x0220,
+    HARMONIC_QUANTIZE: 0x0221,
+    HARMONIC_USER_SCALE: 0x0222,
+    HARMONIC_RANGE_LOW: 0x0223,
+    HARMONIC_RANGE_HIGH: 0x0224,
   });
 
   const FLAGS = Object.freeze({
@@ -633,6 +696,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     view.setUint8(130, state.harmonicCapacity ?? 2);
     view.setUint8(131, state.harmonicGateVoices ?? 0);
     writeU16(view, 132, state.harmonicGlideMs ?? 0);
+    view.setUint8(134, state.osc2Ratio ?? 0);
+    view.setUint8(135, state.harmonicDissonanceCents ?? 0);
+    view.setUint8(136, state.harmonicRoot ?? 0);
+    view.setUint8(137, state.harmonicScale ?? 0);
+    view.setUint8(138, state.harmonicQuantize ?? 0);
+    view.setUint8(139, state.harmonicRangeLow ?? 36);
+    view.setUint8(140, state.harmonicRangeHigh ?? 96);
+    writeU16(view, 141, state.harmonicUserScale ?? 0x0ab5);
     return new Uint8Array(buffer);
   }
 
@@ -705,6 +776,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       harmonicCapacity: view.getUint8(130),
       harmonicGateVoices: view.getUint8(131),
       harmonicGlideMs: view.getUint16(132, true),
+      osc2Ratio: view.getUint8(134),
+      harmonicDissonanceCents: view.getUint8(135),
+      harmonicRoot: view.getUint8(136),
+      harmonicScale: view.getUint8(137),
+      harmonicQuantize: view.getUint8(138),
+      harmonicRangeLow: view.getUint8(139),
+      harmonicRangeHigh: view.getUint8(140),
+      harmonicUserScale: view.getUint16(141, true),
     };
   }
 
@@ -962,6 +1041,34 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     return "Sine";
   }
 
+  function ratioName(ratio) {
+    const names = [
+      "Semitones",
+      "1:1",
+      "2:1",
+      "3:2",
+      "4:3",
+      "5:4",
+      "6:5",
+      "7:4",
+      "9:8",
+    ];
+    return names[ratio] || "Semitones";
+  }
+
+  function scaleName(scale) {
+    const names = [
+      "Minor pentatonic",
+      "Dorian",
+      "Phrygian",
+      "Major",
+      "Minor",
+      "Whole tone",
+      "User",
+    ];
+    return names[scale] || "Minor pentatonic";
+  }
+
   function diagnosticGroups(state) {
     if (!state) {
       return [];
@@ -980,7 +1087,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           { label: "Pan", value: `${Math.round((state.harmonicPan / 32768) * 100)}%` },
           { label: "Attack / release", value: `${state.attackMs} / ${state.releaseMs} ms` },
           { label: "Osc A", value: `${waveName(state.osc1Wave)} ${levelPercent(state.osc1Level)}%` },
-          { label: "Osc B", value: `${waveName(state.osc2Wave)} ${levelPercent(state.osc2Level)}%, ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct` },
+          { label: "Osc B", value: `${waveName(state.osc2Wave)} ${levelPercent(state.osc2Level)}%, ${ratioName(state.osc2Ratio)} ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct` },
+          { label: "Dissonance", value: `${state.harmonicDissonanceCents} ct` },
+          { label: "Field", value: `${NOTE_NAMES[state.harmonicRoot]} ${scaleName(state.harmonicScale)}${state.harmonicQuantize ? ", quantized" : ", chromatic"}` },
+          { label: "Register", value: `${noteName(state.harmonicRangeLow)}..${noteName(state.harmonicRangeHigh)}` },
           { label: "Pitch bend", value: String(state.pitchBend) },
         ],
       },
@@ -1058,6 +1168,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     levelPercent,
     noteName,
     waveName,
+    ratioName,
+    scaleName,
   });
 })(globalThis);
 </script>
@@ -1078,6 +1190,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     notePads: document.getElementById("notePads"),
     noteOut: document.getElementById("noteOut"),
     harmonicMode: document.getElementById("harmonicMode"),
+    root: document.getElementById("root"),
+    scale: document.getElementById("scale"),
+    quantize: document.getElementById("quantize"),
+    rangeLow: document.getElementById("rangeLow"),
+    rangeHigh: document.getElementById("rangeHigh"),
+    userScale: document.getElementById("userScale"),
     octave: document.getElementById("octave"),
     velocity: document.getElementById("velocity"),
     velocityOut: document.getElementById("velocityOut"),
@@ -1096,6 +1214,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     osc1Level: document.getElementById("osc1Level"),
     osc1Out: document.getElementById("osc1Out"),
     osc2Wave: document.getElementById("osc2Wave"),
+    osc2Ratio: document.getElementById("osc2Ratio"),
     osc2Level: document.getElementById("osc2Level"),
     osc2Coarse: document.getElementById("osc2Coarse"),
     osc2Fine: document.getElementById("osc2Fine"),
@@ -1129,6 +1248,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     driftOut: document.getElementById("driftOut"),
     driftRate: document.getElementById("driftRate"),
     driftRateOut: document.getElementById("driftRateOut"),
+    dissonance: document.getElementById("dissonance"),
+    dissonanceOut: document.getElementById("dissonanceOut"),
     characterOut: document.getElementById("characterOut"),
     bend: document.getElementById("bend"),
     bendOut: document.getElementById("bendOut"),
@@ -1171,21 +1292,31 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   function setControls(enabled) {
     for (const element of [
       ui.play, ui.stop, ui.tempo, ui.tempoNumber, ui.level, ui.tone, ui.requestState,
-      ui.harmonicMode, ui.octave, ui.velocity, ui.glide, ui.allNotes, ui.harmonicLevel, ui.pan,
-      ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Level,
+      ui.harmonicMode, ui.root, ui.scale, ui.quantize, ui.rangeLow, ui.rangeHigh,
+      ui.octave, ui.velocity, ui.glide, ui.allNotes, ui.harmonicLevel, ui.pan,
+      ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Ratio, ui.osc2Level,
       ui.osc2Coarse, ui.osc2Fine, ui.pwm, ui.filterMode, ui.filterCutoff,
       ui.filterResonance, ui.filterEnvAmount, ui.filterAttack, ui.filterDecay,
       ui.filterSustain, ui.filterRelease, ui.driveEnable, ui.foldEnable,
       ui.syncEnable, ui.driveAmount, ui.foldAmount, ui.pitchDrift,
-      ui.filterDrift, ui.driftRate, ui.bend,
+      ui.filterDrift, ui.driftRate, ui.dissonance, ui.bend,
     ]) {
       element.disabled = !enabled;
     }
     for (const button of ui.notePads.querySelectorAll("button")) {
       button.disabled = !enabled;
     }
+    for (const button of ui.userScale.querySelectorAll("button")) {
+      button.disabled = !enabled || Number(ui.scale.value) !== 6 ||
+        button === ui.userScale.firstElementChild;
+    }
     ui.disconnect.disabled = !enabled;
     ui.reconnect.disabled = !lastKind;
+    updateOsc2CoarseState();
+  }
+
+  function updateOsc2CoarseState() {
+    ui.osc2Coarse.disabled = !client || Number(ui.osc2Ratio.value) !== 0;
   }
 
   function setStatus(text, kind) {
@@ -1252,6 +1383,38 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     refreshNotePads();
   }
 
+  let userMask = 0x0ab5;
+  let userRoot = -1;
+  let userScaleIndex = -1;
+  let userMaskEditedAt = 0;
+
+  function buildUserScale() {
+    const root = Number(ui.root.value) || 0;
+    const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    ui.userScale.replaceChildren();
+    for (let degree = 0; degree < 12; degree += 1) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = names[(root + degree) % 12];
+      const active = degree === 0 || Boolean(userMask & (1 << degree));
+      button.classList.toggle("active", active);
+      button.disabled = !client || Number(ui.scale.value) !== 6 || degree === 0;
+      button.title = degree === 0 ? "Root is always included" : "Toggle user scale degree";
+      button.addEventListener("click", () => {
+        let next = userMask | 1;
+        if (degree !== 0) {
+          next ^= 1 << degree;
+        }
+        userMask = next | 1;
+        userMaskEditedAt = Date.now();
+        clearHeldNotes();
+        buildUserScale();
+        sendAction(() => client.setParam(Core.PARAM.HARMONIC_USER_SCALE, userMask));
+      });
+      ui.userScale.append(button);
+    }
+  }
+
   function isDroneMode() {
     return ui.harmonicMode.value === "2";
   }
@@ -1316,6 +1479,29 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ? "—"
       : `${Core.noteName(state.harmonicNote)} · velocity ${state.harmonicVelocity} · ${voiceCount}/${voiceCapacity} voices`;
     setIfIdle(ui.harmonicMode, state.harmonicMode ?? 0);
+    setIfIdle(ui.root, state.harmonicRoot ?? 0);
+    setIfIdle(ui.scale, state.harmonicScale ?? 0);
+    if (document.activeElement !== ui.quantize) {
+      ui.quantize.checked = Boolean(state.harmonicQuantize);
+    }
+    setIfIdle(ui.rangeLow, state.harmonicRangeLow ?? 36);
+    setIfIdle(ui.rangeHigh, state.harmonicRangeHigh ?? 96);
+    const nextMask = state.harmonicUserScale ?? userMask;
+    const nextRoot = Number(ui.root.value) || 0;
+    const nextScale = Number(ui.scale.value) || 0;
+    if (nextMask === userMask) {
+      userMaskEditedAt = 0;
+    }
+    const acceptMask = Date.now() - userMaskEditedAt > 750;
+    if (nextRoot !== userRoot || nextScale !== userScaleIndex ||
+        (nextMask !== userMask && acceptMask)) {
+      if (nextMask !== userMask && acceptMask) {
+        userMask = nextMask;
+      }
+      userRoot = nextRoot;
+      userScaleIndex = nextScale;
+      buildUserScale();
+    }
     setIfIdle(ui.glide, state.harmonicGlideMs ?? 0);
     ui.glideOut.textContent = `${state.harmonicGlideMs ?? 0} ms`;
     setIfIdle(ui.harmonicLevel, Core.levelPercent(state.harmonicLevel));
@@ -1332,10 +1518,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     setIfIdle(ui.osc2Level, Core.levelPercent(state.osc2Level));
     setIfIdle(ui.osc1Wave, state.osc1Wave);
     setIfIdle(ui.osc2Wave, state.osc2Wave);
+    setIfIdle(ui.osc2Ratio, state.osc2Ratio ?? 0);
+    updateOsc2CoarseState();
     setIfIdle(ui.osc2Coarse, state.osc2Coarse);
     setIfIdle(ui.osc2Fine, state.osc2FineCents);
     ui.osc1Out.textContent = `${Core.waveName(state.osc1Wave)} · ${Core.levelPercent(state.osc1Level)}%`;
-    ui.osc2Out.textContent = `${Core.waveName(state.osc2Wave)} · ${Core.levelPercent(state.osc2Level)}% · ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct`;
+    ui.osc2Out.textContent = `${Core.waveName(state.osc2Wave)} · ${Core.levelPercent(state.osc2Level)}% · ${Core.ratioName(state.osc2Ratio)} · ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct`;
     setIfIdle(ui.bend, Math.round((state.pitchBend / 8192) * 100));
     setIfIdle(ui.pwm, Math.round((state.pwmWidth / 32767) * 100));
     ui.pwmOut.textContent = `${Math.round((state.pwmWidth / 32767) * 100)}%`;
@@ -1366,6 +1554,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.driftOut.textContent = `${state.pitchDriftCents} ct / ${state.filterDriftCents} ct`;
     setIfIdle(ui.driftRate, state.driftRateMillihz);
     ui.driftRateOut.textContent = `${(state.driftRateMillihz / 1000).toFixed(3)} Hz`;
+    setIfIdle(ui.dissonance, state.harmonicDissonanceCents ?? 0);
+    ui.dissonanceOut.textContent = `${state.harmonicDissonanceCents ?? 0} ct`;
     ui.characterOut.textContent = [
       state.driveEnabled ? "Drive" : "",
       state.foldEnabled ? "Fold" : "",
@@ -1703,6 +1893,39 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     refreshNotePads();
     sendAction(() => client.allNotesOff());
   });
+  function clearHeldNotes() {
+    soundingNotes.clear();
+    pressedNotes.clear();
+    refreshNotePads();
+  }
+  ui.root.addEventListener("change", () => {
+    clearHeldNotes();
+    buildUserScale();
+    sendAction(() => client.setParam(Core.PARAM.HARMONIC_ROOT, Number(ui.root.value)));
+  });
+  ui.scale.addEventListener("change", () => {
+    clearHeldNotes();
+    buildUserScale();
+    sendAction(() => client.setParam(Core.PARAM.HARMONIC_SCALE, Number(ui.scale.value)));
+  });
+  ui.quantize.addEventListener("change", () => {
+    clearHeldNotes();
+    sendAction(() => client.setParam(Core.PARAM.HARMONIC_QUANTIZE, ui.quantize.checked ? 1 : 0));
+  });
+  function updateRange() {
+    let low = Math.max(0, Math.min(116, Math.round(Number(ui.rangeLow.value) || 0)));
+    let high = Math.max(11, Math.min(127, Math.round(Number(ui.rangeHigh.value) || 0)));
+    if (high < low + 11) {
+      high = low + 11;
+    }
+    ui.rangeLow.value = String(low);
+    ui.rangeHigh.value = String(high);
+    clearHeldNotes();
+    sendAction(() => client.setParam(Core.PARAM.HARMONIC_RANGE_LOW, low));
+    sendAction(() => client.setParam(Core.PARAM.HARMONIC_RANGE_HIGH, high));
+  }
+  ui.rangeLow.addEventListener("change", updateRange);
+  ui.rangeHigh.addEventListener("change", updateRange);
   ui.octave.addEventListener("change", () => {
     for (const note of [...soundingNotes]) {
       releaseNote(note, true);
@@ -1743,6 +1966,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   ui.osc2Wave.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.OSC2_WAVE, Number(ui.osc2Wave.value)));
   });
+  ui.osc2Ratio.addEventListener("change", () => {
+    const ratio = Number(ui.osc2Ratio.value);
+    updateOsc2CoarseState();
+    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Core.ratioName(ratio)} · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
+    sendAction(() => client.setParam(Core.PARAM.OSC2_RATIO, ratio));
+  });
   ui.osc1Level.addEventListener("input", () => {
     const percent = Number(ui.osc1Level.value);
     ui.osc1Out.textContent = `${Core.waveName(Number(ui.osc1Wave.value))} · ${percent}%`;
@@ -1750,19 +1979,19 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   });
   ui.osc2Level.addEventListener("input", () => {
     const percent = Number(ui.osc2Level.value);
-    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${percent}% · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
+    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${percent}% · ${Core.ratioName(Number(ui.osc2Ratio.value))} · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
     sendParam(Core.PARAM.OSC2_LEVEL, Math.round((percent * 32767) / 100), "osc2Level");
   });
   ui.osc2Coarse.addEventListener("change", () => {
     const value = Math.max(-24, Math.min(24, Math.round(Number(ui.osc2Coarse.value) || 0)));
     ui.osc2Coarse.value = String(value);
-    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${value >= 0 ? "+" : ""}${value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
+    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Core.ratioName(Number(ui.osc2Ratio.value))} · ${value >= 0 ? "+" : ""}${value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
     sendAction(() => client.setParam(Core.PARAM.OSC2_COARSE, value));
   });
   ui.osc2Fine.addEventListener("change", () => {
     const value = Math.max(-100, Math.min(100, Math.round(Number(ui.osc2Fine.value) || 0)));
     ui.osc2Fine.value = String(value);
-    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${value >= 0 ? "+" : ""}${value} ct`;
+    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Core.ratioName(Number(ui.osc2Ratio.value))} · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${value >= 0 ? "+" : ""}${value} ct`;
     sendAction(() => client.setParam(Core.PARAM.OSC2_FINE_CENTS, value));
   });
   ui.pwm.addEventListener("input", () => {
@@ -1849,6 +2078,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.driftRateOut.textContent = `${(millihz / 1000).toFixed(3)} Hz`;
     sendParam(Core.PARAM.DRIFT_RATE_MILLIHZ, millihz, "driftRate");
   });
+  ui.dissonance.addEventListener("input", () => {
+    const cents = Number(ui.dissonance.value);
+    ui.dissonanceOut.textContent = `${cents} ct`;
+    sendParam(Core.PARAM.HARMONIC_DISSONANCE_CENTS, cents, "dissonance");
+  });
   ui.bend.addEventListener("input", () => {
     const bend = Math.round((Number(ui.bend.value) / 100) * 8192);
     ui.bendOut.textContent = `${((bend / 8192) * 2).toFixed(2)} st`;
@@ -1908,6 +2142,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   ui.attackOut.textContent = "1200 ms";
   ui.release.value = String(msToSlider(2500));
   ui.releaseOut.textContent = "2500 ms";
+  buildUserScale();
   buildNotePads();
   setStatus("Disconnected");
   log("Ready. Connect over Bluetooth or Serial.");

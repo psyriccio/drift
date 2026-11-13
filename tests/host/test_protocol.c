@@ -279,12 +279,81 @@ static void test_harmonic_params(void)
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) ==
           DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        45u, DRIFT_PARAM_OSC2_RATIO, 8, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.value == 8);
+
+    len = drift_protocol_encode_set_param(
+        46u, DRIFT_PARAM_OSC2_RATIO, 9, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        47u, DRIFT_PARAM_HARMONIC_DISSONANCE_CENTS, 100, buffer,
+        sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        48u, DRIFT_PARAM_HARMONIC_ROOT, 11, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        49u, DRIFT_PARAM_HARMONIC_SCALE, 6, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        50u, DRIFT_PARAM_HARMONIC_QUANTIZE, 1, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        51u, DRIFT_PARAM_HARMONIC_USER_SCALE, 0x0ab5u, buffer,
+        sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.value == 0x0ab5);
+
+    len = drift_protocol_encode_set_param(
+        52u, DRIFT_PARAM_HARMONIC_USER_SCALE, 0, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        53u, DRIFT_PARAM_HARMONIC_RANGE_LOW, 36, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        54u, DRIFT_PARAM_HARMONIC_RANGE_HIGH, 96, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        55u, DRIFT_PARAM_HARMONIC_DISSONANCE_CENTS, 101, buffer,
+        sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        56u, DRIFT_PARAM_HARMONIC_ROOT, 12, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
 }
 
 static void test_state_roundtrip(void)
 {
     drift_state_t state = {
-        .schema = 4u,
+        .schema = 5u,
         .bpm = 137u,
         .metronome_level_q15 = 20000u,
         .flags = DRIFT_STATE_FLAG_PLAYING | DRIFT_STATE_FLAG_TONE |
@@ -348,6 +417,14 @@ static void test_state_roundtrip(void)
         .harmonic_capacity = 2u,
         .harmonic_gate_voices = 1u,
         .harmonic_glide_ms = 2750u,
+        .osc2_ratio = 3u,
+        .harmonic_dissonance_cents = 42u,
+        .harmonic_root = 2u,
+        .harmonic_scale = 4u,
+        .harmonic_quantize = 1u,
+        .harmonic_range_low = 40u,
+        .harmonic_range_high = 88u,
+        .harmonic_user_scale = 0x0ab5u,
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -419,6 +496,14 @@ static void test_state_roundtrip(void)
     CHECK(decoded.harmonic_capacity == state.harmonic_capacity);
     CHECK(decoded.harmonic_gate_voices == state.harmonic_gate_voices);
     CHECK(decoded.harmonic_glide_ms == state.harmonic_glide_ms);
+    CHECK(decoded.osc2_ratio == state.osc2_ratio);
+    CHECK(decoded.harmonic_dissonance_cents == state.harmonic_dissonance_cents);
+    CHECK(decoded.harmonic_root == state.harmonic_root);
+    CHECK(decoded.harmonic_scale == state.harmonic_scale);
+    CHECK(decoded.harmonic_quantize == state.harmonic_quantize);
+    CHECK(decoded.harmonic_range_low == state.harmonic_range_low);
+    CHECK(decoded.harmonic_range_high == state.harmonic_range_high);
+    CHECK(decoded.harmonic_user_scale == state.harmonic_user_scale);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,

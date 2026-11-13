@@ -3,9 +3,11 @@
 DRIFT is an ESP32-C3 + PCM5102A instrument for ambient, noise, drone and IDM.
 The current firmware provides a sample-accurate transport, an audible metronome,
 two independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
-Drone modes, long envelopes, band-limited saw/square waves, a resonant multimode
-filter, filter envelope, drift and optional sync/fold/drive, BLE-MIDI channel 1,
-Serial and Bluetooth control, live diagnostics, a diagnostic stereo tone, and
+Drone modes, a root/scale harmonic field with optional MIDI quantization and
+user-scale editing, exact ratio intervals, detune and dissonance, long envelopes,
+band-limited saw/square waves, a resonant multimode filter, filter envelope, drift
+and optional sync/fold/drive, BLE-MIDI channel 1, Serial and Bluetooth control,
+live diagnostics, a diagnostic stereo tone, and
 offline tone/drone renderers built from the same DSP source as the firmware. The dependency-free browser application in `web/index.html` exposes
 the same controls and diagnostics over Web Bluetooth and Web Serial.
 
@@ -76,6 +78,17 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   and CC120 release all voices. Capacity is a compile-time
   `HARMONIC_PERFORMER_CAPACITY` setting; the public protocol and browser model stay
   the same if a later three- or four-voice profile is enabled.
+- A bounded harmonic field with root, register low/high, and minor pentatonic,
+  Dorian, Phrygian, major, minor, whole-tone or user-defined scales. Quantize can
+  be enabled for MIDI and browser notes or left chromatic; field changes release
+  held notes to avoid stale note-off mappings.
+- Oscillator B can use conventional semitone intervals or exact ratio intervals
+  (1:1, 2:1, 3:2, 4:3, 5:4, 6:5, 7:4, 9:8). Fine detune remains available.
+  Dissonance spreads the two oscillators apart from 0 to 100 cents, producing
+  controlled beating and clusters without invalid pitch values.
+- The harmonic-field contract exposes the scale mask, register bounds, allowed
+  note count and enumerated allowed notes so future generative lanes can select
+  bounded notes through the same rules as live input.
 - A two-pole TPT state-variable filter with low-pass, band-pass and high-pass
   modes, cutoff from 20 Hz to 18 kHz, bounded resonance up to controlled
   self-oscillation, and smoothed cutoff/resonance updates.
@@ -91,8 +104,9 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   Incoming MIDI runs on the audio event queue, never on the control task's live
   voice state.
 - The state payload exposes the current note, velocity, gate, envelopes, oscillator
-  settings, filter, character, drift, performance mode, active/gate voice counts,
-  capacity and glide for browser diagnostics.
+  settings, ratio, dissonance, filter, character, drift, performance mode,
+  active/gate voice counts, capacity, glide and harmonic field for browser
+  diagnostics.
 
 ### Harmonic profiling
 
@@ -104,7 +118,10 @@ reported against the 2902 us block period:
 - two-voice Poly chord: 34.8% CPU, 1009 us average, 1191 us maximum;
 - two voices with notes 96 and 100, saw/square, maximum resonance, filter envelope,
   drift, hard sync, wavefold and drive: 45.9% CPU, 1332 us average, 1542 us maximum,
-  with zero underruns, deadline misses or I2S queue overflows.
+  with zero underruns, deadline misses or I2S queue overflows;
+- two-voice Poly with 7:4 ratio, 100-cent dissonance, maximum resonance, filter
+  envelope, hard sync, wavefold, drive and maximum pitch/filter drift: 41.6% CPU,
+  1208 us average, 1405 us maximum, with zero underruns and deadline misses.
 
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
@@ -171,8 +188,10 @@ Then open `http://localhost:8000/web/index.html`. No frontend build step is
 required.
 
 The page provides English transport, tempo, metronome-level, tone, Harmonic note
-pads, Poly/Mono/Drone mode, glide, octave, velocity, oscillator balance and
-waveform, coarse/fine tuning, pulse width, filter mode/cutoff/resonance, filter
+pads, Poly/Mono/Drone mode, glide, root/scale selection, chromatic or quantized
+input, register bounds, user-scale degree editing, octave, velocity, oscillator
+balance and waveform, semitone or ratio intervals, coarse/fine tuning,
+dissonance, pulse width, filter mode/cutoff/resonance, filter
 envelope, drive, wavefold, hard sync, pitch/filter drift, attack/release, level,
 pan, pitch bend and diagnostics over both transports. Bluetooth devices are
 advertised as `DRIFT-C3`. Connecting, disconnecting or reconnecting the page never
@@ -187,7 +206,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.6.0 uses protocol version 4. Frames use little-endian fields:
+Firmware 0.7.0 uses protocol version 5. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -212,13 +231,16 @@ opcodes:
 | `0x83` | device to client | STATE_CHUNK |
 
 Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
-`0x0102` diagnostic tone enable, and `0x0200..0x021c` for Harmonic level, pan,
+`0x0102` diagnostic tone enable, and `0x0200..0x0224` for Harmonic level, pan,
 attack, release, oscillator levels, coarse/fine tuning, waveforms, pulse width,
 filter cutoff/resonance/mode, filter envelope, drive, wavefold, hard sync, drift,
-performance mode (`0x021b`) and glide (`0x021c`). The 160-byte STATE payload
-contains transport, audio clock, render timing, heap, task stack high-water marks,
-fault counters, Harmonic voice state, performance mode, active/gate voice counts,
-capacity and glide.
+performance mode (`0x021b`), glide (`0x021c`), oscillator-B ratio (`0x021d`),
+dissonance (`0x021e`), root (`0x021f`), scale (`0x0220`), quantize (`0x0221`),
+user scale mask (`0x0222`), register low (`0x0223`) and register high (`0x0224`).
+The 160-byte STATE payload contains transport, audio clock, render timing, heap,
+task stack high-water marks, fault counters, Harmonic voice state, performance
+mode, active/gate voice counts, capacity, glide, ratio, dissonance and the harmonic
+field (root, scale, quantize flag, register bounds and 12-bit user mask).
 
 Bluetooth GATT UUIDs:
 
@@ -242,7 +264,9 @@ The MIDI characteristic accepts write and write-without-response packets with
 BLE-MIDI timestamp headers. Note On, Note Off, velocity, pitch bend, sustain
 (CC64), filter resonance (CC71), filter cutoff (CC74), All Notes Off (CC123) and
 All Sound Off (CC120) are mapped to the same event queue as the browser and
-Serial controls. Channels other than 1 are ignored.
+Serial controls. Note On/Off pass through the harmonic field, so quantization is
+applied consistently to both events when enabled. Channels other than 1 are
+ignored.
 
 ## Host verification
 
@@ -265,7 +289,10 @@ The tests cover:
 - 10,000 fractional-tempo beats at 130 BPM with zero accumulated drift;
 - tempo changes and cancellation on Stop;
 - metronome click bounds and natural decay;
-- Harmonic oscillator tuning, ratio and fine detune;
+- Harmonic oscillator tuning, semitone and exact-ratio intervals, fine detune,
+  dissonance bounds and extreme-pitch safety;
+- all supported scale masks, root rotation, optional quantization, tie-breaking,
+  register bounds, user-scale normalization and allowed-note enumeration;
 - band-limited saw/square alias rejection;
 - filter LP/BP/HP spectral response, extreme stability and high-Q ringing;
 - long attack/release behavior, filter envelope, click-free transitions and note stacking;

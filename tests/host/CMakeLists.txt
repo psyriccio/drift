@@ -13,6 +13,7 @@ add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/audio_clock.c"
     "${DRIFT_AUDIO_DIR}/beat_clock.c"
     "${DRIFT_AUDIO_DIR}/event_queue.c"
+    "${DRIFT_AUDIO_DIR}/harmonic_field.c"
     "${DRIFT_AUDIO_DIR}/harmonic_performer.c"
     "${DRIFT_AUDIO_DIR}/harmonic_voice.c"
     "${DRIFT_AUDIO_DIR}/metronome.c"
@@ -54,6 +55,14 @@ endif()
 
 add_executable(drift_harmonic_tests test_harmonic.c)
 target_link_libraries(drift_harmonic_tests PRIVATE drift_audio)
+
+add_executable(drift_field_tests test_field.c)
+target_link_libraries(drift_field_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_field_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_field_tests PRIVATE -Wall -Wextra -Werror)
+endif()
 
 add_executable(drift_performer_tests test_performer.c)
 target_link_libraries(drift_performer_tests PRIVATE drift_audio)
@@ -121,6 +130,7 @@ add_test(NAME tone_and_clock COMMAND drift_tone_tests)
 add_test(NAME scheduler_and_transport COMMAND drift_scheduler_tests)
 add_test(NAME control_protocol COMMAND drift_protocol_tests)
 add_test(NAME harmonic_voice COMMAND drift_harmonic_tests)
+add_test(NAME harmonic_field COMMAND drift_field_tests)
 add_test(NAME harmonic_performer COMMAND drift_performer_tests)
 add_test(NAME resonant_filter COMMAND drift_filter_tests)
 add_test(NAME ble_midi COMMAND drift_midi_tests)

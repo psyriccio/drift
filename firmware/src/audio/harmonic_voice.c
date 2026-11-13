@@ -14,6 +14,11 @@ static const uint32_t s_semitone_ratio_q16[25] = {
     185364, 196386, 208064, 220436, 233544, 247431, 262144,
 };
 
+static const uint32_t s_ratio_q16[HARMONIC_RATIO_COUNT] = {
+    65536u, 65536u, 131072u, 98304u, 87381u,
+    81920u, 78643u, 114688u, 73728u,
+};
+
 static const uint32_t s_exp2_cents_q16[97] = {
     65536,   69433,   73562,   77936,   82570,   87480,   92682,   98193,
     104032,  110218,  116772,  123715,  131072,  138866,  147123,  155872,
@@ -75,6 +80,12 @@ static uint32_t exp2_cents_q16(int32_t cents)
         ratio = (uint32_t)(((uint64_t)65536u * 65536u) / ratio);
     }
     return ratio;
+}
+
+static uint32_t harmonic_ratio_q16(uint8_t ratio)
+{
+    return ratio < HARMONIC_RATIO_COUNT ? s_ratio_q16[ratio]
+                                        : s_ratio_q16[0];
 }
 
 static bool key_is_down(const harmonic_voice_t *voice, uint8_t note)
@@ -175,12 +186,23 @@ static void update_increments(harmonic_voice_t *voice)
                    voice->drift_pitch_q16) /
                   (32767LL * 256LL));
     uint32_t drift = exp2_cents_q16(drift_cents);
-    uint32_t osc1 = clamp_phase_inc(((uint64_t)base * bend) >> 16);
-    osc1 = clamp_phase_inc(((uint64_t)osc1 * drift) >> 16);
-    uint32_t coarse = semitone_ratio_q16(voice->params.osc2_coarse);
+    uint32_t common = clamp_phase_inc(((uint64_t)base * bend) >> 16);
+    common = clamp_phase_inc(((uint64_t)common * drift) >> 16);
+    int32_t dissonance = voice->params.dissonance_cents;
+    int32_t lower_cents = -dissonance / 2;
+    int32_t upper_cents = dissonance + lower_cents;
+    uint32_t osc1 = clamp_phase_inc(
+        ((uint64_t)common * exp2_cents_q16(lower_cents)) >> 16);
+    uint32_t osc2_base = clamp_phase_inc(
+        ((uint64_t)common * exp2_cents_q16(upper_cents)) >> 16);
+    uint32_t interval =
+        voice->params.osc2_ratio == HARMONIC_RATIO_SEMITONES
+            ? semitone_ratio_q16(voice->params.osc2_coarse)
+            : harmonic_ratio_q16(voice->params.osc2_ratio);
     int32_t fine = 65536 + (int32_t)voice->params.osc2_fine_cents * 38;
-    uint32_t ratio = (uint32_t)(((uint64_t)coarse * (uint32_t)fine) >> 16);
-    uint32_t osc2 = clamp_phase_inc(((uint64_t)osc1 * ratio) >> 16);
+    uint32_t ratio =
+        (uint32_t)(((uint64_t)interval * (uint32_t)fine) >> 16);
+    uint32_t osc2 = clamp_phase_inc(((uint64_t)osc2_base * ratio) >> 16);
     voice->inc1 = osc1;
     voice->inc2 = osc2;
 }
@@ -392,6 +414,8 @@ void harmonic_voice_init(harmonic_voice_t *voice, uint32_t sample_rate_hz)
     voice->params.osc2_level_q15 = 16384;
     voice->params.osc2_coarse = 12;
     voice->params.osc2_fine_cents = 0;
+    voice->params.osc2_ratio = HARMONIC_RATIO_SEMITONES;
+    voice->params.dissonance_cents = 0u;
     voice->params.osc1_wave = HARMONIC_WAVE_SINE;
     voice->params.osc2_wave = HARMONIC_WAVE_SINE;
     voice->params.pitch_bend = 0;
@@ -448,6 +472,12 @@ void harmonic_voice_set_params(harmonic_voice_t *voice,
         (int8_t)clamp_i32(voice->params.osc2_coarse, -24, 24);
     voice->params.osc2_fine_cents =
         (int16_t)clamp_i32(voice->params.osc2_fine_cents, -100, 100);
+    voice->params.osc2_ratio =
+        voice->params.osc2_ratio < HARMONIC_RATIO_COUNT
+            ? voice->params.osc2_ratio
+            : HARMONIC_RATIO_SEMITONES;
+    voice->params.dissonance_cents =
+        (uint8_t)clamp_i32(voice->params.dissonance_cents, 0, 100);
     voice->params.osc1_wave =
         voice->params.osc1_wave <= HARMONIC_WAVE_SQUARE
             ? voice->params.osc1_wave
@@ -555,6 +585,21 @@ void harmonic_voice_set_osc2_fine_cents(harmonic_voice_t *voice, int16_t cents)
 {
     voice->params.osc2_fine_cents =
         (int16_t)clamp_i32(cents, -100, 100);
+    update_increments(voice);
+}
+
+void harmonic_voice_set_osc2_ratio(harmonic_voice_t *voice, uint8_t ratio)
+{
+    voice->params.osc2_ratio =
+        ratio < HARMONIC_RATIO_COUNT ? ratio : HARMONIC_RATIO_SEMITONES;
+    update_increments(voice);
+}
+
+void harmonic_voice_set_dissonance_cents(harmonic_voice_t *voice,
+                                         uint8_t cents)
+{
+    voice->params.dissonance_cents =
+        (uint8_t)clamp_i32(cents, 0, 100);
     update_increments(voice);
 }
 

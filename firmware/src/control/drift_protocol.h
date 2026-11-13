@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 4u
+#define DRIFT_PROTOCOL_VERSION 5u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 192u
@@ -14,7 +14,7 @@
 #define DRIFT_STATE_PAYLOAD_SIZE 160u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 6u
+#define DRIFT_FW_VERSION_MINOR 7u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -77,6 +77,14 @@ typedef enum {
     DRIFT_PARAM_DRIFT_RATE_MILLIHZ = 0x021a,
     DRIFT_PARAM_HARMONIC_MODE = 0x021b,
     DRIFT_PARAM_HARMONIC_GLIDE_MS = 0x021c,
+    DRIFT_PARAM_OSC2_RATIO = 0x021d,
+    DRIFT_PARAM_HARMONIC_DISSONANCE_CENTS = 0x021e,
+    DRIFT_PARAM_HARMONIC_ROOT = 0x021f,
+    DRIFT_PARAM_HARMONIC_SCALE = 0x0220,
+    DRIFT_PARAM_HARMONIC_QUANTIZE = 0x0221,
+    DRIFT_PARAM_HARMONIC_USER_SCALE = 0x0222,
+    DRIFT_PARAM_HARMONIC_RANGE_LOW = 0x0223,
+    DRIFT_PARAM_HARMONIC_RANGE_HIGH = 0x0224,
 } drift_param_id_t;
 
 typedef enum {
@@ -181,6 +189,14 @@ typedef struct {
     uint8_t harmonic_capacity;
     uint8_t harmonic_gate_voices;
     uint16_t harmonic_glide_ms;
+    uint8_t osc2_ratio;
+    uint8_t harmonic_dissonance_cents;
+    uint8_t harmonic_root;
+    uint8_t harmonic_scale;
+    uint8_t harmonic_quantize;
+    uint8_t harmonic_range_low;
+    uint8_t harmonic_range_high;
+    uint16_t harmonic_user_scale;
 } drift_state_t;
 
 typedef struct {
