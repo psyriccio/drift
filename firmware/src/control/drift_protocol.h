@@ -1,0 +1,206 @@
+#ifndef DRIFT_PROTOCOL_H
+#define DRIFT_PROTOCOL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define DRIFT_PROTOCOL_VERSION 2u
+#define DRIFT_PROTOCOL_MAGIC_0 0xa5u
+#define DRIFT_PROTOCOL_MAGIC_1 0x5au
+#define DRIFT_PROTOCOL_MAX_PAYLOAD 96u
+#define DRIFT_PROTOCOL_HEADER_SIZE 7u
+#define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
+#define DRIFT_STATE_PAYLOAD_SIZE 96u
+
+#define DRIFT_FW_VERSION_MAJOR 0u
+#define DRIFT_FW_VERSION_MINOR 4u
+#define DRIFT_FW_VERSION_PATCH 0u
+
+#define DRIFT_TRANSPORT_STOP 0u
+#define DRIFT_TRANSPORT_PLAY 1u
+
+#define DRIFT_STATE_FLAG_PLAYING 0x01u
+#define DRIFT_STATE_FLAG_TONE 0x02u
+#define DRIFT_STATE_FLAG_BLE_CONNECTED 0x04u
+#define DRIFT_STATE_FLAG_HARMONIC 0x08u
+
+#define DRIFT_HARMONIC_FLAG_GATE 0x01u
+#define DRIFT_HARMONIC_FLAG_ACTIVE 0x02u
+#define DRIFT_HARMONIC_FLAG_SUSTAIN 0x04u
+
+typedef enum {
+    DRIFT_OP_HELLO = 0x01,
+    DRIFT_OP_GET_STATE = 0x02,
+    DRIFT_OP_SET_TRANSPORT = 0x10,
+    DRIFT_OP_SET_PARAM = 0x11,
+    DRIFT_OP_NOTE_ON = 0x12,
+    DRIFT_OP_NOTE_OFF = 0x13,
+    DRIFT_OP_ALL_NOTES_OFF = 0x14,
+    DRIFT_OP_PITCH_BEND = 0x15,
+    DRIFT_OP_HELLO_REPLY = 0x80,
+    DRIFT_OP_ACK = 0x81,
+    DRIFT_OP_STATE = 0x82,
+    DRIFT_OP_STATE_CHUNK = 0x83,
+} drift_opcode_t;
+
+typedef enum {
+    DRIFT_PARAM_TEMPO = 0x0100,
+    DRIFT_PARAM_METRONOME_LEVEL = 0x0101,
+    DRIFT_PARAM_TONE_ENABLE = 0x0102,
+    DRIFT_PARAM_HARMONIC_LEVEL = 0x0200,
+    DRIFT_PARAM_HARMONIC_PAN = 0x0201,
+    DRIFT_PARAM_HARMONIC_ATTACK_MS = 0x0202,
+    DRIFT_PARAM_HARMONIC_RELEASE_MS = 0x0203,
+    DRIFT_PARAM_OSC1_LEVEL = 0x0204,
+    DRIFT_PARAM_OSC2_LEVEL = 0x0205,
+    DRIFT_PARAM_OSC2_COARSE = 0x0206,
+    DRIFT_PARAM_OSC2_FINE_CENTS = 0x0207,
+    DRIFT_PARAM_OSC1_WAVE = 0x0208,
+    DRIFT_PARAM_OSC2_WAVE = 0x0209,
+} drift_param_id_t;
+
+typedef enum {
+    DRIFT_RESULT_OK = 0,
+    DRIFT_RESULT_RANGE = 1,
+    DRIFT_RESULT_UNSUPPORTED = 2,
+    DRIFT_RESULT_BUSY = 3,
+    DRIFT_RESULT_PROTOCOL = 4,
+} drift_result_t;
+
+typedef enum {
+    DRIFT_CMD_NONE = 0,
+    DRIFT_CMD_HELLO,
+    DRIFT_CMD_GET_STATE,
+    DRIFT_CMD_TRANSPORT,
+    DRIFT_CMD_SET_PARAM,
+    DRIFT_CMD_NOTE_ON,
+    DRIFT_CMD_NOTE_OFF,
+    DRIFT_CMD_ALL_NOTES_OFF,
+    DRIFT_CMD_PITCH_BEND,
+} drift_command_kind_t;
+
+typedef struct {
+    uint8_t opcode;
+    uint8_t seq;
+    uint16_t payload_len;
+    uint8_t payload[DRIFT_PROTOCOL_MAX_PAYLOAD];
+} drift_frame_t;
+
+typedef struct {
+    drift_command_kind_t kind;
+    uint8_t seq;
+    uint8_t action;
+    uint16_t param;
+    int32_t value;
+    uint8_t note;
+    uint8_t velocity;
+    int16_t bend;
+} drift_command_t;
+
+typedef struct {
+    uint16_t schema;
+    uint16_t bpm;
+    uint16_t metronome_level_q15;
+    uint8_t flags;
+    uint8_t reserved_flags;
+    uint64_t audio_clock;
+    uint64_t beat_count;
+    uint32_t click_count;
+    uint32_t blocks;
+    uint16_t render_avg_us;
+    uint16_t render_max_us;
+    uint16_t cpu_permille;
+    uint16_t deadline_misses;
+    uint16_t underruns;
+    uint16_t queue_overflows;
+    uint16_t queue_dropped;
+    uint16_t queue_coalesced;
+    uint16_t pending_events;
+    uint16_t stack_audio;
+    uint16_t stack_serial;
+    uint16_t stack_diag;
+    uint16_t stack_link;
+    uint32_t heap_free;
+    uint32_t heap_min;
+    uint32_t heap_largest;
+    uint32_t dma_sent;
+    uint8_t harmonic_note;
+    uint8_t harmonic_velocity;
+    uint8_t harmonic_flags;
+    uint8_t osc1_wave;
+    uint16_t harmonic_level_q15;
+    int16_t harmonic_pan_q15;
+    uint16_t attack_ms;
+    uint16_t release_ms;
+    uint16_t osc1_level_q15;
+    uint16_t osc2_level_q15;
+    int8_t osc2_coarse;
+    int16_t osc2_fine_cents;
+    uint8_t osc2_wave;
+    int16_t pitch_bend;
+} drift_state_t;
+
+typedef struct {
+    uint8_t buf[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len;
+    size_t expected;
+} drift_protocol_parser_t;
+
+typedef enum {
+    DRIFT_PARSE_NEED_MORE = 0,
+    DRIFT_PARSE_FRAME = 1,
+    DRIFT_PARSE_ERROR = 2,
+} drift_parse_result_t;
+
+void drift_protocol_parser_init(drift_protocol_parser_t *parser);
+drift_parse_result_t drift_protocol_parser_feed(drift_protocol_parser_t *parser,
+                                               uint8_t byte,
+                                               drift_frame_t *frame);
+
+bool drift_protocol_decode_frame(const uint8_t *data, size_t len,
+                                 drift_frame_t *frame);
+drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
+                                             drift_command_t *command);
+
+size_t drift_protocol_encode(uint8_t opcode, uint8_t seq,
+                             const uint8_t *payload, uint16_t payload_len,
+                             uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_hello(uint8_t seq, uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_get_state(uint8_t seq, uint8_t *out,
+                                       size_t capacity);
+size_t drift_protocol_encode_transport(uint8_t seq, uint8_t action,
+                                       uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_set_param(uint8_t seq, uint16_t param,
+                                       int32_t value, uint8_t *out,
+                                       size_t capacity);
+size_t drift_protocol_encode_note_on(uint8_t seq, uint8_t note,
+                                     uint8_t velocity, uint8_t *out,
+                                     size_t capacity);
+size_t drift_protocol_encode_note_off(uint8_t seq, uint8_t note, uint8_t *out,
+                                      size_t capacity);
+size_t drift_protocol_encode_all_notes_off(uint8_t seq, uint8_t *out,
+                                           size_t capacity);
+size_t drift_protocol_encode_pitch_bend(uint8_t seq, int16_t bend, uint8_t *out,
+                                        size_t capacity);
+size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,
+                                         size_t capacity);
+size_t drift_protocol_encode_ack(uint8_t seq, uint8_t acked_opcode,
+                                 drift_result_t result, uint8_t *out,
+                                 size_t capacity);
+size_t drift_protocol_encode_state(uint8_t seq, const drift_state_t *state,
+                                   uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_state_chunk(uint8_t seq, uint8_t snapshot_seq,
+                                         uint8_t index, uint8_t count,
+                                         const uint8_t *data,
+                                         uint16_t data_len, uint8_t *out,
+                                         size_t capacity);
+
+size_t drift_protocol_encode_state_payload(const drift_state_t *state,
+                                           uint8_t *out);
+bool drift_protocol_decode_state_payload(const uint8_t *payload,
+                                         size_t len, drift_state_t *state);
+
+uint8_t drift_protocol_crc8(const uint8_t *data, size_t len);
+
+#endif

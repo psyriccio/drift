@@ -1,0 +1,246 @@
+# DRIFT
+
+DRIFT is an ESP32-C3 + PCM5102A instrument for ambient, noise, drone and IDM.
+The current firmware provides a sample-accurate transport, an audible metronome,
+a first two-oscillator Harmonic drone voice with long envelopes and stereo pan,
+BLE-MIDI channel 1, Serial and Bluetooth control, live diagnostics, a diagnostic
+stereo tone, and offline tone/drone renderers built from the same DSP source as
+the firmware. The dependency-free browser application in `web/index.html` exposes
+the same controls and diagnostics over Web Bluetooth and Web Serial.
+
+## Hardware
+
+| PCM5102A | ESP32-C3 Super Mini |
+|---|---|
+| BCK | GPIO4 |
+| LRCK / WS | GPIO5 |
+| DIN / DOUT | GPIO6 |
+| VIN | 3V3 |
+| GND | GND |
+| SCK | GND |
+| FMT | GND |
+| DEMP | GND |
+| XSMT | 3V3 |
+
+The PCM5102A is self-clocked from BCK; MCLK is not connected. Use both DAC
+output channels for stereo verification. The diagnostic tone plays 440 Hz on the
+left channel and 660 Hz on the right channel.
+
+## Toolchain
+
+The PlatformIO environment is pinned to:
+
+- PlatformIO Core 6.2.0 or compatible
+- `platform-espressif32` 8.0.0
+- `framework-espidf` 4.60100.0, which is ESP-IDF 6.1.0
+- RISC-V GCC 15.2.0+20251204
+- target `esp32c3`, 160 MHz, 4 MB flash
+
+Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
+128-frame render blocks. One block is approximately 2.90 ms.
+
+## Transport and timing
+
+- Play and Stop are controlled through the public Serial transport contract.
+- Tempo is an integer BPM from 30 to 300 and defaults to 120.
+- The beat clock uses integer rational phase, not floating point, so fractional
+  beat lengths do not accumulate tempo drift.
+- The scheduler plans at least two render blocks ahead into a statically
+  allocated 256-event queue.
+- Transport events carry absolute 64-bit sample timestamps. The metronome
+  triggers at sample offsets inside a render block.
+- Queue overflow preserves transport, panic and Note Off events first, coalesces
+  repeated pending controls, and exposes dropped/coalesced counters.
+- Tempo changes cancel stale future beats and reschedule from the current phase.
+- Stop cancels future beats; the current 28 ms click tail is allowed to finish.
+- Accented clicks occur every fourth beat.
+
+## Harmonic drone
+
+- One instance-based Harmonic voice with two oscillators, each selectable as sine
+  or triangle, independent Q15 levels, coarse interval from -24 to +24 semitones,
+  fine detune from -100 to +100 cents, and a shared voice level and pan.
+- A long-range attack/release amplitude envelope from 1 ms to 20 seconds. Attack
+  starts from the current gain, and release is click-free. Note changes keep phase
+  running, so retriggering and transitions do not restart the waveform.
+- Monophonic last-note priority with an eight-note held stack. Note Off returns to
+  the previous held note. Sustain (MIDI CC64) delays Note Offs until release.
+- Transport Stop releases the Harmonic voice through its configured release.
+- BLE-MIDI channel 1 and the browser note controls use the same note, velocity and
+  pitch-bend path. Pitch bend defaults to a two-semitone range. Incoming MIDI runs
+  on the audio event queue, never on the control task's live voice state.
+- The state payload exposes the current note, velocity, gate, envelope, oscillator
+  settings, level, pan and bend for browser diagnostics.
+
+## Build and flash
+
+Run PlatformIO as a module from the repository root:
+
+```powershell
+python -m platformio run -d firmware
+python -m platformio run -d firmware -t upload
+python -m platformio device monitor -d firmware
+```
+
+`firmware/platformio.ini` uses COM4 for upload and monitoring. Change both ports
+if the board enumerates elsewhere. Close any other program using the port before
+flashing or monitoring.
+
+## Serial control
+
+The USB Serial/JTAG console runs at 115200 baud.
+
+```text
+play              start transport from the current audio clock
+stop              stop future beats and release the Harmonic voice
+note <0..127> [velocity]  trigger a Harmonic note
+off <0..127>      release a Harmonic note
+panic             all notes off
+tempo <30..300>   set tempo in BPM
+level <0..100>    set metronome level
+tone <on|off>     diagnostic stereo tone
+status            print Harmonic, transport, audio health, heap and stacks
+help              list commands
+```
+
+The metronome starts stopped; send `play` after boot. `status` reports:
+
+- `beat`: current musical beat count
+- `clicks`: metronome triggers delivered to the click generator
+- `pending`: events waiting in the scheduler
+- `dropped` / `coalesced`: scheduler overflow handling counters
+- `deadline_misses`: render blocks whose DSP time exceeded the block period
+- `underruns`: failed or short blocking I2S writes
+- `queue_overflows`: I2S TX queue overflow callbacks
+- `dma_sent`: DMA buffers completed by the I2S peripheral
+
+The audio task never logs, allocates, or reads NVS. Periodic diagnostics run in a
+separate idle-priority task.
+
+## Browser control
+
+Open `web/index.html` directly, or serve the repository locally if the browser
+does not allow Web Bluetooth or Web Serial from `file://`:
+
+```powershell
+python -m http.server 8000
+```
+
+Then open `http://localhost:8000/web/index.html`. No frontend build step is
+required.
+
+The page provides English transport, tempo, metronome-level, tone, Harmonic note
+pads, octave, velocity, drone-hold, oscillator balance and waveform, coarse/fine
+tuning, attack/release, level, pan, pitch bend and diagnostics over both
+transports. Bluetooth devices are advertised as `DRIFT-C3`.
+Connecting, disconnecting or reconnecting the page never sends Stop, and the
+firmware never stops audio because a control link changed. Note pads trigger on
+pointer down and release on pointer up; enable Drone hold to leave notes sounding,
+or use All notes off to release everything.
+
+The browser polls Serial diagnostics at 4 Hz. Bluetooth diagnostics use
+notifications limited to 5 Hz; state payloads above the negotiated MTU are sent in
+chunks and reassembled by the browser.
+
+### Control protocol
+
+Frames use little-endian fields:
+
+```text
+A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
+```
+
+CRC-8 uses polynomial `0x07` and covers the version through the payload. Stable
+opcodes:
+
+| Opcode | Direction | Meaning |
+|---|---|---|
+| `0x01` | client to device | HELLO |
+| `0x02` | client to device | GET_STATE |
+| `0x10` | client to device | SET_TRANSPORT, payload `0` Stop or `1` Play |
+| `0x11` | client to device | SET_PARAM, `u16` parameter id plus `i32` value |
+| `0x12` | client to device | NOTE_ON, note and velocity `0..127` |
+| `0x13` | client to device | NOTE_OFF, note `0..127` |
+| `0x14` | client to device | ALL_NOTES_OFF |
+| `0x15` | client to device | PITCH_BEND, `i16` in `-8192..8191` |
+| `0x80` | device to client | HELLO_REPLY |
+| `0x81` | device to client | ACK, acked opcode and result |
+| `0x82` | device to client | STATE |
+| `0x83` | device to client | STATE_CHUNK |
+
+Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
+`0x0102` diagnostic tone enable, and `0x0200..0x0209` for Harmonic level, pan,
+attack, release, oscillator levels, coarse/fine tuning and oscillator waveforms.
+The 96-byte STATE payload contains transport, audio clock, render timing, heap,
+task stack high-water marks, fault counters and Harmonic voice state.
+
+Bluetooth GATT UUIDs:
+
+```text
+service  44524946-5403-4a11-8a2b-445249465403
+command  44524946-5404-4a11-8a2b-445249465403
+state    44524946-5405-4a11-8a2b-445249465403
+```
+
+The command characteristic is writable and readable; reading it returns
+HELLO_REPLY. The state characteristic supports read and notify.
+
+Standard BLE-MIDI input is also exposed on channel 1:
+
+```text
+service        03B80E5A-EDE8-4B33-A751-6CE34EC4C700
+characteristic 7772E5DB-3868-4112-A1A9-F2669D106BF3
+```
+
+The MIDI characteristic accepts write and write-without-response packets with
+BLE-MIDI timestamp headers. Note On, Note Off, velocity, pitch bend, sustain
+(CC64), All Notes Off (CC123) and All Sound Off (CC120) are mapped to the same
+event queue as the browser and Serial controls. Channels other than 1 are ignored.
+
+## Host verification
+
+The host harness compiles the same tone generator, Harmonic voice, event queue,
+beat clock, transport, metronome, audio clock, BLE-MIDI parser and control
+protocol used by the firmware.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/host/run.ps1
+node --test tests/web/core.test.mjs
+```
+
+The tests cover:
+
+- shared audio constants and bounded deterministic stereo rendering;
+- left/right separation and transport/level ramps;
+- event ordering and intra-block sample offsets;
+- control coalescing, priority retention and queue bounds;
+- exact beat timestamps at 120 BPM over 60 seconds;
+- 10,000 fractional-tempo beats at 130 BPM with zero accumulated drift;
+- tempo changes and cancellation on Stop;
+- metronome click bounds and natural decay;
+- Harmonic oscillator tuning, ratio and fine detune;
+- long attack/release behavior, click-free transitions and note stacking;
+- stereo pan, bounded output and low DC;
+- BLE-MIDI note, running-status, pitch-bend, sustain and panic parsing;
+- protocol framing, CRC rejection, resynchronization and stable command ids;
+- transport, Harmonic parameter and diagnostics state encoding;
+- chunked state reassembly, fault formatting and reconnect without Stop.
+
+The browser tests use a mock control transport and extract the inline
+dependency-free core from `web/index.html`.
+
+Render deterministic WAV files for listening:
+
+```powershell
+.\build-host\drift_tone_render.exe build-host\drift-tone.wav 2 25
+.\build-host\drift_drone_render.exe build-host\drift-drone.wav 8 45 2500 4000
+```
+
+The tone renderer arguments are output file, duration in seconds and level in
+percent. The drone renderer arguments are output file, duration, MIDI note, attack
+milliseconds and release milliseconds. Rendering the same arguments twice produces
+byte-identical PCM.
+
+The host checks prove the shared audio, timing, protocol and browser-control
+paths. Physical PCM5102A output, Bluetooth radio range and real reconnect
+behaviour still require the connected board.

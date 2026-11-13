@@ -1,0 +1,30 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "audio/audio_clock.c"
+        "audio/beat_clock.c"
+        "audio/event_queue.c"
+        "audio/harmonic_voice.c"
+        "audio/i2s_out.c"
+        "audio/metronome.c"
+        "audio/oscillator.c"
+        "audio/tone.c"
+        "audio/transport.c"
+        "control/ble_control.c"
+        "control/ble_midi.c"
+        "control/drift_protocol.c"
+    INCLUDE_DIRS
+        "."
+        "audio"
+        "control"
+    REQUIRES
+        bt
+        esp_driver_usb_serial_jtag
+        esp_hal_usb
+        nvs_flash)
+
+target_compile_options(${COMPONENT_LIB} PRIVATE
+    -O2
+    -fno-strict-aliasing
+    -Wall
+    -Wextra)

@@ -1,0 +1,7 @@
+.pio/
+firmware/sdkconfig
+firmware/sdkconfig.*
+!firmware/sdkconfig.defaults
+firmware/managed_components/
+build-host/
+.vscode/

@@ -1,0 +1,106 @@
+cmake_minimum_required(VERSION 3.16)
+project(drift_host_tests LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+set(DRIFT_FIRMWARE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../firmware")
+set(DRIFT_AUDIO_DIR "${DRIFT_FIRMWARE_DIR}/src/audio")
+set(DRIFT_CONTROL_DIR "${DRIFT_FIRMWARE_DIR}/src/control")
+
+add_library(drift_audio STATIC
+    "${DRIFT_AUDIO_DIR}/audio_clock.c"
+    "${DRIFT_AUDIO_DIR}/beat_clock.c"
+    "${DRIFT_AUDIO_DIR}/event_queue.c"
+    "${DRIFT_AUDIO_DIR}/harmonic_voice.c"
+    "${DRIFT_AUDIO_DIR}/metronome.c"
+    "${DRIFT_AUDIO_DIR}/oscillator.c"
+    "${DRIFT_AUDIO_DIR}/tone.c"
+    "${DRIFT_AUDIO_DIR}/transport.c")
+target_include_directories(drift_audio PUBLIC "${DRIFT_FIRMWARE_DIR}/src")
+
+if(MSVC)
+    target_compile_options(drift_audio PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_audio PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_tone_tests test_tone.c)
+target_link_libraries(drift_tone_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_tone_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_tone_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_tone_render render_tone.c)
+target_link_libraries(drift_tone_render PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_tone_render PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_tone_render PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_scheduler_tests test_scheduler.c)
+target_link_libraries(drift_scheduler_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_scheduler_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_scheduler_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_harmonic_tests test_harmonic.c)
+target_link_libraries(drift_harmonic_tests PRIVATE drift_audio)
+
+add_executable(drift_drone_render render_drone.c)
+target_link_libraries(drift_drone_render PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_drone_render PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_drone_render PRIVATE -Wall -Wextra -Werror)
+endif()
+if(MSVC)
+    target_compile_options(drift_harmonic_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_harmonic_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_library(drift_midi STATIC "${DRIFT_CONTROL_DIR}/ble_midi.c")
+target_include_directories(drift_midi PUBLIC "${DRIFT_FIRMWARE_DIR}/src")
+if(MSVC)
+    target_compile_options(drift_midi PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_midi PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_midi_tests test_ble_midi.c)
+target_link_libraries(drift_midi_tests PRIVATE drift_midi)
+if(MSVC)
+    target_compile_options(drift_midi_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_midi_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_library(drift_protocol STATIC "${DRIFT_CONTROL_DIR}/drift_protocol.c")
+target_include_directories(drift_protocol PUBLIC "${DRIFT_FIRMWARE_DIR}/src")
+if(MSVC)
+    target_compile_options(drift_protocol PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_protocol PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_protocol_tests test_protocol.c)
+target_link_libraries(drift_protocol_tests PRIVATE drift_protocol)
+if(MSVC)
+    target_compile_options(drift_protocol_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_protocol_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
+enable_testing()
+add_test(NAME tone_and_clock COMMAND drift_tone_tests)
+add_test(NAME scheduler_and_transport COMMAND drift_scheduler_tests)
+add_test(NAME control_protocol COMMAND drift_protocol_tests)
+add_test(NAME harmonic_voice COMMAND drift_harmonic_tests)
+add_test(NAME ble_midi COMMAND drift_midi_tests)

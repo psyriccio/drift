@@ -1,0 +1,393 @@
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "audio/harmonic_voice.h"
+#include "control/drift_protocol.h"
+
+static int failures;
+
+#define CHECK(condition)                                                     \
+    do {                                                                     \
+        if (!(condition)) {                                                  \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__,          \
+                    #condition);                                             \
+            ++failures;                                                      \
+        }                                                                    \
+    } while (0)
+
+static void test_crc(void)
+{
+    static const uint8_t text[] = "123456789";
+    CHECK(drift_protocol_crc8(text, sizeof(text) - 1u) == 0xf4u);
+}
+
+static void test_frame_roundtrip(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len = drift_protocol_encode_get_state(7u, buffer, sizeof(buffer));
+    CHECK(len == 8u);
+    CHECK(buffer[0] == 0xa5u);
+    CHECK(buffer[1] == 0x5au);
+    CHECK(buffer[2] == DRIFT_PROTOCOL_VERSION);
+    CHECK(buffer[3] == DRIFT_OP_GET_STATE);
+    CHECK(buffer[4] == 7u);
+
+    drift_frame_t frame;
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_GET_STATE);
+    CHECK(frame.seq == 7u);
+    CHECK(frame.payload_len == 0u);
+
+    buffer[len - 1u] ^= 0x01u;
+    CHECK(!drift_protocol_decode_frame(buffer, len, &frame));
+}
+
+static void test_parser_resync(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len = drift_protocol_encode_hello(3u, buffer, sizeof(buffer));
+    drift_protocol_parser_t parser;
+    drift_protocol_parser_init(&parser);
+
+    static const uint8_t prefix[] = "boot log\r\n";
+    drift_frame_t frame;
+    drift_parse_result_t result = DRIFT_PARSE_NEED_MORE;
+    for (size_t i = 0u; i < sizeof(prefix) - 1u; ++i) {
+        result = drift_protocol_parser_feed(&parser, prefix[i], &frame);
+        CHECK(result == DRIFT_PARSE_NEED_MORE);
+    }
+    for (size_t i = 0u; i + 1u < len; ++i) {
+        result = drift_protocol_parser_feed(&parser, buffer[i], &frame);
+        CHECK(result == DRIFT_PARSE_NEED_MORE);
+    }
+    result = drift_protocol_parser_feed(&parser, buffer[len - 1u], &frame);
+    CHECK(result == DRIFT_PARSE_FRAME);
+    CHECK(frame.opcode == DRIFT_OP_HELLO);
+    CHECK(frame.seq == 3u);
+
+    uint8_t bad[DRIFT_PROTOCOL_MAX_FRAME];
+    memcpy(bad, buffer, len);
+    bad[2] = 9u;
+    bool saw_error = false;
+    for (size_t i = 0u; i < len; ++i) {
+        result = drift_protocol_parser_feed(&parser, bad[i], &frame);
+        if (result == DRIFT_PARSE_ERROR) {
+            saw_error = true;
+        }
+    }
+    CHECK(saw_error);
+
+    for (size_t i = 0u; i < len; ++i) {
+        result = drift_protocol_parser_feed(&parser, buffer[i], &frame);
+    }
+    CHECK(result == DRIFT_PARSE_FRAME);
+    CHECK(frame.seq == 3u);
+}
+
+static void test_transport_command(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len =
+        drift_protocol_encode_transport(9u, DRIFT_TRANSPORT_PLAY, buffer,
+                                        sizeof(buffer));
+    drift_frame_t frame;
+    drift_command_t command;
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_TRANSPORT);
+    CHECK(command.seq == 9u);
+    CHECK(command.action == DRIFT_TRANSPORT_PLAY);
+
+    len = drift_protocol_encode_transport(10u, 7u, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+}
+
+static void test_param_commands(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+
+    size_t len = drift_protocol_encode_set_param(1u, DRIFT_PARAM_TEMPO, 240,
+                                                 buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SET_PARAM);
+    CHECK(command.param == DRIFT_PARAM_TEMPO);
+    CHECK(command.value == 240);
+
+    len = drift_protocol_encode_set_param(2u, DRIFT_PARAM_METRONOME_LEVEL,
+                                          32767, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.value == 32767);
+
+    len = drift_protocol_encode_set_param(3u, DRIFT_PARAM_TONE_ENABLE, 1,
+                                          buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.value == 1);
+
+    len = drift_protocol_encode_set_param(4u, DRIFT_PARAM_TEMPO, 301, buffer,
+                                          sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(5u, 0x7777u, 1, buffer,
+                                          sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_UNSUPPORTED);
+
+    len = drift_protocol_encode_set_param(6u, DRIFT_PARAM_TONE_ENABLE, 2,
+                                          buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+}
+
+static void test_note_and_bend_commands(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+
+    size_t len = drift_protocol_encode_note_on(21u, 60u, 100u, buffer,
+                                               sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_NOTE_ON);
+    CHECK(command.note == 60u);
+    CHECK(command.velocity == 100u);
+
+    len = drift_protocol_encode_note_off(22u, 60u, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_NOTE_OFF);
+    CHECK(command.note == 60u);
+
+    len = drift_protocol_encode_all_notes_off(23u, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_ALL_NOTES_OFF);
+
+    len = drift_protocol_encode_pitch_bend(24u, -4096, buffer,
+                                          sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_PITCH_BEND);
+    CHECK(command.bend == -4096);
+
+    len = drift_protocol_encode_pitch_bend(25u, 9000, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_note_on(26u, 128u, 1u, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+}
+
+static void test_harmonic_params(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+
+    size_t len = drift_protocol_encode_set_param(
+        31u, DRIFT_PARAM_HARMONIC_PAN, -20000, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.param == DRIFT_PARAM_HARMONIC_PAN);
+    CHECK(command.value == -20000);
+
+    len = drift_protocol_encode_set_param(
+        32u, DRIFT_PARAM_HARMONIC_ATTACK_MS, 20000, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        33u, DRIFT_PARAM_OSC2_COARSE, -24, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        34u, DRIFT_PARAM_HARMONIC_ATTACK_MS, 20001, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        35u, DRIFT_PARAM_OSC2_FINE_CENTS, -101, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+}
+
+static void test_state_roundtrip(void)
+{
+    drift_state_t state = {
+        .schema = 2u,
+        .bpm = 137u,
+        .metronome_level_q15 = 20000u,
+        .flags = DRIFT_STATE_FLAG_PLAYING | DRIFT_STATE_FLAG_TONE |
+                 DRIFT_STATE_FLAG_BLE_CONNECTED,
+        .audio_clock = 0x1122334455667788ull,
+        .beat_count = 0x99aabbccddeeff00ull,
+        .click_count = 123456u,
+        .blocks = 98765u,
+        .render_avg_us = 111u,
+        .render_max_us = 222u,
+        .cpu_permille = 38u,
+        .deadline_misses = 3u,
+        .underruns = 4u,
+        .queue_overflows = 5u,
+        .queue_dropped = 6u,
+        .queue_coalesced = 7u,
+        .pending_events = 8u,
+        .stack_audio = 1000u,
+        .stack_serial = 1100u,
+        .stack_diag = 1200u,
+        .stack_link = 1300u,
+        .heap_free = 300000u,
+        .heap_min = 250000u,
+        .heap_largest = 150000u,
+        .dma_sent = 4321u,
+        .harmonic_note = 60u,
+        .harmonic_velocity = 100u,
+        .harmonic_flags = DRIFT_HARMONIC_FLAG_GATE |
+                          DRIFT_HARMONIC_FLAG_ACTIVE,
+        .osc1_wave = HARMONIC_WAVE_TRIANGLE,
+        .harmonic_level_q15 = 26000u,
+        .harmonic_pan_q15 = -12345,
+        .attack_ms = 12000u,
+        .release_ms = 15000u,
+        .osc1_level_q15 = 22000u,
+        .osc2_level_q15 = 18000u,
+        .osc2_coarse = 12,
+        .osc2_fine_cents = -34,
+        .osc2_wave = HARMONIC_WAVE_SINE,
+        .pitch_bend = -2048,
+    };
+    uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
+    CHECK(drift_protocol_encode_state_payload(&state, payload) ==
+          DRIFT_STATE_PAYLOAD_SIZE);
+    CHECK(payload[6] == state.flags);
+
+    drift_state_t decoded;
+    CHECK(drift_protocol_decode_state_payload(payload, sizeof(payload),
+                                              &decoded));
+    CHECK(decoded.schema == state.schema);
+    CHECK(decoded.bpm == state.bpm);
+    CHECK(decoded.metronome_level_q15 == state.metronome_level_q15);
+    CHECK(decoded.flags == state.flags);
+    CHECK(decoded.audio_clock == state.audio_clock);
+    CHECK(decoded.beat_count == state.beat_count);
+    CHECK(decoded.click_count == state.click_count);
+    CHECK(decoded.blocks == state.blocks);
+    CHECK(decoded.render_avg_us == state.render_avg_us);
+    CHECK(decoded.render_max_us == state.render_max_us);
+    CHECK(decoded.cpu_permille == state.cpu_permille);
+    CHECK(decoded.deadline_misses == state.deadline_misses);
+    CHECK(decoded.underruns == state.underruns);
+    CHECK(decoded.queue_overflows == state.queue_overflows);
+    CHECK(decoded.queue_dropped == state.queue_dropped);
+    CHECK(decoded.queue_coalesced == state.queue_coalesced);
+    CHECK(decoded.pending_events == state.pending_events);
+    CHECK(decoded.stack_audio == state.stack_audio);
+    CHECK(decoded.stack_serial == state.stack_serial);
+    CHECK(decoded.stack_diag == state.stack_diag);
+    CHECK(decoded.stack_link == state.stack_link);
+    CHECK(decoded.heap_free == state.heap_free);
+    CHECK(decoded.heap_min == state.heap_min);
+    CHECK(decoded.heap_largest == state.heap_largest);
+    CHECK(decoded.dma_sent == state.dma_sent);
+    CHECK(decoded.harmonic_note == state.harmonic_note);
+    CHECK(decoded.harmonic_velocity == state.harmonic_velocity);
+    CHECK(decoded.harmonic_flags == state.harmonic_flags);
+    CHECK(decoded.osc1_wave == state.osc1_wave);
+    CHECK(decoded.harmonic_level_q15 == state.harmonic_level_q15);
+    CHECK(decoded.harmonic_pan_q15 == state.harmonic_pan_q15);
+    CHECK(decoded.attack_ms == state.attack_ms);
+    CHECK(decoded.release_ms == state.release_ms);
+    CHECK(decoded.osc1_level_q15 == state.osc1_level_q15);
+    CHECK(decoded.osc2_level_q15 == state.osc2_level_q15);
+    CHECK(decoded.osc2_coarse == state.osc2_coarse);
+    CHECK(decoded.osc2_fine_cents == state.osc2_fine_cents);
+    CHECK(decoded.osc2_wave == state.osc2_wave);
+    CHECK(decoded.pitch_bend == state.pitch_bend);
+
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len = drift_protocol_encode_state(12u, &state, buffer,
+                                             sizeof(buffer));
+    CHECK(len == DRIFT_STATE_PAYLOAD_SIZE + 8u);
+    drift_frame_t frame;
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_STATE);
+    CHECK(frame.seq == 12u);
+    CHECK(frame.payload_len == DRIFT_STATE_PAYLOAD_SIZE);
+}
+
+static void test_hello_and_ack(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    size_t len = drift_protocol_encode_hello_reply(5u, buffer, sizeof(buffer));
+    CHECK(len == 20u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_HELLO_REPLY);
+    CHECK(frame.payload_len == 12u);
+    CHECK(frame.payload[0] == DRIFT_PROTOCOL_VERSION);
+    CHECK(frame.payload[10] == DRIFT_PROTOCOL_MAX_PAYLOAD);
+
+    len = drift_protocol_encode_ack(6u, DRIFT_OP_SET_TRANSPORT,
+                                    DRIFT_RESULT_OK, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_ACK);
+    CHECK(frame.payload_len == 2u);
+    CHECK(frame.payload[0] == DRIFT_OP_SET_TRANSPORT);
+    CHECK(frame.payload[1] == DRIFT_RESULT_OK);
+}
+
+static void test_state_chunk(void)
+{
+    static const uint8_t data[] = {1u, 2u, 3u, 4u, 5u};
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len = drift_protocol_encode_state_chunk(8u, 9u, 2u, 5u, data,
+                                                   sizeof(data), buffer,
+                                                   sizeof(buffer));
+    drift_frame_t frame;
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_STATE_CHUNK);
+    CHECK(frame.payload_len == 9u);
+    CHECK(frame.payload[0] == 9u);
+    CHECK(frame.payload[1] == 2u);
+    CHECK(frame.payload[2] == 5u);
+    CHECK(memcmp(frame.payload + 4, data, sizeof(data)) == 0);
+}
+
+int main(void)
+{
+    test_crc();
+    test_frame_roundtrip();
+    test_parser_resync();
+    test_transport_command();
+    test_param_commands();
+    test_note_and_bend_commands();
+    test_harmonic_params();
+    test_state_roundtrip();
+    test_hello_and_ack();
+    test_state_chunk();
+
+    if (failures) {
+        fprintf(stderr, "%d protocol checks failed\n", failures);
+        return 1;
+    }
+    printf("protocol checks passed\n");
+    return 0;
+}

@@ -1,0 +1,9 @@
+#pragma once
+
+#define BOARD_I2S_BCLK_GPIO 4
+#define BOARD_I2S_WS_GPIO 5
+#define BOARD_I2S_DOUT_GPIO 6
+
+#define BOARD_TEST_TONE_LEFT_HZ 440u
+#define BOARD_TEST_TONE_RIGHT_HZ 660u
+#define BOARD_TEST_TONE_RAMP_MS 20u

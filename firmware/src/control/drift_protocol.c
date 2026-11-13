@@ -1,0 +1,528 @@
+#include "drift_protocol.h"
+
+#include <string.h>
+
+static void put_u16(uint8_t *out, uint16_t value)
+{
+    out[0] = (uint8_t)value;
+    out[1] = (uint8_t)(value >> 8);
+}
+
+static void put_u32(uint8_t *out, uint32_t value)
+{
+    out[0] = (uint8_t)value;
+    out[1] = (uint8_t)(value >> 8);
+    out[2] = (uint8_t)(value >> 16);
+    out[3] = (uint8_t)(value >> 24);
+}
+
+static void put_u64(uint8_t *out, uint64_t value)
+{
+    put_u32(out, (uint32_t)value);
+    put_u32(out + 4, (uint32_t)(value >> 32));
+}
+
+static uint16_t get_u16(const uint8_t *in)
+{
+    return (uint16_t)in[0] | (uint16_t)((uint16_t)in[1] << 8);
+}
+
+static uint32_t get_u32(const uint8_t *in)
+{
+    return (uint32_t)in[0] | ((uint32_t)in[1] << 8) |
+           ((uint32_t)in[2] << 16) | ((uint32_t)in[3] << 24);
+}
+
+static uint64_t get_u64(const uint8_t *in)
+{
+    return (uint64_t)get_u32(in) | ((uint64_t)get_u32(in + 4) << 32);
+}
+
+uint8_t drift_protocol_crc8(const uint8_t *data, size_t len)
+{
+    uint8_t crc = 0u;
+    for (size_t i = 0u; i < len; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0u; bit < 8u; ++bit) {
+            crc = (crc & 0x80u) ? (uint8_t)((crc << 1) ^ 0x07u)
+                                : (uint8_t)(crc << 1);
+        }
+    }
+    return crc;
+}
+
+size_t drift_protocol_encode(uint8_t opcode, uint8_t seq,
+                             const uint8_t *payload, uint16_t payload_len,
+                             uint8_t *out, size_t capacity)
+{
+    if (!out || (payload_len > 0u && !payload) ||
+        payload_len > DRIFT_PROTOCOL_MAX_PAYLOAD) {
+        return 0u;
+    }
+    size_t total = (size_t)payload_len + 8u;
+    if (capacity < total) {
+        return 0u;
+    }
+    out[0] = DRIFT_PROTOCOL_MAGIC_0;
+    out[1] = DRIFT_PROTOCOL_MAGIC_1;
+    out[2] = DRIFT_PROTOCOL_VERSION;
+    out[3] = opcode;
+    out[4] = seq;
+    put_u16(out + 5, payload_len);
+    if (payload_len && payload) {
+        memcpy(out + DRIFT_PROTOCOL_HEADER_SIZE, payload, payload_len);
+    }
+    out[total - 1u] =
+        drift_protocol_crc8(out + 2u, (size_t)payload_len + 5u);
+    return total;
+}
+
+bool drift_protocol_decode_frame(const uint8_t *data, size_t len,
+                                 drift_frame_t *frame)
+{
+    if (!data || !frame || len < 8u || len > DRIFT_PROTOCOL_MAX_FRAME) {
+        return false;
+    }
+    if (data[0] != DRIFT_PROTOCOL_MAGIC_0 ||
+        data[1] != DRIFT_PROTOCOL_MAGIC_1 ||
+        data[2] != DRIFT_PROTOCOL_VERSION) {
+        return false;
+    }
+    uint16_t payload_len = get_u16(data + 5);
+    if (payload_len > DRIFT_PROTOCOL_MAX_PAYLOAD ||
+        len != (size_t)payload_len + 8u) {
+        return false;
+    }
+    uint8_t crc = drift_protocol_crc8(data + 2u, (size_t)payload_len + 5u);
+    if (crc != data[len - 1u]) {
+        return false;
+    }
+    frame->opcode = data[3];
+    frame->seq = data[4];
+    frame->payload_len = payload_len;
+    if (payload_len) {
+        memcpy(frame->payload, data + DRIFT_PROTOCOL_HEADER_SIZE, payload_len);
+    }
+    return true;
+}
+
+void drift_protocol_parser_init(drift_protocol_parser_t *parser)
+{
+    if (parser) {
+        parser->len = 0u;
+        parser->expected = 0u;
+    }
+}
+
+static void parser_reset(drift_protocol_parser_t *parser, uint8_t byte,
+                         bool keep_magic)
+{
+    parser->expected = 0u;
+    if (keep_magic && byte == DRIFT_PROTOCOL_MAGIC_0) {
+        parser->buf[0] = DRIFT_PROTOCOL_MAGIC_0;
+        parser->len = 1u;
+    } else {
+        parser->len = 0u;
+    }
+}
+
+drift_parse_result_t drift_protocol_parser_feed(drift_protocol_parser_t *parser,
+                                               uint8_t byte,
+                                               drift_frame_t *frame)
+{
+    if (!parser || !frame) {
+        return DRIFT_PARSE_ERROR;
+    }
+    if (parser->len == 0u) {
+        if (byte == DRIFT_PROTOCOL_MAGIC_0) {
+            parser->buf[0] = byte;
+            parser->len = 1u;
+        }
+        return DRIFT_PARSE_NEED_MORE;
+    }
+    if (parser->len == 1u) {
+        if (byte == DRIFT_PROTOCOL_MAGIC_1) {
+            parser->buf[1] = byte;
+            parser->len = 2u;
+        } else if (byte != DRIFT_PROTOCOL_MAGIC_0) {
+            parser->len = 0u;
+        }
+        return DRIFT_PARSE_NEED_MORE;
+    }
+    if (parser->len >= DRIFT_PROTOCOL_MAX_FRAME) {
+        parser_reset(parser, byte, true);
+        return DRIFT_PARSE_ERROR;
+    }
+    parser->buf[parser->len++] = byte;
+    if (parser->len == 3u && parser->buf[2] != DRIFT_PROTOCOL_VERSION) {
+        parser_reset(parser, byte, true);
+        return DRIFT_PARSE_ERROR;
+    }
+    if (parser->len >= DRIFT_PROTOCOL_HEADER_SIZE && parser->expected == 0u) {
+        uint16_t payload_len = get_u16(parser->buf + 5);
+        if (payload_len > DRIFT_PROTOCOL_MAX_PAYLOAD) {
+            parser_reset(parser, byte, true);
+            return DRIFT_PARSE_ERROR;
+        }
+        parser->expected = (size_t)payload_len + 8u;
+        if (parser->expected > DRIFT_PROTOCOL_MAX_FRAME) {
+            parser_reset(parser, byte, true);
+            return DRIFT_PARSE_ERROR;
+        }
+    }
+    if (parser->expected == 0u || parser->len < parser->expected) {
+        return DRIFT_PARSE_NEED_MORE;
+    }
+    bool ok = drift_protocol_decode_frame(parser->buf, parser->len, frame);
+    parser_reset(parser, byte, false);
+    return ok ? DRIFT_PARSE_FRAME : DRIFT_PARSE_ERROR;
+}
+
+drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
+                                             drift_command_t *command)
+{
+    if (!frame || !command) {
+        return DRIFT_RESULT_PROTOCOL;
+    }
+    if (frame->opcode == DRIFT_OP_HELLO) {
+        if (frame->payload_len != 0u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        command->kind = DRIFT_CMD_HELLO;
+        command->seq = frame->seq;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_GET_STATE) {
+        if (frame->payload_len != 0u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        command->kind = DRIFT_CMD_GET_STATE;
+        command->seq = frame->seq;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_SET_TRANSPORT) {
+        if (frame->payload_len != 1u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        if (frame->payload[0] != DRIFT_TRANSPORT_STOP &&
+            frame->payload[0] != DRIFT_TRANSPORT_PLAY) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_TRANSPORT;
+        command->seq = frame->seq;
+        command->action = frame->payload[0];
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_SET_PARAM) {
+        if (frame->payload_len != 6u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint16_t param = get_u16(frame->payload);
+        int32_t value = (int32_t)get_u32(frame->payload + 2);
+        if (param == DRIFT_PARAM_TEMPO) {
+            if (value < 30 || value > 300) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_METRONOME_LEVEL ||
+                   param == DRIFT_PARAM_HARMONIC_LEVEL ||
+                   param == DRIFT_PARAM_OSC1_LEVEL ||
+                   param == DRIFT_PARAM_OSC2_LEVEL) {
+            if (value < 0 || value > 32767) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_TONE_ENABLE ||
+                   param == DRIFT_PARAM_OSC1_WAVE ||
+                   param == DRIFT_PARAM_OSC2_WAVE) {
+            if (value < 0 || value > 1) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_HARMONIC_PAN) {
+            if (value < -32768 || value > 32767) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_HARMONIC_ATTACK_MS ||
+                   param == DRIFT_PARAM_HARMONIC_RELEASE_MS) {
+            if (value < 1 || value > 20000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_OSC2_COARSE) {
+            if (value < -24 || value > 24) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_OSC2_FINE_CENTS) {
+            if (value < -100 || value > 100) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else {
+            return DRIFT_RESULT_UNSUPPORTED;
+        }
+        command->kind = DRIFT_CMD_SET_PARAM;
+        command->seq = frame->seq;
+        command->param = param;
+        command->value = value;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_NOTE_ON) {
+        if (frame->payload_len != 2u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint8_t note = frame->payload[0];
+        uint8_t velocity = frame->payload[1];
+        if (note > 127u || velocity > 127u) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_NOTE_ON;
+        command->seq = frame->seq;
+        command->note = note;
+        command->velocity = velocity;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_NOTE_OFF) {
+        if (frame->payload_len != 1u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        if (frame->payload[0] > 127u) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_NOTE_OFF;
+        command->seq = frame->seq;
+        command->note = frame->payload[0];
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_ALL_NOTES_OFF) {
+        if (frame->payload_len != 0u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        command->kind = DRIFT_CMD_ALL_NOTES_OFF;
+        command->seq = frame->seq;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_PITCH_BEND) {
+        if (frame->payload_len != 2u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        int16_t bend = (int16_t)get_u16(frame->payload);
+        if (bend < -8192 || bend > 8191) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_PITCH_BEND;
+        command->seq = frame->seq;
+        command->bend = bend;
+        return DRIFT_RESULT_OK;
+    }
+    return DRIFT_RESULT_UNSUPPORTED;
+}
+
+size_t drift_protocol_encode_hello(uint8_t seq, uint8_t *out, size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_HELLO, seq, NULL, 0u, out, capacity);
+}
+
+size_t drift_protocol_encode_get_state(uint8_t seq, uint8_t *out,
+                                       size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_GET_STATE, seq, NULL, 0u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_transport(uint8_t seq, uint8_t action,
+                                       uint8_t *out, size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_SET_TRANSPORT, seq, &action, 1u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_set_param(uint8_t seq, uint16_t param,
+                                       int32_t value, uint8_t *out,
+                                       size_t capacity)
+{
+    uint8_t payload[6];
+    put_u16(payload, param);
+    put_u32(payload + 2, (uint32_t)value);
+    return drift_protocol_encode(DRIFT_OP_SET_PARAM, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_note_on(uint8_t seq, uint8_t note,
+                                     uint8_t velocity, uint8_t *out,
+                                     size_t capacity)
+{
+    uint8_t payload[2] = {note, velocity};
+    return drift_protocol_encode(DRIFT_OP_NOTE_ON, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_note_off(uint8_t seq, uint8_t note, uint8_t *out,
+                                      size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_NOTE_OFF, seq, &note, 1u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_all_notes_off(uint8_t seq, uint8_t *out,
+                                           size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_ALL_NOTES_OFF, seq, NULL, 0u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_pitch_bend(uint8_t seq, int16_t bend, uint8_t *out,
+                                        size_t capacity)
+{
+    uint8_t payload[2];
+    put_u16(payload, (uint16_t)bend);
+    return drift_protocol_encode(DRIFT_OP_PITCH_BEND, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,
+                                         size_t capacity)
+{
+    uint8_t payload[12] = {0};
+    put_u16(payload, DRIFT_PROTOCOL_VERSION);
+    put_u16(payload + 2, DRIFT_PROTOCOL_VERSION);
+    put_u16(payload + 4, DRIFT_FW_VERSION_MAJOR);
+    put_u16(payload + 6, DRIFT_FW_VERSION_MINOR);
+    put_u16(payload + 8, DRIFT_FW_VERSION_PATCH);
+    put_u16(payload + 10, DRIFT_PROTOCOL_MAX_PAYLOAD);
+    return drift_protocol_encode(DRIFT_OP_HELLO_REPLY, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_ack(uint8_t seq, uint8_t acked_opcode,
+                                 drift_result_t result, uint8_t *out,
+                                 size_t capacity)
+{
+    uint8_t payload[2] = {acked_opcode, (uint8_t)result};
+    return drift_protocol_encode(DRIFT_OP_ACK, seq, payload, sizeof(payload),
+                                 out, capacity);
+}
+
+size_t drift_protocol_encode_state_payload(const drift_state_t *state,
+                                           uint8_t *out)
+{
+    if (!state || !out) {
+        return 0u;
+    }
+    put_u16(out + 0, state->schema);
+    put_u16(out + 2, state->bpm);
+    put_u16(out + 4, state->metronome_level_q15);
+    out[6] = state->flags;
+    out[7] = state->reserved_flags;
+    put_u64(out + 8, state->audio_clock);
+    put_u64(out + 16, state->beat_count);
+    put_u32(out + 24, state->click_count);
+    put_u32(out + 28, state->blocks);
+    put_u16(out + 32, state->render_avg_us);
+    put_u16(out + 34, state->render_max_us);
+    put_u16(out + 36, state->cpu_permille);
+    put_u16(out + 38, state->deadline_misses);
+    put_u16(out + 40, state->underruns);
+    put_u16(out + 42, state->queue_overflows);
+    put_u16(out + 44, state->queue_dropped);
+    put_u16(out + 46, state->queue_coalesced);
+    put_u16(out + 48, state->pending_events);
+    put_u16(out + 50, state->stack_audio);
+    put_u16(out + 52, state->stack_serial);
+    put_u16(out + 54, state->stack_diag);
+    put_u16(out + 56, state->stack_link);
+    put_u32(out + 58, state->heap_free);
+    put_u32(out + 62, state->heap_min);
+    put_u32(out + 66, state->heap_largest);
+    put_u32(out + 70, state->dma_sent);
+    out[74] = state->harmonic_note;
+    out[75] = state->harmonic_velocity;
+    out[76] = state->harmonic_flags;
+    out[77] = state->osc1_wave;
+    put_u16(out + 78, state->harmonic_level_q15);
+    put_u16(out + 80, (uint16_t)state->harmonic_pan_q15);
+    put_u16(out + 82, state->attack_ms);
+    put_u16(out + 84, state->release_ms);
+    put_u16(out + 86, state->osc1_level_q15);
+    put_u16(out + 88, state->osc2_level_q15);
+    out[90] = (uint8_t)state->osc2_coarse;
+    put_u16(out + 91, (uint16_t)state->osc2_fine_cents);
+    out[93] = state->osc2_wave;
+    put_u16(out + 94, (uint16_t)state->pitch_bend);
+    return DRIFT_STATE_PAYLOAD_SIZE;
+}
+
+bool drift_protocol_decode_state_payload(const uint8_t *payload,
+                                         size_t len, drift_state_t *state)
+{
+    if (!payload || !state || len != DRIFT_STATE_PAYLOAD_SIZE) {
+        return false;
+    }
+    state->schema = get_u16(payload + 0);
+    state->bpm = get_u16(payload + 2);
+    state->metronome_level_q15 = get_u16(payload + 4);
+    state->flags = payload[6];
+    state->reserved_flags = payload[7];
+    state->audio_clock = get_u64(payload + 8);
+    state->beat_count = get_u64(payload + 16);
+    state->click_count = get_u32(payload + 24);
+    state->blocks = get_u32(payload + 28);
+    state->render_avg_us = get_u16(payload + 32);
+    state->render_max_us = get_u16(payload + 34);
+    state->cpu_permille = get_u16(payload + 36);
+    state->deadline_misses = get_u16(payload + 38);
+    state->underruns = get_u16(payload + 40);
+    state->queue_overflows = get_u16(payload + 42);
+    state->queue_dropped = get_u16(payload + 44);
+    state->queue_coalesced = get_u16(payload + 46);
+    state->pending_events = get_u16(payload + 48);
+    state->stack_audio = get_u16(payload + 50);
+    state->stack_serial = get_u16(payload + 52);
+    state->stack_diag = get_u16(payload + 54);
+    state->stack_link = get_u16(payload + 56);
+    state->heap_free = get_u32(payload + 58);
+    state->heap_min = get_u32(payload + 62);
+    state->heap_largest = get_u32(payload + 66);
+    state->dma_sent = get_u32(payload + 70);
+    state->harmonic_note = payload[74];
+    state->harmonic_velocity = payload[75];
+    state->harmonic_flags = payload[76];
+    state->osc1_wave = payload[77];
+    state->harmonic_level_q15 = get_u16(payload + 78);
+    state->harmonic_pan_q15 = (int16_t)get_u16(payload + 80);
+    state->attack_ms = get_u16(payload + 82);
+    state->release_ms = get_u16(payload + 84);
+    state->osc1_level_q15 = get_u16(payload + 86);
+    state->osc2_level_q15 = get_u16(payload + 88);
+    state->osc2_coarse = (int8_t)payload[90];
+    state->osc2_fine_cents = (int16_t)get_u16(payload + 91);
+    state->osc2_wave = payload[93];
+    state->pitch_bend = (int16_t)get_u16(payload + 94);
+    return true;
+}
+
+size_t drift_protocol_encode_state(uint8_t seq, const drift_state_t *state,
+                                   uint8_t *out, size_t capacity)
+{
+    uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
+    if (drift_protocol_encode_state_payload(state, payload) !=
+        DRIFT_STATE_PAYLOAD_SIZE) {
+        return 0u;
+    }
+    return drift_protocol_encode(DRIFT_OP_STATE, seq, payload,
+                                 DRIFT_STATE_PAYLOAD_SIZE, out, capacity);
+}
+
+size_t drift_protocol_encode_state_chunk(uint8_t seq, uint8_t snapshot_seq,
+                                         uint8_t index, uint8_t count,
+                                         const uint8_t *data,
+                                         uint16_t data_len, uint8_t *out,
+                                         size_t capacity)
+{
+    if (!data || data_len > DRIFT_PROTOCOL_MAX_PAYLOAD - 4u) {
+        return 0u;
+    }
+    uint8_t payload[DRIFT_PROTOCOL_MAX_PAYLOAD];
+    payload[0] = snapshot_seq;
+    payload[1] = index;
+    payload[2] = count;
+    payload[3] = 0u;
+    memcpy(payload + 4, data, data_len);
+    return drift_protocol_encode(DRIFT_OP_STATE_CHUNK, seq, payload,
+                                 (uint16_t)(data_len + 4u), out, capacity);
+}

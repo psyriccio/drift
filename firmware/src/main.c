@@ -1,0 +1,911 @@
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "driver/usb_serial_jtag_vfs.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "hal/usb_serial_jtag_ll.h"
+#include "nvs_flash.h"
+
+#include "audio/audio_clock.h"
+#include "audio/audio_config.h"
+#include "audio/event_queue.h"
+#include "audio/harmonic_voice.h"
+#include "audio/i2s_out.h"
+#include "audio/metronome.h"
+#include "audio/tone.h"
+#include "audio/transport.h"
+#include "board_config.h"
+#include "control/ble_control.h"
+#include "control/drift_protocol.h"
+
+static const char *TAG = "drift";
+
+typedef enum {
+    CONTROL_PLAY,
+    CONTROL_STOP,
+    CONTROL_TEMPO,
+    CONTROL_TONE_ON,
+    CONTROL_TONE_OFF,
+    CONTROL_LEVEL,
+    CONTROL_NOTE_ON,
+    CONTROL_NOTE_OFF,
+    CONTROL_ALL_NOTES_OFF,
+    CONTROL_PITCH_BEND,
+    CONTROL_HARMONIC_LEVEL,
+    CONTROL_HARMONIC_PAN,
+    CONTROL_ATTACK,
+    CONTROL_RELEASE,
+    CONTROL_OSC1_LEVEL,
+    CONTROL_OSC2_LEVEL,
+    CONTROL_OSC2_COARSE,
+    CONTROL_OSC2_FINE,
+    CONTROL_OSC1_WAVE,
+    CONTROL_OSC2_WAVE,
+    CONTROL_SUSTAIN,
+} control_type_t;
+
+typedef struct {
+    control_type_t type;
+    int32_t value;
+} control_msg_t;
+
+typedef struct {
+    uint64_t sample_counter;
+    uint64_t render_us_total;
+    uint64_t beat_count;
+    uint32_t blocks;
+    uint32_t render_us_max;
+    uint32_t deadline_misses;
+    uint32_t bpm;
+    uint32_t pending_events;
+    uint32_t queue_dropped;
+    uint32_t queue_coalesced;
+    uint32_t click_count;
+    uint16_t metronome_level_q15;
+    bool transport_running;
+    bool tone_enabled;
+    harmonic_params_t harmonic;
+    uint8_t harmonic_note;
+    uint8_t harmonic_velocity;
+    uint8_t harmonic_flags;
+} audio_stats_t;
+
+static QueueHandle_t s_control_queue;
+static SemaphoreHandle_t s_console_lock;
+static event_queue_t s_events;
+static portMUX_TYPE s_stats_lock = portMUX_INITIALIZER_UNLOCKED;
+static audio_stats_t s_stats;
+static TaskHandle_t s_audio_task;
+static TaskHandle_t s_serial_task;
+static TaskHandle_t s_diag_task;
+static TaskHandle_t s_link_task;
+
+static unsigned stack_hwm(TaskHandle_t task)
+{
+    return task ? (unsigned)uxTaskGetStackHighWaterMark(task) : 0u;
+}
+
+static void console_lock(void)
+{
+    if (s_console_lock) {
+        xSemaphoreTake(s_console_lock, portMAX_DELAY);
+    }
+}
+
+static void console_unlock(void)
+{
+    if (s_console_lock) {
+        xSemaphoreGive(s_console_lock);
+    }
+}
+
+static void console_write(const char *format, ...)
+{
+    console_lock();
+    va_list args;
+    va_start(args, format);
+    vprintf(format, args);
+    va_end(args);
+    fflush(stdout);
+    console_unlock();
+}
+
+static bool queue_control(control_type_t type, int32_t value)
+{
+    control_msg_t msg = {.type = type, .value = value};
+    return xQueueSend(s_control_queue, &msg, 0) == pdTRUE;
+}
+
+static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
+                          uint32_t blocks, uint32_t render_us_max,
+                          uint32_t deadline_misses, uint32_t click_count,
+                          uint16_t metronome_level_q15, bool tone_enabled,
+                          const harmonic_voice_t *voice,
+                          const transport_t *transport,
+                          const event_queue_t *events)
+{
+    portENTER_CRITICAL(&s_stats_lock);
+    s_stats.sample_counter = sample_counter;
+    s_stats.render_us_total = render_us_total;
+    s_stats.blocks = blocks;
+    s_stats.render_us_max = render_us_max;
+    s_stats.deadline_misses = deadline_misses;
+    s_stats.bpm = transport_bpm(transport);
+    s_stats.beat_count = transport_beat_count(transport);
+    s_stats.transport_running = transport_running(transport);
+    s_stats.pending_events = events->count;
+    s_stats.queue_dropped = events->dropped;
+    s_stats.queue_coalesced = events->coalesced;
+    s_stats.click_count = click_count;
+    s_stats.metronome_level_q15 = metronome_level_q15;
+    s_stats.tone_enabled = tone_enabled;
+    harmonic_voice_get_params(voice, &s_stats.harmonic);
+    s_stats.harmonic_note = harmonic_voice_note(voice);
+    s_stats.harmonic_velocity = harmonic_voice_velocity(voice);
+    s_stats.harmonic_flags = 0u;
+    if (harmonic_voice_gate(voice)) {
+        s_stats.harmonic_flags |= DRIFT_HARMONIC_FLAG_GATE;
+    }
+    if (harmonic_voice_active(voice)) {
+        s_stats.harmonic_flags |= DRIFT_HARMONIC_FLAG_ACTIVE;
+    }
+    portEXIT_CRITICAL(&s_stats_lock);
+}
+
+static audio_stats_t stats_snapshot(void)
+{
+    audio_stats_t copy;
+    portENTER_CRITICAL(&s_stats_lock);
+    copy = s_stats;
+    portEXIT_CRITICAL(&s_stats_lock);
+    return copy;
+}
+
+static int16_t mix_three(int32_t a, int32_t b, int32_t c)
+{
+    int32_t mixed = a + b + c;
+    if (mixed > 32767) {
+        return 32767;
+    }
+    if (mixed < -32768) {
+        return -32768;
+    }
+    return (int16_t)mixed;
+}
+
+static void audio_task(void *arg)
+{
+    (void)arg;
+    static int16_t block[DRIFT_BLOCK_SAMPLES];
+    static int16_t harmonic_block[DRIFT_BLOCK_SAMPLES];
+
+    const tone_config_t tone_config = {
+        .sample_rate_hz = DRIFT_SAMPLE_RATE,
+        .left_hz = BOARD_TEST_TONE_LEFT_HZ,
+        .right_hz = BOARD_TEST_TONE_RIGHT_HZ,
+        .ramp_ms = BOARD_TEST_TONE_RAMP_MS,
+    };
+    tone_generator_t tone;
+    tone_init(&tone, &tone_config);
+
+    metronome_t metronome;
+    metronome_init(&metronome, DRIFT_SAMPLE_RATE);
+
+    harmonic_voice_t harmonic;
+    harmonic_voice_init(&harmonic, DRIFT_SAMPLE_RATE);
+
+    transport_t transport;
+    transport_init(&transport, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
+    event_queue_init(&s_events);
+
+    audio_clock_t clock;
+    audio_clock_init(&clock);
+
+    uint32_t blocks = 0u;
+    uint32_t render_us_max = 0u;
+    uint32_t deadline_misses = 0u;
+    uint32_t click_count = 0u;
+    uint16_t metronome_level_q15 = 24576u;
+    bool tone_enabled = false;
+    uint64_t render_us_total = 0u;
+
+    for (;;) {
+        uint64_t block_start = audio_clock_frames(&clock);
+        control_msg_t msg;
+        while (xQueueReceive(s_control_queue, &msg, 0) == pdTRUE) {
+            switch (msg.type) {
+            case CONTROL_PLAY:
+                transport_start(&transport, &s_events, block_start);
+                break;
+            case CONTROL_STOP:
+                transport_stop(&transport, &s_events, block_start);
+                harmonic_voice_all_notes_off(&harmonic);
+                break;
+            case CONTROL_TEMPO:
+                transport_set_bpm(&transport, &s_events, (uint32_t)msg.value,
+                                  block_start);
+                break;
+            case CONTROL_TONE_ON:
+                tone_set_enabled(&tone, true);
+                tone_enabled = true;
+                break;
+            case CONTROL_TONE_OFF:
+                tone_set_enabled(&tone, false);
+                tone_enabled = false;
+                break;
+            case CONTROL_LEVEL:
+                metronome_set_level_q15(&metronome, msg.value);
+                metronome_level_q15 = (uint16_t)msg.value;
+                break;
+            case CONTROL_NOTE_ON:
+                harmonic_voice_note_on(&harmonic, (uint8_t)(msg.value & 0x7f),
+                                       (uint8_t)((msg.value >> 8) & 0x7f));
+                break;
+            case CONTROL_NOTE_OFF:
+                harmonic_voice_note_off(&harmonic, (uint8_t)(msg.value & 0x7f));
+                break;
+            case CONTROL_ALL_NOTES_OFF:
+                harmonic_voice_all_notes_off(&harmonic);
+                break;
+            case CONTROL_PITCH_BEND:
+                harmonic_voice_set_pitch_bend(&harmonic, (int16_t)msg.value);
+                break;
+            case CONTROL_HARMONIC_LEVEL:
+                harmonic_voice_set_level_q15(&harmonic, msg.value);
+                break;
+            case CONTROL_HARMONIC_PAN:
+                harmonic_voice_set_pan_q15(&harmonic, (int16_t)msg.value);
+                break;
+            case CONTROL_ATTACK:
+                harmonic_voice_set_attack_ms(&harmonic, (uint32_t)msg.value);
+                break;
+            case CONTROL_RELEASE:
+                harmonic_voice_set_release_ms(&harmonic, (uint32_t)msg.value);
+                break;
+            case CONTROL_OSC1_LEVEL:
+                harmonic_voice_set_osc1_level_q15(&harmonic, msg.value);
+                break;
+            case CONTROL_OSC2_LEVEL:
+                harmonic_voice_set_osc2_level_q15(&harmonic, msg.value);
+                break;
+            case CONTROL_OSC2_COARSE:
+                harmonic_voice_set_osc2_coarse(&harmonic, (int8_t)msg.value);
+                break;
+            case CONTROL_OSC2_FINE:
+                harmonic_voice_set_osc2_fine_cents(&harmonic,
+                                                   (int16_t)msg.value);
+                break;
+            case CONTROL_OSC1_WAVE:
+                harmonic_voice_set_osc1_wave(&harmonic, (uint8_t)msg.value);
+                break;
+            case CONTROL_OSC2_WAVE:
+                harmonic_voice_set_osc2_wave(&harmonic, (uint8_t)msg.value);
+                break;
+            case CONTROL_SUSTAIN:
+                harmonic_voice_set_sustain(&harmonic, msg.value != 0);
+                break;
+            }
+        }
+
+        transport_plan(&transport, &s_events,
+                       block_start +
+                           DRIFT_BLOCK_FRAMES *
+                               DRIFT_SCHEDULER_LOOKAHEAD_BLOCKS);
+
+        int64_t started_us = esp_timer_get_time();
+        tone_render(&tone, block, DRIFT_BLOCK_FRAMES);
+        harmonic_voice_render(&harmonic, harmonic_block, DRIFT_BLOCK_FRAMES);
+
+        for (size_t i = 0u; i < DRIFT_BLOCK_FRAMES; ++i) {
+            drift_event_t event;
+            while (event_queue_peek(&s_events, &event) &&
+                   event.sample_time <= block_start + i) {
+                event_queue_pop(&s_events, NULL);
+                if (event.type == EVENT_METRONOME) {
+                    metronome_trigger(&metronome, event.value != 0);
+                    ++click_count;
+                }
+            }
+            int32_t click = metronome_next(&metronome);
+            block[i * 2u] =
+                mix_three(block[i * 2u], harmonic_block[i * 2u], click);
+            block[i * 2u + 1u] = mix_three(block[i * 2u + 1u],
+                                           harmonic_block[i * 2u + 1u], click);
+        }
+        uint32_t render_us = (uint32_t)(esp_timer_get_time() - started_us);
+
+        esp_err_t err = i2s_out_write(block, DRIFT_BLOCK_FRAMES);
+        if (err == ESP_OK) {
+            audio_clock_advance(&clock, DRIFT_BLOCK_FRAMES);
+        }
+
+        render_us_total += render_us;
+        if (render_us > render_us_max) {
+            render_us_max = render_us;
+        }
+        if ((uint64_t)render_us >= DRIFT_BLOCK_PERIOD_US) {
+            ++deadline_misses;
+        }
+        ++blocks;
+
+        if ((blocks & 0x0fu) == 0u) {
+            publish_stats(audio_clock_frames(&clock), render_us_total, blocks,
+                          render_us_max, deadline_misses, click_count,
+                          metronome_level_q15, tone_enabled, &harmonic,
+                          &transport, &s_events);
+        }
+    }
+}
+
+static void binary_write(const uint8_t *data, size_t len)
+{
+    console_lock();
+    (void)write(STDOUT_FILENO, data, len);
+    usb_serial_jtag_ll_txfifo_flush();
+    console_unlock();
+}
+
+static void build_state(drift_state_t *state)
+{
+    memset(state, 0, sizeof(*state));
+    audio_stats_t stats = stats_snapshot();
+    uint64_t avg_us =
+        stats.blocks ? stats.render_us_total / stats.blocks : 0u;
+    uint32_t cpu_permille =
+        (uint32_t)((avg_us * 1000u) / DRIFT_BLOCK_PERIOD_US);
+    if (cpu_permille > 1000u) {
+        cpu_permille = 1000u;
+    }
+    if (avg_us > 65535u) {
+        avg_us = 65535u;
+    }
+
+    state->schema = 2u;
+    state->bpm = (uint16_t)stats.bpm;
+    state->metronome_level_q15 = stats.metronome_level_q15;
+    if (stats.transport_running) {
+        state->flags |= DRIFT_STATE_FLAG_PLAYING;
+    }
+    if (stats.tone_enabled) {
+        state->flags |= DRIFT_STATE_FLAG_TONE;
+    }
+    if (stats.harmonic_flags & DRIFT_HARMONIC_FLAG_ACTIVE) {
+        state->flags |= DRIFT_STATE_FLAG_HARMONIC;
+    }
+    if (ble_control_connected()) {
+        state->flags |= DRIFT_STATE_FLAG_BLE_CONNECTED;
+    }
+    state->audio_clock = stats.sample_counter;
+    state->beat_count = stats.beat_count;
+    state->click_count = stats.click_count;
+    state->blocks = stats.blocks;
+    state->render_avg_us = (uint16_t)avg_us;
+    state->render_max_us =
+        stats.render_us_max > 65535u ? 65535u
+                                     : (uint16_t)stats.render_us_max;
+    state->cpu_permille = (uint16_t)cpu_permille;
+    state->deadline_misses =
+        stats.deadline_misses > 65535u ? 65535u
+                                       : (uint16_t)stats.deadline_misses;
+    uint32_t underruns = i2s_out_underruns();
+    state->underruns = underruns > 65535u ? 65535u : (uint16_t)underruns;
+    uint32_t queue_overflows = i2s_out_tx_queue_overflows();
+    state->queue_overflows =
+        queue_overflows > 65535u ? 65535u : (uint16_t)queue_overflows;
+    state->queue_dropped =
+        stats.queue_dropped > 65535u ? 65535u
+                                     : (uint16_t)stats.queue_dropped;
+    state->queue_coalesced =
+        stats.queue_coalesced > 65535u ? 65535u
+                                       : (uint16_t)stats.queue_coalesced;
+    state->pending_events =
+        stats.pending_events > 65535u ? 65535u
+                                      : (uint16_t)stats.pending_events;
+    state->stack_audio = (uint16_t)stack_hwm(s_audio_task);
+    state->stack_serial = (uint16_t)stack_hwm(s_serial_task);
+    state->stack_diag = (uint16_t)stack_hwm(s_diag_task);
+    state->stack_link = (uint16_t)stack_hwm(s_link_task);
+    state->heap_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    state->heap_min = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    state->heap_largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    state->dma_sent = i2s_out_dma_buffers_sent();
+    state->harmonic_note = stats.harmonic_note;
+    state->harmonic_velocity = stats.harmonic_velocity;
+    state->harmonic_flags = stats.harmonic_flags;
+    state->osc1_wave = stats.harmonic.osc1_wave;
+    state->harmonic_level_q15 =
+        stats.harmonic.level_q15 > 65535 ? 65535
+                                         : (uint16_t)stats.harmonic.level_q15;
+    state->harmonic_pan_q15 = stats.harmonic.pan_q15;
+    state->attack_ms = stats.harmonic.attack_ms > 65535
+                           ? 65535
+                           : (uint16_t)stats.harmonic.attack_ms;
+    state->release_ms = stats.harmonic.release_ms > 65535
+                            ? 65535
+                            : (uint16_t)stats.harmonic.release_ms;
+    state->osc1_level_q15 = (uint16_t)stats.harmonic.osc1_level_q15;
+    state->osc2_level_q15 = (uint16_t)stats.harmonic.osc2_level_q15;
+    state->osc2_coarse = stats.harmonic.osc2_coarse;
+    state->osc2_fine_cents = stats.harmonic.osc2_fine_cents;
+    state->osc2_wave = stats.harmonic.osc2_wave;
+    state->pitch_bend = stats.harmonic.pitch_bend;
+}
+
+static bool protocol_submit(const drift_command_t *command)
+{
+    if (command->kind == DRIFT_CMD_TRANSPORT) {
+        return queue_control(command->action == DRIFT_TRANSPORT_PLAY
+                                 ? CONTROL_PLAY
+                                 : CONTROL_STOP,
+                             0);
+    }
+    if (command->kind == DRIFT_CMD_NOTE_ON) {
+        return queue_control(CONTROL_NOTE_ON,
+                             (int32_t)command->note |
+                                 ((int32_t)command->velocity << 8));
+    }
+    if (command->kind == DRIFT_CMD_NOTE_OFF) {
+        return queue_control(CONTROL_NOTE_OFF, command->note);
+    }
+    if (command->kind == DRIFT_CMD_ALL_NOTES_OFF) {
+        return queue_control(CONTROL_ALL_NOTES_OFF, 0);
+    }
+    if (command->kind == DRIFT_CMD_PITCH_BEND) {
+        return queue_control(CONTROL_PITCH_BEND, command->bend);
+    }
+    if (command->kind != DRIFT_CMD_SET_PARAM) {
+        return false;
+    }
+    switch (command->param) {
+    case DRIFT_PARAM_TEMPO:
+        return queue_control(CONTROL_TEMPO, command->value);
+    case DRIFT_PARAM_METRONOME_LEVEL:
+        return queue_control(CONTROL_LEVEL, command->value);
+    case DRIFT_PARAM_TONE_ENABLE:
+        return queue_control(command->value ? CONTROL_TONE_ON
+                                            : CONTROL_TONE_OFF,
+                             0);
+    case DRIFT_PARAM_HARMONIC_LEVEL:
+        return queue_control(CONTROL_HARMONIC_LEVEL, command->value);
+    case DRIFT_PARAM_HARMONIC_PAN:
+        return queue_control(CONTROL_HARMONIC_PAN, command->value);
+    case DRIFT_PARAM_HARMONIC_ATTACK_MS:
+        return queue_control(CONTROL_ATTACK, command->value);
+    case DRIFT_PARAM_HARMONIC_RELEASE_MS:
+        return queue_control(CONTROL_RELEASE, command->value);
+    case DRIFT_PARAM_OSC1_LEVEL:
+        return queue_control(CONTROL_OSC1_LEVEL, command->value);
+    case DRIFT_PARAM_OSC2_LEVEL:
+        return queue_control(CONTROL_OSC2_LEVEL, command->value);
+    case DRIFT_PARAM_OSC2_COARSE:
+        return queue_control(CONTROL_OSC2_COARSE, command->value);
+    case DRIFT_PARAM_OSC2_FINE_CENTS:
+        return queue_control(CONTROL_OSC2_FINE, command->value);
+    case DRIFT_PARAM_OSC1_WAVE:
+        return queue_control(CONTROL_OSC1_WAVE, command->value);
+    case DRIFT_PARAM_OSC2_WAVE:
+        return queue_control(CONTROL_OSC2_WAVE, command->value);
+    default:
+        return false;
+    }
+}
+
+static void midi_event(const ble_midi_event_t *event)
+{
+    if (!event || event->channel != 0u) {
+        return;
+    }
+    switch (event->type) {
+    case BLE_MIDI_NOTE_ON:
+        (void)queue_control(CONTROL_NOTE_ON,
+                            (int32_t)event->note |
+                                ((int32_t)event->velocity << 8));
+        break;
+    case BLE_MIDI_NOTE_OFF:
+        (void)queue_control(CONTROL_NOTE_OFF, event->note);
+        break;
+    case BLE_MIDI_PITCH_BEND:
+        (void)queue_control(CONTROL_PITCH_BEND, event->bend);
+        break;
+    case BLE_MIDI_SUSTAIN:
+        (void)queue_control(CONTROL_SUSTAIN, event->value);
+        break;
+    case BLE_MIDI_ALL_NOTES_OFF:
+    case BLE_MIDI_ALL_SOUND_OFF:
+        (void)queue_control(CONTROL_ALL_NOTES_OFF, 0);
+        break;
+    }
+}
+
+static void serial_send_state(uint8_t seq)
+{
+    drift_state_t state;
+    build_state(&state);
+    uint8_t frame[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len = drift_protocol_encode_state(seq, &state, frame, sizeof(frame));
+    if (len) {
+        binary_write(frame, len);
+    }
+}
+
+static void serial_process_frame(const drift_frame_t *frame)
+{
+    drift_command_t command;
+    drift_result_t result = drift_protocol_decode_command(frame, &command);
+    uint8_t out[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len;
+    if (result != DRIFT_RESULT_OK) {
+        len = drift_protocol_encode_ack(frame->seq, frame->opcode, result, out,
+                                        sizeof(out));
+        if (len) {
+            binary_write(out, len);
+        }
+        return;
+    }
+    if (command.kind == DRIFT_CMD_HELLO) {
+        len = drift_protocol_encode_hello_reply(command.seq, out, sizeof(out));
+        if (len) {
+            binary_write(out, len);
+        }
+        return;
+    }
+    if (command.kind == DRIFT_CMD_GET_STATE) {
+        serial_send_state(command.seq);
+        return;
+    }
+    result = protocol_submit(&command) ? DRIFT_RESULT_OK : DRIFT_RESULT_BUSY;
+    len = drift_protocol_encode_ack(command.seq, frame->opcode, result, out,
+                                    sizeof(out));
+    if (len) {
+        binary_write(out, len);
+    }
+    if (result == DRIFT_RESULT_OK) {
+        serial_send_state(command.seq);
+    }
+}
+
+static void print_status(void)
+{
+    audio_stats_t stats = stats_snapshot();
+    uint64_t avg_us =
+        stats.blocks ? stats.render_us_total / stats.blocks : 0u;
+    uint32_t cpu_tenths =
+        (uint32_t)((avg_us * 1000u) / DRIFT_BLOCK_PERIOD_US);
+
+    console_lock();
+    printf("clock=%llu frames blocks=%u\r\n",
+           (unsigned long long)stats.sample_counter, (unsigned)stats.blocks);
+    printf("render: avg=%llu us max=%u us block=%llu us cpu=%u.%u%% "
+           "deadline_misses=%u\r\n",
+           (unsigned long long)avg_us, (unsigned)stats.render_us_max,
+           (unsigned long long)DRIFT_BLOCK_PERIOD_US,
+           (unsigned)(cpu_tenths / 10u), (unsigned)(cpu_tenths % 10u),
+           (unsigned)stats.deadline_misses);
+    unsigned level_percent =
+        (unsigned)(((uint32_t)stats.metronome_level_q15 * 100u + 16383u) /
+                   32767u);
+    printf("harmonic: note=%u velocity=%u gate=%s active=%s level=%u "
+           "pan=%d attack=%ums release=%ums oscA=%u%% oscB=%u%% "
+           "coarse=%d fine=%d bend=%d\r\n",
+           (unsigned)stats.harmonic_note, (unsigned)stats.harmonic_velocity,
+           stats.harmonic_flags & DRIFT_HARMONIC_FLAG_GATE ? "on" : "off",
+           stats.harmonic_flags & DRIFT_HARMONIC_FLAG_ACTIVE ? "yes" : "no",
+           (unsigned)(((uint32_t)stats.harmonic.level_q15 * 100u + 16383u) /
+                      32767u),
+           (int)stats.harmonic.pan_q15, (unsigned)stats.harmonic.attack_ms,
+           (unsigned)stats.harmonic.release_ms,
+           (unsigned)(((uint32_t)stats.harmonic.osc1_level_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.harmonic.osc2_level_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (int)stats.harmonic.osc2_coarse, (int)stats.harmonic.osc2_fine_cents,
+           (int)stats.harmonic.pitch_bend);
+    printf("transport: %s bpm=%u beat=%llu clicks=%u pending=%u "
+           "dropped=%u coalesced=%u level=%u tone=%s\r\n",
+           stats.transport_running ? "playing" : "stopped",
+           (unsigned)stats.bpm, (unsigned long long)stats.beat_count,
+           (unsigned)stats.click_count, (unsigned)stats.pending_events,
+           (unsigned)stats.queue_dropped, (unsigned)stats.queue_coalesced,
+           level_percent, stats.tone_enabled ? "on" : "off");
+    printf("i2s: blocks=%u dma_sent=%u underruns=%u queue_overflows=%u\r\n",
+           (unsigned)i2s_out_blocks_written(),
+           (unsigned)i2s_out_dma_buffers_sent(),
+           (unsigned)i2s_out_underruns(),
+           (unsigned)i2s_out_tx_queue_overflows());
+    printf("heap: free=%u min=%u largest=%u\r\n",
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    printf("stack hwm: audio=%u serial=%u diag=%u link=%u\r\n",
+           stack_hwm(s_audio_task), stack_hwm(s_serial_task),
+           stack_hwm(s_diag_task), stack_hwm(s_link_task));
+    fflush(stdout);
+    console_unlock();
+}
+
+static void diag_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        audio_stats_t stats = stats_snapshot();
+        uint64_t avg_us =
+            stats.blocks ? stats.render_us_total / stats.blocks : 0u;
+        uint32_t cpu_tenths =
+            (uint32_t)((avg_us * 1000u) / DRIFT_BLOCK_PERIOD_US);
+        console_lock();
+        ESP_LOGI(TAG,
+                 "audio clock=%llu render=%llu/%u us cpu=%u.%u%% "
+                 "underruns=%u deadline=%u bpm=%u beat=%llu pending=%u",
+                 (unsigned long long)stats.sample_counter,
+                 (unsigned long long)avg_us, (unsigned)stats.render_us_max,
+                 (unsigned)(cpu_tenths / 10u), (unsigned)(cpu_tenths % 10u),
+                 (unsigned)i2s_out_underruns(),
+                 (unsigned)stats.deadline_misses, (unsigned)stats.bpm,
+                 (unsigned long long)stats.beat_count,
+                 (unsigned)stats.pending_events);
+        console_unlock();
+    }
+}
+
+static void handle_text_line(char *line)
+{
+    char *cmd = strtok(line, " \t");
+    char *arg_value = strtok(NULL, " \t");
+    char *arg_second = strtok(NULL, " \t");
+    if (!cmd) {
+        return;
+    }
+
+    if (strcmp(cmd, "play") == 0) {
+            console_write("%s\r\n",
+                          queue_control(CONTROL_PLAY, 0) ? "playing" : "busy");
+        } else if (strcmp(cmd, "stop") == 0) {
+            console_write("%s\r\n",
+                          queue_control(CONTROL_STOP, 0) ? "stopped" : "busy");
+        } else if (strcmp(cmd, "tempo") == 0) {
+            char *end = NULL;
+            long value = arg_value ? strtol(arg_value, &end, 10) : -1;
+            if (arg_value && *arg_value != '\0' && end && *end == '\0' &&
+                value >= (long)TRANSPORT_MIN_BPM &&
+                value <= (long)TRANSPORT_MAX_BPM) {
+                if (queue_control(CONTROL_TEMPO, (int32_t)value)) {
+                    console_write("tempo=%ld\r\n", value);
+                } else {
+                    console_write("busy\r\n");
+                }
+            } else {
+                console_write("tempo <30..300>\r\n");
+            }
+        } else if (strcmp(cmd, "level") == 0) {
+            char *end = NULL;
+            long value = arg_value ? strtol(arg_value, &end, 10) : -1;
+            if (arg_value && *arg_value != '\0' && end && *end == '\0' &&
+                value >= 0 && value <= 100) {
+                int32_t q15 = (int32_t)((value * 32767 + 50) / 100);
+                if (queue_control(CONTROL_LEVEL, q15)) {
+                    console_write("level=%ld\r\n", value);
+                } else {
+                    console_write("busy\r\n");
+                }
+            } else {
+                console_write("level <0..100>\r\n");
+            }
+        } else if (strcmp(cmd, "tone") == 0) {
+            if (arg_value && strcmp(arg_value, "on") == 0) {
+                console_write("%s\r\n", queue_control(CONTROL_TONE_ON, 0)
+                                           ? "tone on"
+                                           : "busy");
+            } else if (arg_value && strcmp(arg_value, "off") == 0) {
+                console_write("%s\r\n", queue_control(CONTROL_TONE_OFF, 0)
+                                           ? "tone off"
+                                           : "busy");
+            } else {
+                console_write("tone <on|off>\r\n");
+            }
+        } else if (strcmp(cmd, "note") == 0) {
+            char *end = NULL;
+            long note = arg_value ? strtol(arg_value, &end, 10) : -1;
+            long velocity = 100;
+            if (arg_second) {
+                char *end_velocity = NULL;
+                velocity = strtol(arg_second, &end_velocity, 10);
+                if (!end_velocity || *end_velocity != '\0') {
+                    velocity = -1;
+                }
+            }
+            if (arg_value && end && *end == '\0' && note >= 0 &&
+                note <= 127 && velocity >= 0 && velocity <= 127) {
+                console_write("%s\r\n",
+                              queue_control(CONTROL_NOTE_ON,
+                                            (int32_t)note |
+                                                ((int32_t)velocity << 8))
+                                  ? "note on"
+                                  : "busy");
+            } else {
+                console_write("note <0..127> [velocity 0..127]\r\n");
+            }
+        } else if (strcmp(cmd, "off") == 0) {
+            char *end = NULL;
+            long note = arg_value ? strtol(arg_value, &end, 10) : -1;
+            if (arg_value && end && *end == '\0' && note >= 0 &&
+                note <= 127) {
+                console_write("%s\r\n", queue_control(CONTROL_NOTE_OFF,
+                                                      (int32_t)note)
+                                           ? "note off"
+                                           : "busy");
+            } else {
+                console_write("off <0..127>\r\n");
+            }
+        } else if (strcmp(cmd, "panic") == 0) {
+            console_write("%s\r\n", queue_control(CONTROL_ALL_NOTES_OFF, 0)
+                                       ? "all notes off"
+                                       : "busy");
+        } else if (strcmp(cmd, "status") == 0) {
+            print_status();
+        } else if (strcmp(cmd, "help") == 0) {
+            console_write("play | stop | note <0..127> [velocity] | off "
+                          "<0..127> | panic | tempo <30..300> | level "
+                          "<0..100> | tone <on|off> | status\r\n");
+    } else {
+        console_write("? %s\r\n", cmd);
+    }
+}
+
+static void line_append(char *line, size_t *length, uint8_t byte)
+{
+    if (*length < 95u) {
+        line[*length] = (char)byte;
+        ++*length;
+    } else {
+        *length = 0u;
+    }
+}
+
+static void serial_task(void *arg)
+{
+    (void)arg;
+    char line[96];
+    size_t line_len = 0u;
+    bool pending_magic = false;
+    bool binary = false;
+    drift_protocol_parser_t parser;
+    drift_protocol_parser_init(&parser);
+
+    console_write("DRIFT harmonic drone + transport\r\n");
+    console_write("commands: help | play | stop | note <0..127> [velocity] | "
+                  "off <0..127> | panic | tempo <30..300> | "
+                  "level <0..100> | tone <on|off> | status\r\n");
+    console_write("browser link: BLE DRIFT-C3, BLE-MIDI ch 1, or Web Serial "
+                  "binary v2\r\n");
+
+    for (;;) {
+        uint8_t byte;
+        ssize_t received = read(STDIN_FILENO, &byte, 1u);
+        if (received <= 0) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+
+        if (binary) {
+            drift_frame_t frame;
+            drift_parse_result_t result =
+                drift_protocol_parser_feed(&parser, byte, &frame);
+            if (result == DRIFT_PARSE_FRAME) {
+                serial_process_frame(&frame);
+                binary = false;
+                line_len = 0u;
+                drift_protocol_parser_init(&parser);
+            } else if (result == DRIFT_PARSE_ERROR) {
+                binary = false;
+                line_len = 0u;
+                drift_protocol_parser_init(&parser);
+            }
+            continue;
+        }
+
+        if (pending_magic) {
+            pending_magic = false;
+            if (byte == DRIFT_PROTOCOL_MAGIC_1) {
+                drift_frame_t frame;
+                drift_protocol_parser_init(&parser);
+                (void)drift_protocol_parser_feed(&parser,
+                                                 DRIFT_PROTOCOL_MAGIC_0,
+                                                 &frame);
+                (void)drift_protocol_parser_feed(&parser, byte, &frame);
+                binary = true;
+                line_len = 0u;
+                continue;
+            }
+            line_append(line, &line_len, DRIFT_PROTOCOL_MAGIC_0);
+        }
+
+        if (byte == DRIFT_PROTOCOL_MAGIC_0) {
+            pending_magic = true;
+            continue;
+        }
+        if (byte == '\r' || byte == '\n') {
+            if (line_len > 0u) {
+                line[line_len] = '\0';
+                handle_text_line(line);
+                line_len = 0u;
+            }
+            continue;
+        }
+        line_append(line, &line_len, byte);
+    }
+}
+
+static void link_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(200));
+        drift_state_t state;
+        build_state(&state);
+        ble_control_publish(&state);
+    }
+}
+
+void app_main(void)
+{
+    usb_serial_jtag_vfs_set_tx_line_endings(ESP_LINE_ENDINGS_LF);
+    usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_LF);
+    s_console_lock = xSemaphoreCreateMutex();
+    s_control_queue = xQueueCreate(32, sizeof(control_msg_t));
+    if (!s_console_lock || !s_control_queue) {
+        ESP_LOGE(TAG, "failed to create queues or console lock");
+        return;
+    }
+
+    esp_err_t nvs = nvs_flash_init();
+    if (nvs == ESP_ERR_NVS_NO_FREE_PAGES ||
+        nvs == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nvs = nvs_flash_init();
+    }
+    if (nvs != ESP_OK) {
+        ESP_LOGE(TAG, "nvs init failed: %s", esp_err_to_name(nvs));
+    }
+
+    ESP_ERROR_CHECK(i2s_out_init());
+    ESP_LOGI(TAG,
+             "i2s=%u Hz 16-bit stereo bclk=%d ws=%d dout=%d block=%u",
+             DRIFT_SAMPLE_RATE, BOARD_I2S_BCLK_GPIO, BOARD_I2S_WS_GPIO,
+             BOARD_I2S_DOUT_GPIO, DRIFT_BLOCK_FRAMES);
+
+    if (xTaskCreate(audio_task, "audio", 4096, NULL,
+                    configMAX_PRIORITIES - 1, &s_audio_task) != pdPASS ||
+        xTaskCreate(diag_task, "diag", 3072, NULL, tskIDLE_PRIORITY,
+                    &s_diag_task) != pdPASS ||
+        xTaskCreate(serial_task, "serial", 4096, NULL, 2, &s_serial_task) !=
+            pdPASS ||
+        xTaskCreate(link_task, "link", 3072, NULL, 1, &s_link_task) !=
+            pdPASS) {
+        ESP_LOGE(TAG, "failed to create tasks");
+    }
+
+    if (nvs == ESP_OK) {
+        esp_err_t ble =
+            ble_control_init(protocol_submit, build_state, midi_event);
+        if (ble == ESP_OK) {
+            ESP_LOGI(TAG, "BLE control advertising as DRIFT-C3");
+        } else {
+            ESP_LOGE(TAG, "BLE control init failed: %s",
+                     esp_err_to_name(ble));
+        }
+    }
+}

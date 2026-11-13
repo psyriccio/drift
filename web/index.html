@@ -1,0 +1,1557 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRIFT</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b0d0f;
+  --panel: #14181c;
+  --panel-2: #1b2026;
+  --line: #2a3138;
+  --text: #e8ecef;
+  --muted: #8f9aa3;
+  --accent: #77e0c2;
+  --accent-2: #c8a2ff;
+  --warn: #ffcc66;
+  --bad: #ff7d7d;
+  --good: #7ee2a8;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 10% 0%, #1a2b2a 0, transparent 32rem),
+    radial-gradient(circle at 100% 10%, #241a31 0, transparent 30rem),
+    var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 48px; }
+header { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+.brand h1 { margin: 0; font-size: 42px; letter-spacing: 0.14em; font-weight: 800; }
+.brand p { margin: 4px 0 0; color: var(--muted); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
+.connection { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.status {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 999px; background: #101418;
+  font-size: 13px; color: var(--muted);
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #59636b; box-shadow: 0 0 0 3px #59636b22; }
+.status.live .dot { background: var(--good); box-shadow: 0 0 0 3px #7ee2a833; }
+.status.warn .dot { background: var(--warn); box-shadow: 0 0 0 3px #ffcc6633; }
+.status.bad .dot { background: var(--bad); box-shadow: 0 0 0 3px #ff7d7d33; }
+button, select, input { font: inherit; }
+button {
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+  border-radius: 9px; padding: 9px 13px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: #46515b; background: #232a31; }
+button:disabled { opacity: 0.42; cursor: not-allowed; }
+button.primary { border-color: #3b7f70; background: #173b34; color: #c9fff1; }
+button.accent { border-color: #7256a4; background: #2a2140; color: #e9dcff; }
+button.danger { border-color: #7b3b3b; background: #351b1b; color: #ffdada; }
+button.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr); gap: 18px; }
+.panel {
+  background: linear-gradient(180deg, #171c21, #111519);
+  border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+  box-shadow: 0 20px 60px #00000030;
+}
+.panel h2 { margin: 0 0 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.transport { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }
+.transport button { min-width: 108px; padding: 13px 18px; font-weight: 650; }
+.control { margin-top: 18px; }
+.control-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.control-head label { color: #cbd3d9; font-size: 14px; }
+.control-head output { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 14px; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+input[type="number"] { width: 90px; padding: 8px; background: #0d1114; border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
+select { padding: 8px; background: #0d1114; border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
+.note-pads { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.note-pads button { padding: 11px 4px; font-size: 12px; font-weight: 650; }
+.note-pads button.active { border-color: var(--accent-2); background: #31264a; outline: 2px solid var(--accent-2); }
+.inline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.hint { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 10px 0 0; }
+.toggle { display: inline-flex; align-items: center; gap: 9px; user-select: none; }
+.toggle input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+.diag { display: grid; gap: 12px; }
+.diag-group { border-top: 1px solid var(--line); padding-top: 12px; }
+.diag-group:first-child { border-top: 0; padding-top: 0; }
+.diag-group h3 { margin: 0 0 8px; font-size: 12px; color: #a9b3bb; text-transform: uppercase; letter-spacing: 0.1em; }
+.diag-row { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; font-size: 13px; }
+.diag-row span:first-child { color: var(--muted); }
+.diag-row span:last-child { color: #eef3f5; font-variant-numeric: tabular-nums; text-align: right; }
+.diag-row.bad span:last-child { color: var(--bad); }
+.diag-row.warn span:last-child { color: var(--warn); }
+.log {
+  margin-top: 14px; height: 132px; overflow: auto; border: 1px solid var(--line);
+  border-radius: 10px; background: #0a0d10; padding: 10px;
+  font: 12px/1.5 Consolas, "Cascadia Mono", monospace; color: #9fb0bc;
+}
+.log div { white-space: pre-wrap; }
+.log .bad { color: var(--bad); }
+.log .good { color: var(--good); }
+@media (max-width: 860px) {
+  .grid { grid-template-columns: 1fr; }
+  .brand h1 { font-size: 34px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <h1>DRIFT</h1>
+      <p>ESP32-C3 / browser control</p>
+    </div>
+    <div class="connection">
+      <div id="status" class="status"><span class="dot"></span><span id="statusText">Disconnected</span></div>
+      <button id="bleConnect" class="primary">Connect Bluetooth</button>
+      <button id="serialConnect" class="accent">Connect Serial</button>
+      <button id="reconnect" disabled>Reconnect</button>
+      <button id="disconnect" disabled>Disconnect</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Perform</h2>
+      <div class="transport">
+        <button id="play" disabled>Play</button>
+        <button id="stop" disabled>Stop</button>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Harmonic</label>
+          <output id="noteOut">—</output>
+        </div>
+        <div class="inline" style="margin-bottom:8px">
+          <label class="toggle"><input id="droneHold" type="checkbox" disabled> Drone hold</label>
+          <label class="toggle">Octave
+            <select id="octave" disabled>
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <button id="allNotes" class="danger" disabled>All notes off</button>
+        </div>
+        <div id="notePads" class="note-pads"></div>
+        <div class="control-head" style="margin-top:10px">
+          <label for="velocity">Velocity</label>
+          <output id="velocityOut">100</output>
+        </div>
+        <input id="velocity" type="range" min="1" max="127" step="1" value="100" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label for="harmonicLevel">Harmonic level</label>
+          <output id="harmonicLevelOut">80%</output>
+        </div>
+        <input id="harmonicLevel" type="range" min="0" max="100" step="1" value="80" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label for="pan">Pan</label>
+          <output id="panOut">Center</output>
+        </div>
+        <input id="pan" type="range" min="-100" max="100" step="1" value="0" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label for="attack">Attack</label>
+          <output id="attackOut">1200 ms</output>
+        </div>
+        <input id="attack" type="range" min="0" max="100" step="1" value="76" disabled>
+        <div class="control-head" style="margin-top:10px">
+          <label for="release">Release</label>
+          <output id="releaseOut">2500 ms</output>
+        </div>
+        <input id="release" type="range" min="0" max="100" step="1" value="85" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Oscillator A</label>
+          <output id="osc1Out">Sine · 70%</output>
+        </div>
+        <div class="inline">
+          <select id="osc1Wave" disabled>
+            <option value="0">Sine</option>
+            <option value="1">Triangle</option>
+          </select>
+          <input id="osc1Level" type="range" min="0" max="100" step="1" value="70" disabled>
+        </div>
+        <div class="control-head" style="margin-top:10px">
+          <label>Oscillator B</label>
+          <output id="osc2Out">Sine · 50% · +12 st +0 ct</output>
+        </div>
+        <div class="inline">
+          <select id="osc2Wave" disabled>
+            <option value="0">Sine</option>
+            <option value="1">Triangle</option>
+          </select>
+          <input id="osc2Level" type="range" min="0" max="100" step="1" value="50" disabled>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Coarse
+            <input id="osc2Coarse" type="number" min="-24" max="24" step="1" value="12" disabled>
+          </label>
+          <label class="toggle">Fine
+            <input id="osc2Fine" type="number" min="-100" max="100" step="1" value="0" disabled>
+          </label>
+        </div>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label for="bend">Pitch bend</label>
+          <output id="bendOut">0</output>
+        </div>
+        <input id="bend" type="range" min="-100" max="100" step="1" value="0" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label for="tempo">Tempo</label>
+          <output id="tempoOut">120 BPM</output>
+        </div>
+        <div class="inline">
+          <input id="tempo" type="range" min="30" max="300" step="1" value="120" disabled>
+          <input id="tempoNumber" type="number" min="30" max="300" step="1" value="120" aria-label="Tempo in BPM" disabled>
+        </div>
+      </div>
+      <div class="control">
+        <div class="control-head">
+          <label for="level">Metronome level</label>
+          <output id="levelOut">75%</output>
+        </div>
+        <input id="level" type="range" min="0" max="100" step="1" value="75" disabled>
+      </div>
+      <div class="control">
+        <label class="toggle"><input id="tone" type="checkbox" disabled> Diagnostic tone</label>
+        <p class="hint">The metronome transport is independent of the browser connection. Closing or reconnecting this page does not send Stop.</p>
+      </div>
+      <div class="control">
+        <button id="requestState" disabled>Refresh state</button>
+      </div>
+      <div id="log" class="log" aria-live="polite"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Live diagnostics</h2>
+      <div id="diag" class="diag"></div>
+      <p class="hint">Bluetooth notifications are limited to 5 per second. Serial diagnostics are polled every 250 ms. Audio runs on the device and is never paused by a connection change.</p>
+    </section>
+  </div>
+</main>
+
+<script id="drift-core">
+(function (global) {
+  "use strict";
+
+  const VERSION = 2;
+  const MAGIC_0 = 0xa5;
+  const MAGIC_1 = 0x5a;
+  const MAX_PAYLOAD = 96;
+  const STATE_SIZE = 96;
+  const SAMPLE_RATE = 44100;
+
+  const OP = Object.freeze({
+    HELLO: 0x01,
+    GET_STATE: 0x02,
+    SET_TRANSPORT: 0x10,
+    SET_PARAM: 0x11,
+    NOTE_ON: 0x12,
+    NOTE_OFF: 0x13,
+    ALL_NOTES_OFF: 0x14,
+    PITCH_BEND: 0x15,
+    HELLO_REPLY: 0x80,
+    ACK: 0x81,
+    STATE: 0x82,
+    STATE_CHUNK: 0x83,
+  });
+
+  const PARAM = Object.freeze({
+    TEMPO: 0x0100,
+    METRONOME_LEVEL: 0x0101,
+    TONE_ENABLE: 0x0102,
+    HARMONIC_LEVEL: 0x0200,
+    HARMONIC_PAN: 0x0201,
+    HARMONIC_ATTACK_MS: 0x0202,
+    HARMONIC_RELEASE_MS: 0x0203,
+    OSC1_LEVEL: 0x0204,
+    OSC2_LEVEL: 0x0205,
+    OSC2_COARSE: 0x0206,
+    OSC2_FINE_CENTS: 0x0207,
+    OSC1_WAVE: 0x0208,
+    OSC2_WAVE: 0x0209,
+  });
+
+  const FLAGS = Object.freeze({
+    PLAYING: 0x01,
+    TONE: 0x02,
+    BLE_CONNECTED: 0x04,
+    HARMONIC: 0x08,
+  });
+
+  const HARMONIC_FLAGS = Object.freeze({
+    GATE: 0x01,
+    ACTIVE: 0x02,
+    SUSTAIN: 0x04,
+  });
+
+  const SERVICE = "44524946-5403-4a11-8a2b-445249465403";
+  const COMMAND = "44524946-5404-4a11-8a2b-445249465403";
+  const STATE = "44524946-5405-4a11-8a2b-445249465403";
+
+  function crc8(bytes) {
+    let crc = 0;
+    for (const value of bytes) {
+      crc ^= value;
+      for (let bit = 0; bit < 8; bit += 1) {
+        crc = crc & 0x80 ? ((crc << 1) ^ 0x07) & 0xff : (crc << 1) & 0xff;
+      }
+    }
+    return crc;
+  }
+
+  function encodeFrame(opcode, seq, payload = new Uint8Array(0)) {
+    const body = payload instanceof Uint8Array ? payload : Uint8Array.from(payload);
+    if (body.length > MAX_PAYLOAD) {
+      throw new RangeError("payload too large");
+    }
+    const frame = new Uint8Array(body.length + 8);
+    frame[0] = MAGIC_0;
+    frame[1] = MAGIC_1;
+    frame[2] = VERSION;
+    frame[3] = opcode;
+    frame[4] = seq & 0xff;
+    frame[5] = body.length & 0xff;
+    frame[6] = (body.length >> 8) & 0xff;
+    frame.set(body, 7);
+    frame[frame.length - 1] = crc8(frame.subarray(2, frame.length - 1));
+    return frame;
+  }
+
+  function decodeFrame(bytes) {
+    if (!bytes || bytes.length < 8 || bytes[0] !== MAGIC_0 || bytes[1] !== MAGIC_1 || bytes[2] !== VERSION) {
+      return null;
+    }
+    const length = bytes[5] | (bytes[6] << 8);
+    if (length > MAX_PAYLOAD || bytes.length !== length + 8) {
+      return null;
+    }
+    if (crc8(bytes.subarray(2, bytes.length - 1)) !== bytes[bytes.length - 1]) {
+      return null;
+    }
+    return {
+      opcode: bytes[3],
+      seq: bytes[4],
+      payload: bytes.slice(7, bytes.length - 1),
+    };
+  }
+
+  class FrameDecoder {
+    constructor() {
+      this.buffer = [];
+    }
+
+    reset() {
+      this.buffer.length = 0;
+    }
+
+    push(input) {
+      const bytes = input instanceof Uint8Array ? input : Uint8Array.from(input);
+      const frames = [];
+      for (const value of bytes) {
+        this.buffer.push(value);
+        this.trim();
+        if (this.buffer.length < 2) {
+          continue;
+        }
+        if (this.buffer[0] !== MAGIC_0 || this.buffer[1] !== MAGIC_1) {
+          this.buffer.shift();
+          continue;
+        }
+        if (this.buffer.length >= 3 && this.buffer[2] !== VERSION) {
+          this.buffer.shift();
+          continue;
+        }
+        if (this.buffer.length < 7) {
+          continue;
+        }
+        const length = this.buffer[5] | (this.buffer[6] << 8);
+        if (length > MAX_PAYLOAD) {
+          this.buffer.shift();
+          continue;
+        }
+        const expected = length + 8;
+        if (this.buffer.length < expected) {
+          continue;
+        }
+        const candidate = Uint8Array.from(this.buffer.slice(0, expected));
+        const frame = decodeFrame(candidate);
+        if (frame) {
+          frames.push(frame);
+          this.buffer.splice(0, expected);
+        } else {
+          this.buffer.shift();
+        }
+      }
+      return frames;
+    }
+
+    trim() {
+      while (this.buffer.length > 0 && this.buffer[0] !== MAGIC_0) {
+        this.buffer.shift();
+      }
+    }
+  }
+
+  function writeU16(view, offset, value) {
+    view.setUint16(offset, value, true);
+  }
+
+  function writeU32(view, offset, value) {
+    view.setUint32(offset, value, true);
+  }
+
+  function writeU64(view, offset, value) {
+    view.setBigUint64(offset, BigInt(value), true);
+  }
+
+  function readU64(view, offset) {
+    return Number(view.getBigUint64(offset, true));
+  }
+
+  function statePayload(state) {
+    const buffer = new ArrayBuffer(STATE_SIZE);
+    const view = new DataView(buffer);
+    writeU16(view, 0, state.schema ?? 1);
+    writeU16(view, 2, state.bpm ?? 120);
+    writeU16(view, 4, state.level ?? 24576);
+    view.setUint8(6, state.flags ?? 0);
+    view.setUint8(7, 0);
+    writeU64(view, 8, state.clock ?? 0);
+    writeU64(view, 16, state.beat ?? 0);
+    writeU32(view, 24, state.clicks ?? 0);
+    writeU32(view, 28, state.blocks ?? 0);
+    writeU16(view, 32, state.renderAvg ?? 0);
+    writeU16(view, 34, state.renderMax ?? 0);
+    writeU16(view, 36, state.cpuPermille ?? 0);
+    writeU16(view, 38, state.deadline ?? 0);
+    writeU16(view, 40, state.underruns ?? 0);
+    writeU16(view, 42, state.queueOverflows ?? 0);
+    writeU16(view, 44, state.dropped ?? 0);
+    writeU16(view, 46, state.coalesced ?? 0);
+    writeU16(view, 48, state.pending ?? 0);
+    writeU16(view, 50, state.stackAudio ?? 0);
+    writeU16(view, 52, state.stackSerial ?? 0);
+    writeU16(view, 54, state.stackDiag ?? 0);
+    writeU16(view, 56, state.stackLink ?? 0);
+    writeU32(view, 58, state.heapFree ?? 0);
+    writeU32(view, 62, state.heapMin ?? 0);
+    writeU32(view, 66, state.heapLargest ?? 0);
+    writeU32(view, 70, state.dmaSent ?? 0);
+    view.setUint8(74, state.harmonicNote ?? 255);
+    view.setUint8(75, state.harmonicVelocity ?? 0);
+    view.setUint8(76, state.harmonicFlags ?? 0);
+    view.setUint8(77, state.osc1Wave ?? 0);
+    writeU16(view, 78, state.harmonicLevel ?? 26214);
+    view.setInt16(80, state.harmonicPan ?? 0, true);
+    writeU16(view, 82, state.attackMs ?? 1200);
+    writeU16(view, 84, state.releaseMs ?? 2500);
+    writeU16(view, 86, state.osc1Level ?? 22938);
+    writeU16(view, 88, state.osc2Level ?? 16384);
+    view.setInt8(90, state.osc2Coarse ?? 12);
+    view.setInt16(91, state.osc2FineCents ?? 0, true);
+    view.setUint8(93, state.osc2Wave ?? 0);
+    view.setInt16(94, state.pitchBend ?? 0, true);
+    return new Uint8Array(buffer);
+  }
+
+  function decodeState(payload) {
+    if (!payload || payload.length !== STATE_SIZE) {
+      return null;
+    }
+    const bytes = payload instanceof Uint8Array ? payload : Uint8Array.from(payload);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return {
+      schema: view.getUint16(0, true),
+      bpm: view.getUint16(2, true),
+      level: view.getUint16(4, true),
+      flags: view.getUint8(6),
+      clock: readU64(view, 8),
+      beat: readU64(view, 16),
+      clicks: view.getUint32(24, true),
+      blocks: view.getUint32(28, true),
+      renderAvg: view.getUint16(32, true),
+      renderMax: view.getUint16(34, true),
+      cpuPermille: view.getUint16(36, true),
+      deadline: view.getUint16(38, true),
+      underruns: view.getUint16(40, true),
+      queueOverflows: view.getUint16(42, true),
+      dropped: view.getUint16(44, true),
+      coalesced: view.getUint16(46, true),
+      pending: view.getUint16(48, true),
+      stackAudio: view.getUint16(50, true),
+      stackSerial: view.getUint16(52, true),
+      stackDiag: view.getUint16(54, true),
+      stackLink: view.getUint16(56, true),
+      heapFree: view.getUint32(58, true),
+      heapMin: view.getUint32(62, true),
+      heapLargest: view.getUint32(66, true),
+      dmaSent: view.getUint32(70, true),
+      harmonicNote: view.getUint8(74),
+      harmonicVelocity: view.getUint8(75),
+      harmonicFlags: view.getUint8(76),
+      osc1Wave: view.getUint8(77),
+      harmonicLevel: view.getUint16(78, true),
+      harmonicPan: view.getInt16(80, true),
+      attackMs: view.getUint16(82, true),
+      releaseMs: view.getUint16(84, true),
+      osc1Level: view.getUint16(86, true),
+      osc2Level: view.getUint16(88, true),
+      osc2Coarse: view.getInt8(90),
+      osc2FineCents: view.getInt16(91, true),
+      osc2Wave: view.getUint8(93),
+      pitchBend: view.getInt16(94, true),
+    };
+  }
+
+  class StateAssembler {
+    constructor() {
+      this.snapshot = -1;
+      this.parts = new Map();
+      this.count = 0;
+    }
+
+    reset() {
+      this.snapshot = -1;
+      this.parts.clear();
+      this.count = 0;
+    }
+
+    push(payload) {
+      if (!payload || payload.length < 4) {
+        return null;
+      }
+      const snapshot = payload[0];
+      const index = payload[1];
+      const count = payload[2];
+      if (count < 1 || count > 16 || index >= count) {
+        return null;
+      }
+      if (snapshot !== this.snapshot) {
+        this.snapshot = snapshot;
+        this.parts.clear();
+        this.count = count;
+      }
+      this.parts.set(index, payload.slice(4));
+      if (this.parts.size !== this.count) {
+        return null;
+      }
+      let total = 0;
+      for (let i = 0; i < this.count; i += 1) {
+        total += this.parts.get(i).length;
+      }
+      const raw = new Uint8Array(total);
+      let offset = 0;
+      for (let i = 0; i < this.count; i += 1) {
+        const part = this.parts.get(i);
+        raw.set(part, offset);
+        offset += part.length;
+      }
+      this.reset();
+      const frame = decodeFrame(raw);
+      if (!frame || frame.opcode !== OP.STATE) {
+        return null;
+      }
+      return decodeState(frame.payload);
+    }
+  }
+
+  class DriftClient {
+    constructor(transport, handlers = {}) {
+      this.transport = null;
+      this.decoder = new FrameDecoder();
+      this.assembler = new StateAssembler();
+      this.seq = 1;
+      this.handlers = handlers;
+      this.attach(transport);
+    }
+
+    attach(transport) {
+      if (this.transport && this.transport !== transport && this.transport.setReceiver) {
+        this.transport.setReceiver(null);
+      }
+      this.transport = transport;
+      this.decoder.reset();
+      this.assembler.reset();
+      if (transport) {
+        transport.setReceiver((bytes) => this.receive(bytes));
+      }
+    }
+
+    nextSeq() {
+      const value = this.seq;
+      this.seq = this.seq >= 255 ? 1 : this.seq + 1;
+      return value;
+    }
+
+    async send(frame) {
+      if (!this.transport) {
+        throw new Error("not connected");
+      }
+      await this.transport.send(frame);
+    }
+
+    receive(bytes) {
+      for (const frame of this.decoder.push(bytes)) {
+        this.handleFrame(frame);
+      }
+    }
+
+    handleFrame(frame) {
+      if (frame.opcode === OP.STATE) {
+        const state = decodeState(frame.payload);
+        if (state && this.handlers.onState) {
+          this.handlers.onState(state);
+        }
+        return;
+      }
+      if (frame.opcode === OP.STATE_CHUNK) {
+        const state = this.assembler.push(frame.payload);
+        if (state && this.handlers.onState) {
+          this.handlers.onState(state);
+        }
+        return;
+      }
+      if (frame.opcode === OP.HELLO_REPLY) {
+        const payload = frame.payload;
+        if (payload.length >= 12 && this.handlers.onHello) {
+          const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+          this.handlers.onHello({
+            protocolMin: view.getUint16(0, true),
+            protocolMax: view.getUint16(2, true),
+            major: view.getUint16(4, true),
+            minor: view.getUint16(6, true),
+            patch: view.getUint16(8, true),
+            maxPayload: view.getUint16(10, true),
+          });
+        }
+        return;
+      }
+      if (frame.opcode === OP.ACK && this.handlers.onAck) {
+        this.handlers.onAck({ opcode: frame.payload[0], result: frame.payload[1] });
+      }
+    }
+
+    hello() {
+      return this.send(encodeFrame(OP.HELLO, this.nextSeq()));
+    }
+
+    requestState() {
+      return this.send(encodeFrame(OP.GET_STATE, this.nextSeq()));
+    }
+
+    play() {
+      return this.send(encodeFrame(OP.SET_TRANSPORT, this.nextSeq(), Uint8Array.of(1)));
+    }
+
+    stop() {
+      return this.send(encodeFrame(OP.SET_TRANSPORT, this.nextSeq(), Uint8Array.of(0)));
+    }
+
+    setTempo(bpm) {
+      const value = Math.round(Number(bpm));
+      if (!Number.isFinite(value) || value < 30 || value > 300) {
+        throw new RangeError("tempo must be 30..300");
+      }
+      const payload = new Uint8Array(6);
+      const view = new DataView(payload.buffer);
+      view.setUint16(0, PARAM.TEMPO, true);
+      view.setInt32(2, value, true);
+      return this.send(encodeFrame(OP.SET_PARAM, this.nextSeq(), payload));
+    }
+
+    setLevelPercent(percent) {
+      const value = Math.max(0, Math.min(100, Number(percent)));
+      const q15 = Math.round((value * 32767) / 100);
+      const payload = new Uint8Array(6);
+      const view = new DataView(payload.buffer);
+      view.setUint16(0, PARAM.METRONOME_LEVEL, true);
+      view.setInt32(2, q15, true);
+      return this.send(encodeFrame(OP.SET_PARAM, this.nextSeq(), payload));
+    }
+
+    setTone(enabled) {
+      const payload = new Uint8Array(6);
+      const view = new DataView(payload.buffer);
+      view.setUint16(0, PARAM.TONE_ENABLE, true);
+      view.setInt32(2, enabled ? 1 : 0, true);
+      return this.send(encodeFrame(OP.SET_PARAM, this.nextSeq(), payload));
+    }
+
+    setParam(param, value) {
+      const payload = new Uint8Array(6);
+      const view = new DataView(payload.buffer);
+      view.setUint16(0, param, true);
+      view.setInt32(2, Math.round(Number(value)), true);
+      return this.send(encodeFrame(OP.SET_PARAM, this.nextSeq(), payload));
+    }
+
+    noteOn(note, velocity = 100) {
+      const n = Math.round(Number(note));
+      const v = Math.round(Number(velocity));
+      if (!Number.isFinite(n) || n < 0 || n > 127 || !Number.isFinite(v) || v < 0 || v > 127) {
+        throw new RangeError("note and velocity must be 0..127");
+      }
+      return this.send(encodeFrame(OP.NOTE_ON, this.nextSeq(), Uint8Array.of(n, v)));
+    }
+
+    noteOff(note) {
+      const n = Math.round(Number(note));
+      if (!Number.isFinite(n) || n < 0 || n > 127) {
+        throw new RangeError("note must be 0..127");
+      }
+      return this.send(encodeFrame(OP.NOTE_OFF, this.nextSeq(), Uint8Array.of(n)));
+    }
+
+    allNotesOff() {
+      return this.send(encodeFrame(OP.ALL_NOTES_OFF, this.nextSeq()));
+    }
+
+    pitchBend(value) {
+      const bend = Math.max(-8192, Math.min(8191, Math.round(Number(value) || 0)));
+      const payload = new Uint8Array(2);
+      new DataView(payload.buffer).setInt16(0, bend, true);
+      return this.send(encodeFrame(OP.PITCH_BEND, this.nextSeq(), payload));
+    }
+  }
+
+  function formatDuration(seconds) {
+    const value = Math.max(0, Number(seconds) || 0);
+    const hours = Math.floor(value / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
+    const rest = value % 60;
+    if (hours > 0) {
+      return `${hours}h ${String(minutes).padStart(2, "0")}m ${rest.toFixed(1).padStart(4, "0")}s`;
+    }
+    return `${minutes}m ${rest.toFixed(1).padStart(4, "0")}s`;
+  }
+
+  function formatBytes(value) {
+    const bytes = Math.max(0, Number(value) || 0);
+    if (bytes >= 1024 * 1024) {
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+    if (bytes >= 1024) {
+      return `${(bytes / 1024).toFixed(1)} kB`;
+    }
+    return `${Math.round(bytes)} B`;
+  }
+
+  function levelPercent(q15) {
+    return Math.round((Math.max(0, Math.min(32767, Number(q15) || 0)) * 100) / 32767);
+  }
+
+  const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+  function noteName(note) {
+    const n = Number(note);
+    if (!Number.isFinite(n) || n < 0 || n > 127) {
+      return "—";
+    }
+    return `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
+  }
+
+  function waveName(wave) {
+    return wave === 1 ? "Triangle" : "Sine";
+  }
+
+  function diagnosticGroups(state) {
+    if (!state) {
+      return [];
+    }
+    const cpu = (state.cpuPermille / 10).toFixed(1);
+    const clock = formatDuration(state.clock / SAMPLE_RATE);
+    return [
+      {
+        title: "Harmonic",
+        rows: [
+          { label: "Note", value: state.harmonicNote > 127 ? "—" : `${noteName(state.harmonicNote)} (${state.harmonicNote})` },
+          { label: "Velocity", value: String(state.harmonicVelocity) },
+          { label: "Gate", value: state.harmonicFlags & HARMONIC_FLAGS.GATE ? "On" : "Off" },
+          { label: "Active", value: state.harmonicFlags & HARMONIC_FLAGS.ACTIVE ? "Yes" : "No" },
+          { label: "Level", value: `${levelPercent(state.harmonicLevel)}%` },
+          { label: "Pan", value: `${Math.round((state.harmonicPan / 32768) * 100)}%` },
+          { label: "Attack / release", value: `${state.attackMs} / ${state.releaseMs} ms` },
+          { label: "Osc A", value: `${waveName(state.osc1Wave)} ${levelPercent(state.osc1Level)}%` },
+          { label: "Osc B", value: `${waveName(state.osc2Wave)} ${levelPercent(state.osc2Level)}%, ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct` },
+          { label: "Pitch bend", value: String(state.pitchBend) },
+        ],
+      },
+      {
+        title: "Transport",
+        rows: [
+          { label: "State", value: state.flags & FLAGS.PLAYING ? "Playing" : "Stopped" },
+          { label: "Tempo", value: `${state.bpm} BPM` },
+          { label: "Beat", value: String(state.beat) },
+          { label: "Clicks", value: String(state.clicks) },
+          { label: "Metronome level", value: `${levelPercent(state.level)}%` },
+          { label: "Diagnostic tone", value: state.flags & FLAGS.TONE ? "On" : "Off" },
+        ],
+      },
+      {
+        title: "Audio clock",
+        rows: [
+          { label: "Running for", value: clock },
+          { label: "Frames", value: String(state.clock) },
+          { label: "Blocks", value: String(state.blocks) },
+          { label: "DMA buffers", value: String(state.dmaSent) },
+          { label: "Render average", value: `${state.renderAvg} us` },
+          { label: "Render maximum", value: `${state.renderMax} us` },
+          { label: "CPU", value: `${cpu}%` },
+        ],
+      },
+      {
+        title: "Memory and tasks",
+        rows: [
+          { label: "Heap free", value: formatBytes(state.heapFree) },
+          { label: "Heap minimum", value: formatBytes(state.heapMin) },
+          { label: "Largest block", value: formatBytes(state.heapLargest) },
+          { label: "Stack audio", value: formatBytes(state.stackAudio) },
+          { label: "Stack serial", value: formatBytes(state.stackSerial) },
+          { label: "Stack diagnostics", value: formatBytes(state.stackDiag) },
+          { label: "Stack link", value: formatBytes(state.stackLink) },
+        ],
+      },
+      {
+        title: "Fault counters",
+        rows: [
+          { label: "Underruns", value: String(state.underruns), bad: state.underruns > 0 },
+          { label: "Queue overflows", value: String(state.queueOverflows), bad: state.queueOverflows > 0 },
+          { label: "Deadline misses", value: String(state.deadline), bad: state.deadline > 0 },
+          { label: "Events dropped", value: String(state.dropped), bad: state.dropped > 0 },
+          { label: "Events coalesced", value: String(state.coalesced) },
+          { label: "Pending events", value: String(state.pending) },
+        ],
+      },
+    ];
+  }
+
+  global.DriftCore = Object.freeze({
+    VERSION,
+    MAX_PAYLOAD,
+    STATE_SIZE,
+    OP,
+    PARAM,
+    FLAGS,
+    HARMONIC_FLAGS,
+    SERVICE,
+    COMMAND,
+    STATE,
+    crc8,
+    encodeFrame,
+    decodeFrame,
+    FrameDecoder,
+    StateAssembler,
+    DriftClient,
+    statePayload,
+    decodeState,
+    diagnosticGroups,
+    formatDuration,
+    formatBytes,
+    levelPercent,
+    noteName,
+    waveName,
+  });
+})(globalThis);
+</script>
+
+<script>
+(function () {
+  "use strict";
+  const Core = window.DriftCore;
+  const ui = {
+    status: document.getElementById("status"),
+    statusText: document.getElementById("statusText"),
+    bleConnect: document.getElementById("bleConnect"),
+    serialConnect: document.getElementById("serialConnect"),
+    reconnect: document.getElementById("reconnect"),
+    disconnect: document.getElementById("disconnect"),
+    play: document.getElementById("play"),
+    stop: document.getElementById("stop"),
+    notePads: document.getElementById("notePads"),
+    noteOut: document.getElementById("noteOut"),
+    droneHold: document.getElementById("droneHold"),
+    octave: document.getElementById("octave"),
+    velocity: document.getElementById("velocity"),
+    velocityOut: document.getElementById("velocityOut"),
+    allNotes: document.getElementById("allNotes"),
+    harmonicLevel: document.getElementById("harmonicLevel"),
+    harmonicLevelOut: document.getElementById("harmonicLevelOut"),
+    pan: document.getElementById("pan"),
+    panOut: document.getElementById("panOut"),
+    attack: document.getElementById("attack"),
+    attackOut: document.getElementById("attackOut"),
+    release: document.getElementById("release"),
+    releaseOut: document.getElementById("releaseOut"),
+    osc1Wave: document.getElementById("osc1Wave"),
+    osc1Level: document.getElementById("osc1Level"),
+    osc1Out: document.getElementById("osc1Out"),
+    osc2Wave: document.getElementById("osc2Wave"),
+    osc2Level: document.getElementById("osc2Level"),
+    osc2Coarse: document.getElementById("osc2Coarse"),
+    osc2Fine: document.getElementById("osc2Fine"),
+    osc2Out: document.getElementById("osc2Out"),
+    bend: document.getElementById("bend"),
+    bendOut: document.getElementById("bendOut"),
+    tempo: document.getElementById("tempo"),
+    tempoNumber: document.getElementById("tempoNumber"),
+    tempoOut: document.getElementById("tempoOut"),
+    level: document.getElementById("level"),
+    levelOut: document.getElementById("levelOut"),
+    tone: document.getElementById("tone"),
+    requestState: document.getElementById("requestState"),
+    diag: document.getElementById("diag"),
+    log: document.getElementById("log"),
+  };
+
+  let client = null;
+  let transport = null;
+  let pollTimer = null;
+  let lastBleDevice = null;
+  let lastSerialPort = null;
+  let lastKind = null;
+  const soundingNotes = new Set();
+  const pressedNotes = new Set();
+  const parameterTimers = new Map();
+  let clientState = null;
+  let bendTimer = null;
+
+  function log(message, kind) {
+    const line = document.createElement("div");
+    line.textContent = `${new Date().toLocaleTimeString()}  ${message}`;
+    if (kind) {
+      line.className = kind;
+    }
+    ui.log.append(line);
+    while (ui.log.childElementCount > 80) {
+      ui.log.firstElementChild.remove();
+    }
+    ui.log.scrollTop = ui.log.scrollHeight;
+  }
+
+  function setControls(enabled) {
+    for (const element of [
+      ui.play, ui.stop, ui.tempo, ui.tempoNumber, ui.level, ui.tone, ui.requestState,
+      ui.droneHold, ui.octave, ui.velocity, ui.allNotes, ui.harmonicLevel, ui.pan,
+      ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Level,
+      ui.osc2Coarse, ui.osc2Fine, ui.bend,
+    ]) {
+      element.disabled = !enabled;
+    }
+    for (const button of ui.notePads.querySelectorAll("button")) {
+      button.disabled = !enabled;
+    }
+    ui.disconnect.disabled = !enabled;
+    ui.reconnect.disabled = !lastKind;
+  }
+
+  function setStatus(text, kind) {
+    ui.statusText.textContent = text;
+    ui.status.className = `status ${kind || ""}`;
+  }
+
+  function sliderToMs(value) {
+    const position = Math.max(0, Math.min(100, Number(value) || 0));
+    return Math.max(1, Math.round(Math.pow(20000, position / 100)));
+  }
+
+  function msToSlider(ms) {
+    const value = Math.max(1, Math.min(20000, Number(ms) || 1));
+    return Math.round((Math.log(value) / Math.log(20000)) * 100);
+  }
+
+  function setIfIdle(element, value) {
+    if (document.activeElement !== element) {
+      element.value = String(value);
+    }
+  }
+
+  function sendParam(param, value, key, delay = 100) {
+    if (!client) {
+      return;
+    }
+    clearTimeout(parameterTimers.get(key));
+    parameterTimers.set(key, setTimeout(() => {
+      sendAction(() => client.setParam(param, value));
+    }, delay));
+  }
+
+  function buildNotePads() {
+    ui.notePads.replaceChildren();
+    const base = (Number(ui.octave.value) + 1) * 12;
+    const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    for (let i = 0; i < 12; i += 1) {
+      const note = base + i;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `${names[i]}${ui.octave.value}`;
+      button.dataset.note = String(note);
+      button.disabled = !client;
+      button.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        pressNote(note, button);
+      });
+      button.addEventListener("pointerup", () => releaseNote(note));
+      button.addEventListener("pointercancel", () => releaseNote(note));
+      button.addEventListener("pointerleave", () => releaseNote(note));
+      ui.notePads.append(button);
+    }
+    refreshNotePads();
+  }
+
+  function pressNote(note, button) {
+    if (!client) {
+      return;
+    }
+    if (ui.droneHold.checked && soundingNotes.has(note)) {
+      releaseNote(note, true);
+      return;
+    }
+    pressedNotes.add(note);
+    if (!soundingNotes.has(note)) {
+      soundingNotes.add(note);
+      sendAction(() => client.noteOn(note, Number(ui.velocity.value)));
+    }
+    button.classList.add("active");
+  }
+
+  function releaseNote(note, force = false) {
+    pressedNotes.delete(note);
+    if (ui.droneHold.checked && !force) {
+      return;
+    }
+    if (soundingNotes.delete(note)) {
+      sendAction(() => client.noteOff(note));
+    }
+    refreshNotePads();
+  }
+
+  function refreshNotePads() {
+    const active = new Set(soundingNotes);
+    if (client && clientState && clientState.harmonicFlags & Core.HARMONIC_FLAGS.GATE && clientState.harmonicNote <= 127) {
+      active.add(clientState.harmonicNote);
+    }
+    for (const button of ui.notePads.querySelectorAll("button")) {
+      button.classList.toggle("active", active.has(Number(button.dataset.note)));
+    }
+  }
+
+  function renderState(state) {
+    if (document.activeElement !== ui.tempo) {
+      ui.tempo.value = String(state.bpm);
+      ui.tempoNumber.value = String(state.bpm);
+    }
+    ui.tempoOut.textContent = `${state.bpm} BPM`;
+    if (document.activeElement !== ui.level) {
+      ui.level.value = String(Core.levelPercent(state.level));
+    }
+    ui.levelOut.textContent = `${Core.levelPercent(state.level)}%`;
+    ui.tone.checked = Boolean(state.flags & Core.FLAGS.TONE);
+    ui.play.classList.toggle("active", Boolean(state.flags & Core.FLAGS.PLAYING));
+    ui.stop.classList.toggle("active", !(state.flags & Core.FLAGS.PLAYING));
+
+    clientState = state;
+    ui.noteOut.textContent = state.harmonicNote > 127
+      ? "—"
+      : `${Core.noteName(state.harmonicNote)} · velocity ${state.harmonicVelocity}`;
+    setIfIdle(ui.harmonicLevel, Core.levelPercent(state.harmonicLevel));
+    ui.harmonicLevelOut.textContent = `${Core.levelPercent(state.harmonicLevel)}%`;
+    setIfIdle(ui.pan, Math.round((state.harmonicPan / 32768) * 100));
+    ui.panOut.textContent = state.harmonicPan === 0
+      ? "Center"
+      : `${state.harmonicPan < 0 ? "L" : "R"} ${Math.abs(Math.round((state.harmonicPan / 32768) * 100))}%`;
+    setIfIdle(ui.attack, msToSlider(state.attackMs));
+    ui.attackOut.textContent = `${state.attackMs} ms`;
+    setIfIdle(ui.release, msToSlider(state.releaseMs));
+    ui.releaseOut.textContent = `${state.releaseMs} ms`;
+    setIfIdle(ui.osc1Level, Core.levelPercent(state.osc1Level));
+    setIfIdle(ui.osc2Level, Core.levelPercent(state.osc2Level));
+    setIfIdle(ui.osc1Wave, state.osc1Wave);
+    setIfIdle(ui.osc2Wave, state.osc2Wave);
+    setIfIdle(ui.osc2Coarse, state.osc2Coarse);
+    setIfIdle(ui.osc2Fine, state.osc2FineCents);
+    ui.osc1Out.textContent = `${Core.waveName(state.osc1Wave)} · ${Core.levelPercent(state.osc1Level)}%`;
+    ui.osc2Out.textContent = `${Core.waveName(state.osc2Wave)} · ${Core.levelPercent(state.osc2Level)}% · ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct`;
+    setIfIdle(ui.bend, Math.round((state.pitchBend / 8192) * 100));
+    ui.bendOut.textContent = `${((state.pitchBend / 8192) * 2).toFixed(2)} st`;
+    refreshNotePads();
+
+    while (ui.diag.firstChild) {
+      ui.diag.firstChild.remove();
+    }
+    for (const group of Core.diagnosticGroups(state)) {
+      const section = document.createElement("section");
+      section.className = "diag-group";
+      const heading = document.createElement("h3");
+      heading.textContent = group.title;
+      section.append(heading);
+      for (const row of group.rows) {
+        const line = document.createElement("div");
+        line.className = `diag-row${row.bad ? " bad" : ""}${row.warn ? " warn" : ""}`;
+        const label = document.createElement("span");
+        label.textContent = row.label;
+        const value = document.createElement("span");
+        value.textContent = row.value;
+        line.append(label, value);
+        section.append(line);
+      }
+      ui.diag.append(section);
+    }
+  }
+
+  class BleTransport {
+    constructor() {
+      this.device = null;
+      this.server = null;
+      this.command = null;
+      this.state = null;
+      this.receiver = null;
+      this.onDisconnect = null;
+    }
+
+    setReceiver(receiver) {
+      this.receiver = receiver;
+    }
+
+    async connect(existingDevice) {
+      if (!navigator.bluetooth) {
+        throw new Error("Web Bluetooth is not available");
+      }
+      this.device = existingDevice || await navigator.bluetooth.requestDevice({
+        filters: [{ services: [Core.SERVICE] }],
+        optionalServices: [Core.SERVICE],
+      });
+      this.device.addEventListener("gattserverdisconnected", () => {
+        setStatus("Bluetooth disconnected", "warn");
+        log("Bluetooth link dropped; audio continues on DRIFT", "bad");
+        setControls(false);
+        if (this.onDisconnect) {
+          this.onDisconnect();
+        }
+      });
+      this.server = await this.device.gatt.connect();
+      const service = await this.server.getPrimaryService(Core.SERVICE);
+      this.command = await service.getCharacteristic(Core.COMMAND);
+      this.state = await service.getCharacteristic(Core.STATE);
+      await this.state.startNotifications();
+      this.state.addEventListener("characteristicvaluechanged", (event) => {
+        const value = event.target.value;
+        const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        this.deliver(bytes);
+      });
+      return this.device;
+    }
+
+    deliver(bytes) {
+      if (this.receiver) {
+        this.receiver(bytes);
+      }
+    }
+
+    async initialize() {
+      const hello = await this.command.readValue();
+      this.deliver(new Uint8Array(hello.buffer, hello.byteOffset, hello.byteLength));
+      const state = await this.state.readValue();
+      this.deliver(new Uint8Array(state.buffer, state.byteOffset, state.byteLength));
+    }
+
+    async send(frame) {
+      if (!this.command) {
+        throw new Error("Bluetooth characteristic is not ready");
+      }
+      if (this.command.writeValueWithResponse) {
+        await this.command.writeValueWithResponse(frame);
+      } else {
+        await this.command.writeValue(frame);
+      }
+    }
+
+    async disconnect() {
+      if (this.state) {
+        try {
+          await this.state.stopNotifications();
+        } catch (error) {
+          log("Bluetooth notification stop failed", "bad");
+        }
+      }
+      if (this.device && this.device.gatt && this.device.gatt.connected) {
+        this.device.gatt.disconnect();
+      }
+      this.server = null;
+      this.command = null;
+      this.state = null;
+    }
+  }
+
+  class SerialTransport {
+    constructor() {
+      this.port = null;
+      this.reader = null;
+      this.writer = null;
+      this.receiver = null;
+      this.onDisconnect = null;
+      this.closed = false;
+    }
+
+    setReceiver(receiver) {
+      this.receiver = receiver;
+    }
+
+    async connect(existingPort) {
+      if (!navigator.serial) {
+        throw new Error("Web Serial is not available");
+      }
+      this.port = existingPort || await navigator.serial.requestPort();
+      await this.port.open({ baudRate: 115200 });
+      this.writer = this.port.writable.getWriter();
+      this.closed = false;
+      this.readLoop();
+      return this.port;
+    }
+
+    async readLoop() {
+      while (!this.closed && this.port && this.port.readable) {
+        const reader = this.port.readable.getReader();
+        this.reader = reader;
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) {
+              break;
+            }
+            if (value && this.receiver) {
+              this.receiver(value);
+            }
+          }
+        } catch (error) {
+          if (!this.closed) {
+            log(`Serial read stopped: ${error.message}`, "bad");
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+      if (!this.closed) {
+        setStatus("Serial disconnected", "warn");
+        setControls(false);
+        if (this.onDisconnect) {
+          this.onDisconnect();
+        }
+      }
+    }
+
+    async send(frame) {
+      if (!this.writer) {
+        throw new Error("Serial writer is not ready");
+      }
+      await this.writer.write(frame);
+    }
+
+    async disconnect() {
+      this.closed = true;
+      if (this.reader) {
+        try {
+          await this.reader.cancel();
+        } catch (error) {
+          log("Serial reader cancel failed", "bad");
+        }
+      }
+      if (this.writer) {
+        try {
+          this.writer.releaseLock();
+        } catch (error) {
+          log("Serial writer release failed", "bad");
+        }
+        this.writer = null;
+      }
+      if (this.port) {
+        try {
+          await this.port.close();
+        } catch (error) {
+          log("Serial close failed", "bad");
+        }
+      }
+      this.reader = null;
+    }
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  async function disconnectCurrent() {
+    stopPolling();
+    if (transport) {
+      const current = transport;
+      transport = null;
+      try {
+        await current.disconnect();
+      } catch (error) {
+        log(`Disconnect failed: ${error.message}`, "bad");
+      }
+    }
+    client = null;
+    setControls(false);
+    setStatus("Disconnected");
+  }
+
+  async function attachTransport(nextTransport, label) {
+    await disconnectCurrent();
+    transport = nextTransport;
+    transport.onDisconnect = () => {
+      stopPolling();
+      client = null;
+      transport = null;
+    };
+    client = new Core.DriftClient(transport, {
+      onState: renderState,
+      onHello: (hello) => log(`DRIFT protocol v${hello.protocolMin} firmware ${hello.major}.${hello.minor}.${hello.patch}`, "good"),
+      onAck: (ack) => {
+        if (ack.result !== 0) {
+          log(`Command rejected (result ${ack.result})`, "bad");
+        }
+      },
+    });
+    setControls(true);
+    setStatus(`Connecting ${label}`, "warn");
+    if (nextTransport.initialize) {
+      await nextTransport.initialize();
+    } else {
+      await client.hello();
+      await client.requestState();
+    }
+    setStatus(`${label} connected`, "live");
+    log(`Connected over ${label}`, "good");
+  }
+
+  async function connectBluetooth() {
+    try {
+      const next = new BleTransport();
+      const device = await next.connect(lastBleDevice);
+      lastBleDevice = device;
+      lastKind = "bluetooth";
+      await attachTransport(next, "Bluetooth");
+    } catch (error) {
+      log(`Bluetooth connection failed: ${error.message}`, "bad");
+      setStatus("Bluetooth unavailable", "bad");
+      setControls(false);
+    }
+  }
+
+  async function connectSerial() {
+    try {
+      const next = new SerialTransport();
+      const port = await next.connect(lastSerialPort);
+      lastSerialPort = port;
+      lastKind = "serial";
+      await attachTransport(next, "Serial");
+      pollTimer = setInterval(() => {
+        if (client && transport) {
+          client.requestState().catch(() => {});
+        }
+      }, 250);
+    } catch (error) {
+      log(`Serial connection failed: ${error.message}`, "bad");
+      setStatus("Serial unavailable", "bad");
+      setControls(false);
+    }
+  }
+
+  async function sendAction(action) {
+    if (!client) {
+      return;
+    }
+    try {
+      await action();
+    } catch (error) {
+      log(`Command failed: ${error.message}`, "bad");
+    }
+  }
+
+  ui.bleConnect.addEventListener("click", connectBluetooth);
+  ui.serialConnect.addEventListener("click", connectSerial);
+  ui.reconnect.addEventListener("click", () => {
+    if (lastKind === "bluetooth") {
+      connectBluetooth();
+    } else if (lastKind === "serial") {
+      connectSerial();
+    }
+  });
+  ui.disconnect.addEventListener("click", async () => {
+    await disconnectCurrent();
+    log("Disconnected without stopping audio");
+  });
+  ui.play.addEventListener("click", () => sendAction(() => client.play()));
+  ui.stop.addEventListener("click", () => {
+    soundingNotes.clear();
+    pressedNotes.clear();
+    refreshNotePads();
+    sendAction(() => client.stop());
+  });
+  ui.requestState.addEventListener("click", () => sendAction(() => client.requestState()));
+  ui.tone.addEventListener("change", () => sendAction(() => client.setTone(ui.tone.checked)));
+  ui.droneHold.addEventListener("change", () => {
+    if (!ui.droneHold.checked) {
+      for (const note of [...soundingNotes]) {
+        releaseNote(note, true);
+      }
+    }
+  });
+  ui.allNotes.addEventListener("click", () => {
+    soundingNotes.clear();
+    pressedNotes.clear();
+    refreshNotePads();
+    sendAction(() => client.allNotesOff());
+  });
+  ui.octave.addEventListener("change", () => {
+    for (const note of [...soundingNotes]) {
+      releaseNote(note, true);
+    }
+    buildNotePads();
+  });
+  ui.velocity.addEventListener("input", () => {
+    ui.velocityOut.textContent = ui.velocity.value;
+  });
+  ui.harmonicLevel.addEventListener("input", () => {
+    const percent = Number(ui.harmonicLevel.value);
+    ui.harmonicLevelOut.textContent = `${percent}%`;
+    sendParam(Core.PARAM.HARMONIC_LEVEL, Math.round((percent * 32767) / 100), "harmonicLevel");
+  });
+  ui.pan.addEventListener("input", () => {
+    const percent = Number(ui.pan.value);
+    ui.panOut.textContent = percent === 0 ? "Center" : `${percent < 0 ? "L" : "R"} ${Math.abs(percent)}%`;
+    sendParam(Core.PARAM.HARMONIC_PAN, Math.round((percent / 100) * 32767), "pan");
+  });
+  ui.attack.addEventListener("input", () => {
+    const ms = sliderToMs(ui.attack.value);
+    ui.attackOut.textContent = `${ms} ms`;
+    sendParam(Core.PARAM.HARMONIC_ATTACK_MS, ms, "attack");
+  });
+  ui.release.addEventListener("input", () => {
+    const ms = sliderToMs(ui.release.value);
+    ui.releaseOut.textContent = `${ms} ms`;
+    sendParam(Core.PARAM.HARMONIC_RELEASE_MS, ms, "release");
+  });
+  ui.osc1Wave.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.OSC1_WAVE, Number(ui.osc1Wave.value)));
+  });
+  ui.osc2Wave.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.OSC2_WAVE, Number(ui.osc2Wave.value)));
+  });
+  ui.osc1Level.addEventListener("input", () => {
+    const percent = Number(ui.osc1Level.value);
+    ui.osc1Out.textContent = `${Core.waveName(Number(ui.osc1Wave.value))} · ${percent}%`;
+    sendParam(Core.PARAM.OSC1_LEVEL, Math.round((percent * 32767) / 100), "osc1Level");
+  });
+  ui.osc2Level.addEventListener("input", () => {
+    const percent = Number(ui.osc2Level.value);
+    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${percent}% · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
+    sendParam(Core.PARAM.OSC2_LEVEL, Math.round((percent * 32767) / 100), "osc2Level");
+  });
+  ui.osc2Coarse.addEventListener("change", () => {
+    const value = Math.max(-24, Math.min(24, Math.round(Number(ui.osc2Coarse.value) || 0)));
+    ui.osc2Coarse.value = String(value);
+    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${value >= 0 ? "+" : ""}${value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
+    sendAction(() => client.setParam(Core.PARAM.OSC2_COARSE, value));
+  });
+  ui.osc2Fine.addEventListener("change", () => {
+    const value = Math.max(-100, Math.min(100, Math.round(Number(ui.osc2Fine.value) || 0)));
+    ui.osc2Fine.value = String(value);
+    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${value >= 0 ? "+" : ""}${value} ct`;
+    sendAction(() => client.setParam(Core.PARAM.OSC2_FINE_CENTS, value));
+  });
+  ui.bend.addEventListener("input", () => {
+    const bend = Math.round((Number(ui.bend.value) / 100) * 8192);
+    ui.bendOut.textContent = `${((bend / 8192) * 2).toFixed(2)} st`;
+    clearTimeout(bendTimer);
+    bendTimer = setTimeout(() => {
+      sendAction(() => client.pitchBend(bend));
+    }, 60);
+  });
+
+  function updateTempo(value) {
+    const bpm = Math.max(30, Math.min(300, Math.round(Number(value) || 120)));
+    ui.tempo.value = String(bpm);
+    ui.tempoNumber.value = String(bpm);
+    ui.tempoOut.textContent = `${bpm} BPM`;
+    if (client) {
+      sendAction(() => client.setTempo(bpm));
+    }
+  }
+
+  function updateLevel(value) {
+    const percent = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    ui.level.value = String(percent);
+    ui.levelOut.textContent = `${percent}%`;
+    if (client) {
+      sendAction(() => client.setLevelPercent(percent));
+    }
+  }
+
+  let tempoTimer = null;
+  ui.tempo.addEventListener("input", () => {
+    const bpm = Math.max(30, Math.min(300, Math.round(Number(ui.tempo.value) || 120)));
+    ui.tempoOut.textContent = `${bpm} BPM`;
+    ui.tempoNumber.value = String(bpm);
+    clearTimeout(tempoTimer);
+    tempoTimer = setTimeout(() => updateTempo(bpm), 120);
+  });
+  ui.tempoNumber.addEventListener("change", () => updateTempo(ui.tempoNumber.value));
+  let levelTimer = null;
+  ui.level.addEventListener("input", () => {
+    const percent = Math.max(0, Math.min(100, Math.round(Number(ui.level.value) || 0)));
+    ui.levelOut.textContent = `${percent}%`;
+    clearTimeout(levelTimer);
+    levelTimer = setTimeout(() => updateLevel(percent), 120);
+  });
+
+  if (!navigator.bluetooth) {
+    ui.bleConnect.disabled = true;
+    ui.bleConnect.title = "Web Bluetooth is unavailable in this browser or context";
+    log("Web Bluetooth unavailable; use Web Serial", "bad");
+  }
+  if (!navigator.serial) {
+    ui.serialConnect.disabled = true;
+    ui.serialConnect.title = "Web Serial is unavailable in this browser or context";
+    log("Web Serial unavailable; use Web Bluetooth", "bad");
+  }
+  ui.attack.value = String(msToSlider(1200));
+  ui.attackOut.textContent = "1200 ms";
+  ui.release.value = String(msToSlider(2500));
+  ui.releaseOut.textContent = "2500 ms";
+  buildNotePads();
+  setStatus("Disconnected");
+  log("Ready. Connect over Bluetooth or Serial.");
+})();
+</script>
+</body>
+</html>
+
