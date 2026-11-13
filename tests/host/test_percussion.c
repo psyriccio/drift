@@ -152,13 +152,14 @@ static void test_ranges_and_state(void)
 
 static void test_pulse_shape_and_decay(void)
 {
-    static int16_t buffer[DRIFT_SAMPLE_RATE * 2u];
+    static int16_t buffer[DRIFT_SAMPLE_RATE * 6u];
     percussion_engine_t engine;
     configure_pulse(&engine, 110u);
-    percussion_engine_render(&engine, buffer, DRIFT_SAMPLE_RATE);
-    CHECK(peak_abs(buffer, DRIFT_SAMPLE_RATE * 2u) > 3000);
+    percussion_engine_render(&engine, buffer, DRIFT_SAMPLE_RATE * 3u);
+    CHECK(peak_abs(buffer, DRIFT_SAMPLE_RATE * 6u) > 3000);
     int64_t early = rms_left(buffer, 2205u);
-    int64_t late = rms_left(buffer + (DRIFT_SAMPLE_RATE - 2205u) * 2u, 2205u);
+    int64_t late = rms_left(buffer + (DRIFT_SAMPLE_RATE * 3u - 2205u) * 2u,
+                            2205u);
     CHECK(early > late * 8);
     percussion_state_t state;
     percussion_engine_get_state(&engine, &state);
@@ -261,6 +262,116 @@ static void test_lane_and_notes(void)
     CHECK(state.voices[0].params.note == 40u);
 }
 
+
+static void test_metal_and_modal(void)
+{
+    static int16_t buffer[DRIFT_SAMPLE_RATE * 2u];
+    percussion_engine_t engine;
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_level_q15(&engine, i, 0);
+    }
+    percussion_engine_set_level_q15(&engine, 2u, 32767);
+    percussion_engine_set_tune_hz(&engine, 2u, 6500u);
+    percussion_engine_trigger(&engine, 2u, 110u, 6500u, 180u, 100u, 20u);
+    percussion_engine_render(&engine, buffer, DRIFT_SAMPLE_RATE / 2u);
+    CHECK(peak_abs(buffer, DRIFT_SAMPLE_RATE) > 1500);
+    int64_t metal_early = rms_left(buffer, 2205u);
+    int64_t metal_late =
+        rms_left(buffer + (DRIFT_SAMPLE_RATE / 2u - 2205u) * 2u, 2205u);
+    CHECK(metal_early > metal_late * 6);
+    CHECK(sum_abs_diff(buffer, DRIFT_SAMPLE_RATE / 2u) > 1000000);
+    percussion_state_t state;
+    percussion_engine_get_state(&engine, &state);
+    CHECK((state.voices[2].flags & PERCUSSION_FLAG_ACTIVE) != 0u);
+
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_level_q15(&engine, i, 0);
+    }
+    percussion_engine_set_level_q15(&engine, 3u, 32767);
+    percussion_engine_set_tune_hz(&engine, 3u, 440u);
+    percussion_engine_set_decay_ms(&engine, 3u, 700u);
+    percussion_engine_set_tone(&engine, 3u, 70u);
+    percussion_engine_trigger(&engine, 3u, 110u, 440u, 700u, 70u, 10u);
+    percussion_engine_render(&engine, buffer, DRIFT_SAMPLE_RATE);
+    CHECK(peak_abs(buffer, DRIFT_SAMPLE_RATE * 2u) > 800);
+    int64_t modal_early = rms_left(buffer, 4410u);
+    int64_t modal_late =
+        rms_left(buffer + (DRIFT_SAMPLE_RATE - 4410u) * 2u, 4410u);
+    CHECK(modal_early > modal_late * 2);
+    percussion_engine_get_state(&engine, &state);
+    CHECK((state.voices[3].flags & PERCUSSION_FLAG_ACTIVE) != 0u);
+}
+
+static void test_modal_tuning(void)
+{
+    static int16_t low[DRIFT_SAMPLE_RATE / 2u];
+    static int16_t high[DRIFT_SAMPLE_RATE / 2u];
+    percussion_engine_t engine;
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_level_q15(&engine, i, 0);
+    }
+    percussion_engine_set_level_q15(&engine, 3u, 32767);
+    percussion_engine_set_tune_hz(&engine, 3u, 220u);
+    percussion_engine_trigger(&engine, 3u, 110u, 220u, 500u, 70u, 0u);
+    percussion_engine_render(&engine, low, DRIFT_SAMPLE_RATE / 4u);
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_level_q15(&engine, i, 0);
+    }
+    percussion_engine_set_level_q15(&engine, 3u, 32767);
+    percussion_engine_set_tune_hz(&engine, 3u, 880u);
+    percussion_engine_trigger(&engine, 3u, 110u, 880u, 500u, 70u, 0u);
+    percussion_engine_render(&engine, high, DRIFT_SAMPLE_RATE / 4u);
+    CHECK(sum_abs_diff(high, DRIFT_SAMPLE_RATE / 4u) >
+          sum_abs_diff(low, DRIFT_SAMPLE_RATE / 4u));
+}
+
+static void test_choke_groups(void)
+{
+    static int16_t buffer[DRIFT_SAMPLE_RATE / 10u];
+    percussion_engine_t engine;
+    percussion_state_t state;
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_level_q15(&engine, i, 32767);
+        percussion_engine_set_choke_group(&engine, i, 0u);
+    }
+    percussion_engine_set_choke_group(&engine, 2u, 1u);
+    percussion_engine_set_choke_group(&engine, 3u, 1u);
+    percussion_engine_trigger(&engine, 2u, 110u, 6500u, 180u, 100u, 10u);
+    percussion_engine_render(&engine, buffer, DRIFT_SAMPLE_RATE / 100u);
+    percussion_engine_trigger(&engine, 3u, 110u, 440u, 700u, 70u, 10u);
+    percussion_engine_render(&engine, buffer, DRIFT_SAMPLE_RATE / 20u);
+    percussion_engine_get_state(&engine, &state);
+    CHECK((state.voices[2].flags & PERCUSSION_FLAG_ACTIVE) == 0u);
+    CHECK((state.voices[3].flags & PERCUSSION_FLAG_ACTIVE) != 0u);
+}
+
+static void test_models_and_notes(void)
+{
+    percussion_engine_t engine;
+    percussion_state_t state;
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    percussion_engine_get_state(&engine, &state);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        CHECK(state.voices[i].params.model == i);
+    }
+    CHECK(state.voices[0].params.note == 36u);
+    CHECK(state.voices[1].params.note == 38u);
+    CHECK(state.voices[2].params.note == 42u);
+    CHECK(state.voices[3].params.note == 45u);
+    percussion_engine_note_on(&engine, 42u, 100u);
+    percussion_engine_get_state(&engine, &state);
+    CHECK((state.voices[2].flags & PERCUSSION_FLAG_ACTIVE) != 0u);
+    CHECK((state.voices[0].flags & PERCUSSION_FLAG_ACTIVE) == 0u);
+    percussion_engine_note_on(&engine, 45u, 100u);
+    percussion_engine_get_state(&engine, &state);
+    CHECK((state.voices[3].flags & PERCUSSION_FLAG_ACTIVE) != 0u);
+}
+
 static void test_all_notes_off(void)
 {
     static int16_t buffer[DRIFT_SAMPLE_RATE / 10u * 2u];
@@ -285,6 +396,10 @@ int main(void)
     test_noise_snare();
     test_retrigger_and_bounds();
     test_lane_and_notes();
+    test_metal_and_modal();
+    test_modal_tuning();
+    test_choke_groups();
+    test_models_and_notes();
     test_all_notes_off();
     if (failures) {
         fprintf(stderr, "%d percussion checks failed\n", failures);

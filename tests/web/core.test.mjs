@@ -120,23 +120,26 @@ function sampleState(overrides = {}) {
     textureLaneDirection: [0, 2],
     textureLaneStep: [3, 1],
     textureLaneFlags: [Core.TEXTURE_STEP.GATE, Core.TEXTURE_STEP.BURST],
-    percussionTune: [55, 1800],
-    percussionDecay: [280, 180],
-    percussionTone: [20, 80],
-    percussionDirt: [10, 30],
-    percussionLevel: [26000, 24000],
-    percussionPan: [-12000, 12000],
-    percussionFxSend: [0, 9000],
-    percussionFlags: [Core.PERCUSSION_FLAGS.ACTIVE, 0],
-    percussionModel: [0, 1],
-    percussionNote: [36, 38],
-    percussionLaneEnabled: [1, 0],
-    percussionLaneLength: [16, 8],
-    percussionLaneDivision: [5, 3],
-    percussionLaneDirection: [0, 2],
-    percussionLaneStep: [2, 1],
+    percussionTune: [55, 1800, 6500, 440],
+    percussionDecay: [280, 180, 180, 600],
+    percussionTone: [20, 80, 100, 70],
+    percussionDirt: [10, 30, 20, 10],
+    percussionLevel: [26000, 24000, 19000, 22000],
+    percussionPan: [-12000, 12000, -6000, 9000],
+    percussionFxSend: [0, 9000, 3000, 4000],
+    percussionFlags: [Core.PERCUSSION_FLAGS.ACTIVE, 0,
+      Core.PERCUSSION_FLAGS.ACTIVE, 0],
+    percussionModel: [0, 1, 2, 3],
+    percussionNote: [36, 38, 42, 45],
+    percussionChokeGroup: [0, 0, 1, 0],
+    percussionInharmonicity: [64, 64, 96, 32],
+    percussionLaneEnabled: [1, 0, 1, 0],
+    percussionLaneLength: [16, 8, 16, 4],
+    percussionLaneDivision: [5, 3, 6, 2],
+    percussionLaneDirection: [0, 2, 0, 1],
+    percussionLaneStep: [2, 1, 0, 3],
     percussionLaneFlags: [Core.PERCUSSION_STEP.GATE,
-      Core.PERCUSSION_STEP.ACCENT],
+      Core.PERCUSSION_STEP.ACCENT, 0, Core.PERCUSSION_STEP.GATE],
     ...overrides,
   };
 }
@@ -457,7 +460,13 @@ test("percussion lanes encode steps, notes and settings", async () => {
 
   assert.equal(Core.percussionLaneParam(0, Core.LANE.ENABLED), 0x0330);
   assert.equal(Core.percussionParam(1, Core.PERCUSSION_PARAM.TUNE_HZ), 0x0510);
-  assert.throws(() => client.getPercussionLane(2, 0, 4), /percussion lane chunk/);
+  assert.equal(Core.percussionParam(3, Core.PERCUSSION_PARAM.CHOKE_GROUP),
+    0x0539);
+  assert.equal(Core.percussionParam(3,
+    Core.PERCUSSION_PARAM.INHARMONICITY), 0x053a);
+  assert.equal(Core.PERCUSSION_VOICE_COUNT, 4);
+  assert.equal(Core.PERCUSSION_MODEL.MODAL, 3);
+  assert.throws(() => client.getPercussionLane(4, 0, 4), /percussion lane chunk/);
   assert.throws(() => client.setPercussionSteps(0, 0, []), /percussion lane steps/);
   assert.throws(() => Core.encodePercussionStep({ flags: 0x04 }), /0\.\.3/);
 });
@@ -520,11 +529,17 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].textureLaneStep), [3, 1]);
   assert.equal(states[0].percussionTune[0], 55);
   assert.equal(states[0].percussionTune[1], 1800);
+  assert.equal(states[0].percussionTune[2], 6500);
+  assert.equal(states[0].percussionTune[3], 440);
   assert.equal(states[0].percussionDecay[1], 180);
   assert.equal(states[0].percussionFlags[0] & Core.PERCUSSION_FLAGS.ACTIVE, 1);
+  assert.equal(states[0].percussionFlags[2] & Core.PERCUSSION_FLAGS.ACTIVE, 1);
   assert.equal(states[0].percussionNote[1], 38);
-  assert.deepEqual(Array.from(states[0].percussionLaneLength), [16, 8]);
-  assert.deepEqual(Array.from(states[0].percussionLaneStep), [2, 1]);
+  assert.equal(states[0].percussionModel[2], Core.PERCUSSION_MODEL.METAL);
+  assert.equal(states[0].percussionChokeGroup[2], 1);
+  assert.equal(states[0].percussionInharmonicity[3], 32);
+  assert.deepEqual(Array.from(states[0].percussionLaneLength), [16, 8, 16, 4]);
+  assert.deepEqual(Array.from(states[0].percussionLaneStep), [2, 1, 0, 3]);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {

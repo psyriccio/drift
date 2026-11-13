@@ -341,94 +341,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <label>Percussion</label>
           <output id="percActivity">idle</output>
         </div>
-        <div class="inline">
-          <label class="toggle">Pulse tune <input id="percPulseTune" type="number" min="20" max="200" step="1" value="55" disabled></label>
-          <label class="toggle">Decay <input id="percPulseDecay" type="number" min="20" max="3000" step="10" value="280" disabled></label>
-          <label class="toggle">Tone <input id="percPulseTone" type="number" min="0" max="127" step="1" value="20" disabled></label>
-          <label class="toggle">Dirt <input id="percPulseDirt" type="number" min="0" max="127" step="1" value="10" disabled></label>
-          <label class="toggle">Level <input id="percPulseLevel" type="number" min="0" max="100" step="1" value="79" disabled></label>
-          <label class="toggle">Pan <input id="percPulsePan" type="number" min="-100" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">FX <input id="percPulseFx" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">Note <input id="percPulseNote" type="number" min="0" max="127" step="1" value="36" disabled></label>
-          <button id="percPulseHit" disabled>Hit</button>
-        </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Noise tune <input id="percNoiseTune" type="number" min="80" max="8000" step="10" value="1800" disabled></label>
-          <label class="toggle">Decay <input id="percNoiseDecay" type="number" min="20" max="3000" step="10" value="180" disabled></label>
-          <label class="toggle">Tone <input id="percNoiseTone" type="number" min="0" max="127" step="1" value="80" disabled></label>
-          <label class="toggle">Dirt <input id="percNoiseDirt" type="number" min="0" max="127" step="1" value="30" disabled></label>
-          <label class="toggle">Level <input id="percNoiseLevel" type="number" min="0" max="100" step="1" value="73" disabled></label>
-          <label class="toggle">Pan <input id="percNoisePan" type="number" min="-100" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">FX <input id="percNoiseFx" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">Note <input id="percNoiseNote" type="number" min="0" max="127" step="1" value="38" disabled></label>
-          <button id="percNoiseHit" disabled>Hit</button>
-        </div>
-        <p class="hint">Pulse is a pitched body with noise click. Noise combines a filtered noise body with short tonal components. MIDI channel 10 uses the two note numbers above.</p>
+        <div id="percVoices"></div>
+        <p class="hint">Four assignable voices: Pulse/Kick, Noise/Snare, Metal/Hat and Modal/Ping. MIDI channel 10 follows the editable note numbers. Voices sharing a nonzero choke group cut each other naturally.</p>
       </div>
 
-      <div class="control">
-        <div class="control-head">
-          <label>Percussion lane 1</label>
-          <output id="percLane1Position">1 / 16</output>
-        </div>
-        <div class="inline">
-          <label class="toggle"><input id="percLane1Enabled" type="checkbox" disabled> Enabled</label>
-          <label class="toggle">Length <input id="percLane1Length" type="number" min="1" max="64" step="1" value="16" disabled></label>
-          <label class="toggle">Division
-            <select id="percLane1Division" disabled>
-              <option value="0">1/1</option>
-              <option value="1">1/2</option>
-              <option value="2">1/4</option>
-              <option value="3">1/8</option>
-              <option value="4">1/8T</option>
-              <option value="5" selected>1/16</option>
-              <option value="6">1/16T</option>
-              <option value="7">1/32</option>
-            </select>
-          </label>
-          <label class="toggle">Direction
-            <select id="percLane1Direction" disabled>
-              <option value="0" selected>Forward</option>
-              <option value="1">Reverse</option>
-              <option value="2">Ping-pong</option>
-            </select>
-          </label>
-          <button id="percLane1Clear" class="danger" disabled>Clear lane</button>
-        </div>
-        <div id="percLane1Steps" class="step-grid" style="margin-top:10px"></div>
-      </div>
-
-      <div class="control">
-        <div class="control-head">
-          <label>Percussion lane 2</label>
-          <output id="percLane2Position">1 / 16</output>
-        </div>
-        <div class="inline">
-          <label class="toggle"><input id="percLane2Enabled" type="checkbox" disabled> Enabled</label>
-          <label class="toggle">Length <input id="percLane2Length" type="number" min="1" max="64" step="1" value="16" disabled></label>
-          <label class="toggle">Division
-            <select id="percLane2Division" disabled>
-              <option value="0">1/1</option>
-              <option value="1">1/2</option>
-              <option value="2">1/4</option>
-              <option value="3">1/8</option>
-              <option value="4">1/8T</option>
-              <option value="5" selected>1/16</option>
-              <option value="6">1/16T</option>
-              <option value="7">1/32</option>
-            </select>
-          </label>
-          <label class="toggle">Direction
-            <select id="percLane2Direction" disabled>
-              <option value="0" selected>Forward</option>
-              <option value="1">Reverse</option>
-              <option value="2">Ping-pong</option>
-            </select>
-          </label>
-          <button id="percLane2Clear" class="danger" disabled>Clear lane</button>
-        </div>
-        <div id="percLane2Steps" class="step-grid" style="margin-top:10px"></div>
-      </div>
+      <div id="percLanes"></div>
 
       <div class="control">
         <div class="control-head">
@@ -440,6 +357,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
             <select id="percStepLane" disabled>
               <option value="0" selected>1</option>
               <option value="1">2</option>
+              <option value="2">3</option>
+              <option value="3">4</option>
             </select>
           </label>
           <label class="toggle">Step
@@ -762,11 +681,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 8;
+  const VERSION = 9;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
-  const MAX_PAYLOAD = 256;
-  const STATE_SIZE = 256;
+  const MAX_PAYLOAD = 320;
+  const STATE_SIZE = 320;
   const SAMPLE_RATE = 44100;
 
   const OP = Object.freeze({
@@ -897,7 +816,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     GATE: 0x01,
     ACCENT: 0x02,
   });
-  const PERCUSSION_LANE_COUNT = 2;
+  const PERCUSSION_VOICE_COUNT = 4;
+  const PERCUSSION_LANE_COUNT = 4;
   const PERCUSSION_MAX_STEPS = 64;
   const PERCUSSION_MAX_CHUNK = 16;
   const PERCUSSION_STEP_BYTES = 6;
@@ -913,7 +833,27 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     FX_SEND: 6,
     MODEL: 7,
     NOTE: 8,
+    CHOKE_GROUP: 9,
+    INHARMONICITY: 10,
   });
+
+  const PERCUSSION_MODEL = Object.freeze({
+    PULSE: 0,
+    NOISE: 1,
+    METAL: 2,
+    MODAL: 3,
+  });
+
+  const PERCUSSION_DEFAULTS = Object.freeze([
+    { tune: 55, decay: 280, tone: 20, dirt: 20, level: 26000, model: 0,
+      note: 36, choke: 0, inharmonicity: 64, pan: 0 },
+    { tune: 1800, decay: 180, tone: 80, dirt: 30, level: 24000, model: 1,
+      note: 38, choke: 0, inharmonicity: 64, pan: 0 },
+    { tune: 6500, decay: 180, tone: 100, dirt: 20, level: 19000, model: 2,
+      note: 42, choke: 1, inharmonicity: 96, pan: 0 },
+    { tune: 440, decay: 600, tone: 70, dirt: 10, level: 22000, model: 3,
+      note: 45, choke: 0, inharmonicity: 32, pan: 0 },
+  ]);
 
   const LANE = Object.freeze({
     ENABLED: 0,
@@ -951,18 +891,19 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
   function percussionLaneParam(lane, field) {
     if (!Number.isInteger(lane) || lane < 0 || lane >= PERCUSSION_LANE_COUNT) {
-      throw new RangeError("percussion lane must be 0..1");
+      throw new RangeError("percussion lane must be 0..3");
     }
     return laneParam(lane + 3, field);
   }
 
   function percussionParam(voice, field) {
-    if (!Number.isInteger(voice) || voice < 0 || voice >= 2) {
-      throw new RangeError("percussion voice must be 0..1");
+    if (!Number.isInteger(voice) || voice < 0 ||
+        voice >= PERCUSSION_VOICE_COUNT) {
+      throw new RangeError("percussion voice must be 0..3");
     }
     if (!Number.isInteger(field) || field < PERCUSSION_PARAM.TUNE_HZ ||
-        field > PERCUSSION_PARAM.NOTE) {
-      throw new RangeError("percussion field must be 0..8");
+        field > PERCUSSION_PARAM.INHARMONICITY) {
+      throw new RangeError("percussion field must be 0..10");
     }
     return PERCUSSION_PARAM_BASE + voice * PERCUSSION_PARAM_STRIDE + field;
   }
@@ -1196,22 +1137,30 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       view.setUint8(base + 4, state.textureLaneStep?.[lane] ?? 0);
       view.setUint8(base + 5, state.textureLaneFlags?.[lane] ?? 0);
     }
-    for (let voice = 0; voice < 2; voice += 1) {
-      const base = 208 + voice * 16;
-      writeU16(view, base, state.percussionTune?.[voice] ?? (voice === 0 ? 55 : 1800));
-      writeU16(view, base + 2, state.percussionDecay?.[voice] ?? (voice === 0 ? 280 : 180));
-      view.setUint8(base + 4, state.percussionTone?.[voice] ?? (voice === 0 ? 20 : 80));
-      view.setUint8(base + 5, state.percussionDirt?.[voice] ?? (voice === 0 ? 10 : 30));
-      writeU16(view, base + 6, state.percussionLevel?.[voice] ?? (voice === 0 ? 26000 : 24000));
-      view.setInt16(base + 8, state.percussionPan?.[voice] ?? 0, true);
+    for (let voice = 0; voice < PERCUSSION_VOICE_COUNT; voice += 1) {
+      const base = 208 + voice * 20;
+      const fallback = PERCUSSION_DEFAULTS[voice];
+      writeU16(view, base, state.percussionTune?.[voice] ?? fallback.tune);
+      writeU16(view, base + 2, state.percussionDecay?.[voice] ??
+        fallback.decay);
+      view.setUint8(base + 4, state.percussionTone?.[voice] ?? fallback.tone);
+      view.setUint8(base + 5, state.percussionDirt?.[voice] ?? fallback.dirt);
+      writeU16(view, base + 6, state.percussionLevel?.[voice] ??
+        fallback.level);
+      view.setInt16(base + 8, state.percussionPan?.[voice] ?? fallback.pan,
+        true);
       writeU16(view, base + 10, state.percussionFxSend?.[voice] ?? 0);
       view.setUint8(base + 12, state.percussionFlags?.[voice] ?? 0);
-      view.setUint8(base + 13, state.percussionModel?.[voice] ?? voice);
-      view.setUint8(base + 14, state.percussionNote?.[voice] ?? (voice === 0 ? 36 : 38));
-      view.setUint8(base + 15, 0);
+      view.setUint8(base + 13, state.percussionModel?.[voice] ??
+        fallback.model);
+      view.setUint8(base + 14, state.percussionNote?.[voice] ?? fallback.note);
+      view.setUint8(base + 15, state.percussionChokeGroup?.[voice] ??
+        fallback.choke);
+      view.setUint8(base + 16, state.percussionInharmonicity?.[voice] ??
+        fallback.inharmonicity);
     }
     for (let lane = 0; lane < PERCUSSION_LANE_COUNT; lane += 1) {
-      const base = 240 + lane * 6;
+      const base = 288 + lane * 6;
       view.setUint8(base, state.percussionLaneEnabled?.[lane] ?? 0);
       view.setUint8(base + 1, state.percussionLaneLength?.[lane] ?? 16);
       view.setUint8(base + 2, state.percussionLaneDivision?.[lane] ?? 5);
@@ -1326,22 +1275,42 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       textureLaneDirection: [view.getUint8(196), view.getUint8(202)],
       textureLaneStep: [view.getUint8(197), view.getUint8(203)],
       textureLaneFlags: [view.getUint8(198), view.getUint8(204)],
-      percussionTune: [view.getUint16(208, true), view.getUint16(224, true)],
-      percussionDecay: [view.getUint16(210, true), view.getUint16(226, true)],
-      percussionTone: [view.getUint8(212), view.getUint8(228)],
-      percussionDirt: [view.getUint8(213), view.getUint8(229)],
-      percussionLevel: [view.getUint16(214, true), view.getUint16(230, true)],
-      percussionPan: [view.getInt16(216, true), view.getInt16(232, true)],
-      percussionFxSend: [view.getUint16(218, true), view.getUint16(234, true)],
-      percussionFlags: [view.getUint8(220), view.getUint8(236)],
-      percussionModel: [view.getUint8(221), view.getUint8(237)],
-      percussionNote: [view.getUint8(222), view.getUint8(238)],
-      percussionLaneEnabled: [view.getUint8(240), view.getUint8(246)],
-      percussionLaneLength: [view.getUint8(241), view.getUint8(247)],
-      percussionLaneDivision: [view.getUint8(242), view.getUint8(248)],
-      percussionLaneDirection: [view.getUint8(243), view.getUint8(249)],
-      percussionLaneStep: [view.getUint8(244), view.getUint8(250)],
-      percussionLaneFlags: [view.getUint8(245), view.getUint8(251)],
+      percussionTune: [208, 228, 248, 268].map((offset) =>
+        view.getUint16(offset, true)),
+      percussionDecay: [210, 230, 250, 270].map((offset) =>
+        view.getUint16(offset, true)),
+      percussionTone: [212, 232, 252, 272].map((offset) =>
+        view.getUint8(offset)),
+      percussionDirt: [213, 233, 253, 273].map((offset) =>
+        view.getUint8(offset)),
+      percussionLevel: [214, 234, 254, 274].map((offset) =>
+        view.getUint16(offset, true)),
+      percussionPan: [216, 236, 256, 276].map((offset) =>
+        view.getInt16(offset, true)),
+      percussionFxSend: [218, 238, 258, 278].map((offset) =>
+        view.getUint16(offset, true)),
+      percussionFlags: [220, 240, 260, 280].map((offset) =>
+        view.getUint8(offset)),
+      percussionModel: [221, 241, 261, 281].map((offset) =>
+        view.getUint8(offset)),
+      percussionNote: [222, 242, 262, 282].map((offset) =>
+        view.getUint8(offset)),
+      percussionChokeGroup: [223, 243, 263, 283].map((offset) =>
+        view.getUint8(offset)),
+      percussionInharmonicity: [224, 244, 264, 284].map((offset) =>
+        view.getUint8(offset)),
+      percussionLaneEnabled: [288, 294, 300, 306].map((offset) =>
+        view.getUint8(offset)),
+      percussionLaneLength: [289, 295, 301, 307].map((offset) =>
+        view.getUint8(offset)),
+      percussionLaneDivision: [290, 296, 302, 308].map((offset) =>
+        view.getUint8(offset)),
+      percussionLaneDirection: [291, 297, 303, 309].map((offset) =>
+        view.getUint8(offset)),
+      percussionLaneStep: [292, 298, 304, 310].map((offset) =>
+        view.getUint8(offset)),
+      percussionLaneFlags: [293, 299, 305, 311].map((offset) =>
+        view.getUint8(offset)),
     };
   }
 
@@ -1736,7 +1705,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     clearPercussionLane(lane = 0) {
       const l = Math.round(Number(lane));
       if (!Number.isInteger(l) || l < 0 || l >= PERCUSSION_LANE_COUNT) {
-        throw new RangeError("percussion lane must be 0..1");
+        throw new RangeError("percussion lane must be 0..3");
       }
       return this.send(encodeFrame(OP.CLEAR_PERCUSSION_LANE, this.nextSeq(),
         Uint8Array.of(l)));
@@ -2040,11 +2009,15 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       {
         title: "Percussion",
         rows: [
-          { label: "Pulse", value: `${state.percussionTune[0]} Hz, ${state.percussionDecay[0]} ms, ${state.percussionFlags[0] & PERCUSSION_FLAGS.ACTIVE ? "active" : "idle"}` },
-          { label: "Noise", value: `${state.percussionTune[1]} Hz, ${state.percussionDecay[1]} ms, ${state.percussionFlags[1] & PERCUSSION_FLAGS.ACTIVE ? "active" : "idle"}` },
-          { label: "Note map", value: `${state.percussionNote[0]} / ${state.percussionNote[1]}` },
-          { label: "Percussion lane 1", value: `${state.percussionLaneEnabled[0] ? "on" : "off"}, ${state.percussionLaneStep[0] + 1}/${state.percussionLaneLength[0]}` },
-          { label: "Percussion lane 2", value: `${state.percussionLaneEnabled[1] ? "on" : "off"}, ${state.percussionLaneStep[1] + 1}/${state.percussionLaneLength[1]}` },
+          ...["Pulse", "Noise", "Metal", "Modal"].map((name, voice) => ({
+            label: `Voice ${voice + 1} ${name}`,
+            value: `${state.percussionTune[voice]} Hz, ${state.percussionDecay[voice]} ms, choke ${state.percussionChokeGroup[voice]}, ${state.percussionFlags[voice] & PERCUSSION_FLAGS.ACTIVE ? "active" : "idle"}`,
+          })),
+          { label: "Note map", value: state.percussionNote.join(" / ") },
+          ...[0, 1, 2, 3].map((lane) => ({
+            label: `Percussion lane ${lane + 1}`,
+            value: `${state.percussionLaneEnabled[lane] ? "on" : "off"}, ${state.percussionLaneStep[lane] + 1}/${state.percussionLaneLength[lane]}`,
+          })),
         ],
       },
       {
@@ -2137,7 +2110,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     TEXTURE_MAX_STEPS,
     TEXTURE_MAX_CHUNK,
     TEXTURE_STEP_BYTES,
+    PERCUSSION_VOICE_COUNT,
     PERCUSSION_LANE_COUNT,
+    PERCUSSION_MODEL,
+    PERCUSSION_DEFAULTS,
     PERCUSSION_MAX_STEPS,
     PERCUSSION_MAX_CHUNK,
     PERCUSSION_STEP_BYTES,
@@ -2221,38 +2197,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     texStepHoldValue: document.getElementById("texStepHoldValue"),
     texStepClear: document.getElementById("texStepClear"),
     percActivity: document.getElementById("percActivity"),
-    percPulseTune: document.getElementById("percPulseTune"),
-    percPulseDecay: document.getElementById("percPulseDecay"),
-    percPulseTone: document.getElementById("percPulseTone"),
-    percPulseDirt: document.getElementById("percPulseDirt"),
-    percPulseLevel: document.getElementById("percPulseLevel"),
-    percPulsePan: document.getElementById("percPulsePan"),
-    percPulseFx: document.getElementById("percPulseFx"),
-    percPulseNote: document.getElementById("percPulseNote"),
-    percPulseHit: document.getElementById("percPulseHit"),
-    percNoiseTune: document.getElementById("percNoiseTune"),
-    percNoiseDecay: document.getElementById("percNoiseDecay"),
-    percNoiseTone: document.getElementById("percNoiseTone"),
-    percNoiseDirt: document.getElementById("percNoiseDirt"),
-    percNoiseLevel: document.getElementById("percNoiseLevel"),
-    percNoisePan: document.getElementById("percNoisePan"),
-    percNoiseFx: document.getElementById("percNoiseFx"),
-    percNoiseNote: document.getElementById("percNoiseNote"),
-    percNoiseHit: document.getElementById("percNoiseHit"),
-    percLane1Position: document.getElementById("percLane1Position"),
-    percLane1Enabled: document.getElementById("percLane1Enabled"),
-    percLane1Length: document.getElementById("percLane1Length"),
-    percLane1Division: document.getElementById("percLane1Division"),
-    percLane1Direction: document.getElementById("percLane1Direction"),
-    percLane1Clear: document.getElementById("percLane1Clear"),
-    percLane1Steps: document.getElementById("percLane1Steps"),
-    percLane2Position: document.getElementById("percLane2Position"),
-    percLane2Enabled: document.getElementById("percLane2Enabled"),
-    percLane2Length: document.getElementById("percLane2Length"),
-    percLane2Division: document.getElementById("percLane2Division"),
-    percLane2Direction: document.getElementById("percLane2Direction"),
-    percLane2Clear: document.getElementById("percLane2Clear"),
-    percLane2Steps: document.getElementById("percLane2Steps"),
+    percVoicesHost: document.getElementById("percVoices"),
+    percLanesHost: document.getElementById("percLanes"),
     percStepLabel: document.getElementById("percStepLabel"),
     percStepLane: document.getElementById("percStepLane"),
     percStepIndex: document.getElementById("percStepIndex"),
@@ -2341,6 +2287,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     log: document.getElementById("log"),
   };
 
+  const percussionVoiceControls = [];
+  const percussionLaneControls = [];
   let client = null;
   let transport = null;
   let pollTimer = null;
@@ -2362,6 +2310,176 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   const parameterTimers = new Map();
   let clientState = null;
   let bendTimer = null;
+
+  function percussionNumber(parent, text, min, max, step, value) {
+    const label = document.createElement("label");
+    label.className = "toggle";
+    label.append(document.createTextNode(`${text} `));
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(value);
+    input.disabled = true;
+    label.append(input);
+    parent.append(label);
+    return input;
+  }
+
+  function buildPercussionVoiceControls() {
+    ui.percVoicesHost.replaceChildren();
+    percussionVoiceControls.length = 0;
+    for (let voice = 0; voice < Core.PERCUSSION_VOICE_COUNT; voice += 1) {
+      const defaults = Core.PERCUSSION_DEFAULTS[voice];
+      const card = document.createElement("div");
+      card.className = "perc-voice";
+      const head = document.createElement("div");
+      head.className = "control-head";
+      const title = document.createElement("label");
+      title.textContent = `Voice ${voice + 1}`;
+      const activity = document.createElement("output");
+      activity.textContent = "idle";
+      head.append(title, activity);
+      card.append(head);
+
+      const row = document.createElement("div");
+      row.className = "inline";
+      const modelLabel = document.createElement("label");
+      modelLabel.className = "toggle";
+      modelLabel.append(document.createTextNode("Model "));
+      const model = document.createElement("select");
+      for (const [name, value] of [["Pulse", 0], ["Noise", 1],
+                                   ["Metal", 2], ["Modal", 3]]) {
+        const option = document.createElement("option");
+        option.value = String(value);
+        option.textContent = name;
+        model.append(option);
+      }
+      model.value = String(defaults.model);
+      model.disabled = true;
+      modelLabel.append(model);
+      row.append(modelLabel);
+
+      const tune = percussionNumber(row, "Tune", 20, 12000, 10, defaults.tune);
+      const decay = percussionNumber(row, "Decay", 20, 3000, 10,
+        defaults.decay);
+      const tone = percussionNumber(row, "Tone", 0, 127, 1, defaults.tone);
+      const dirt = percussionNumber(row, "Dirt", 0, 127, 1, defaults.dirt);
+      const inharmonicity = percussionNumber(row, "Inharmonicity", 0, 127, 1,
+        defaults.inharmonicity);
+      const chokeLabel = document.createElement("label");
+      chokeLabel.className = "toggle";
+      chokeLabel.append(document.createTextNode("Choke "));
+      const choke = document.createElement("select");
+      for (const [name, value] of [["Off", 0], ["Group 1", 1],
+                                   ["Group 2", 2]]) {
+        const option = document.createElement("option");
+        option.value = String(value);
+        option.textContent = name;
+        choke.append(option);
+      }
+      choke.value = String(defaults.choke);
+      choke.disabled = true;
+      chokeLabel.append(choke);
+      row.append(chokeLabel);
+      const level = percussionNumber(row, "Level", 0, 100, 1,
+        Math.round((defaults.level * 100) / 32767));
+      const pan = percussionNumber(row, "Pan", -100, 100, 1, 0);
+      const fx = percussionNumber(row, "FX", 0, 100, 1, 0);
+      const note = percussionNumber(row, "Note", 0, 127, 1, defaults.note);
+      const hit = document.createElement("button");
+      hit.type = "button";
+      hit.textContent = "Hit";
+      hit.disabled = true;
+      row.append(hit);
+      card.append(row);
+      ui.percVoicesHost.append(card);
+      percussionVoiceControls.push({
+        activity, model, tune, decay, tone, dirt, inharmonicity, choke,
+        level, pan, fx, note, hit,
+      });
+    }
+  }
+
+  function buildPercussionLaneControls() {
+    ui.percLanesHost.replaceChildren();
+    percussionLaneControls.length = 0;
+    for (let lane = 0; lane < Core.PERCUSSION_LANE_COUNT; lane += 1) {
+      const card = document.createElement("div");
+      card.className = "control";
+      const head = document.createElement("div");
+      head.className = "control-head";
+      const title = document.createElement("label");
+      title.textContent = `Percussion lane ${lane + 1}`;
+      const position = document.createElement("output");
+      position.textContent = "1 / 16";
+      head.append(title, position);
+      card.append(head);
+
+      const row = document.createElement("div");
+      row.className = "inline";
+      const enabledLabel = document.createElement("label");
+      enabledLabel.className = "toggle";
+      const enabled = document.createElement("input");
+      enabled.type = "checkbox";
+      enabled.disabled = true;
+      enabledLabel.append(enabled, document.createTextNode(" Enabled"));
+      row.append(enabledLabel);
+      const length = percussionNumber(row, "Length", 1, 64, 1, 16);
+      const divisionLabel = document.createElement("label");
+      divisionLabel.className = "toggle";
+      divisionLabel.append(document.createTextNode("Division "));
+      const division = document.createElement("select");
+      for (let value = 0; value < Core.DIVISION_NAMES.length; value += 1) {
+        const option = document.createElement("option");
+        option.value = String(value);
+        option.textContent = Core.DIVISION_NAMES[value];
+        division.append(option);
+      }
+      division.value = "5";
+      division.disabled = true;
+      divisionLabel.append(division);
+      row.append(divisionLabel);
+      const directionLabel = document.createElement("label");
+      directionLabel.className = "toggle";
+      directionLabel.append(document.createTextNode("Direction "));
+      const direction = document.createElement("select");
+      for (let value = 0; value < Core.DIRECTION_NAMES.length; value += 1) {
+        const option = document.createElement("option");
+        option.value = String(value);
+        option.textContent = Core.DIRECTION_NAMES[value];
+        direction.append(option);
+      }
+      direction.value = "0";
+      direction.disabled = true;
+      directionLabel.append(direction);
+      row.append(directionLabel);
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "danger";
+      clear.textContent = "Clear lane";
+      clear.disabled = true;
+      row.append(clear);
+      card.append(row);
+
+      const steps = document.createElement("div");
+      steps.className = "step-grid";
+      steps.style.marginTop = "10px";
+      card.append(steps);
+      ui.percLanesHost.append(card);
+      percussionLaneControls.push({
+        position, enabled, length, division, direction, clear, steps,
+      });
+    }
+  }
+
+  function buildPercussionControls() {
+    buildPercussionVoiceControls();
+    buildPercussionLaneControls();
+  }
+
+  buildPercussionControls();
 
   function log(message, kind) {
     const line = document.createElement("div");
@@ -2402,15 +2520,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.texStepBurstFlag, ui.texStepFilter, ui.texStepHold,
       ui.texStepVelocity, ui.texStepCutoff, ui.texStepResonance,
       ui.texStepBurst, ui.texStepHoldValue, ui.texStepClear,
-      ui.percPulseTune, ui.percPulseDecay, ui.percPulseTone, ui.percPulseDirt,
-      ui.percPulseLevel, ui.percPulsePan, ui.percPulseFx, ui.percPulseNote,
-      ui.percPulseHit, ui.percNoiseTune, ui.percNoiseDecay, ui.percNoiseTone,
-      ui.percNoiseDirt, ui.percNoiseLevel, ui.percNoisePan, ui.percNoiseFx,
-      ui.percNoiseNote, ui.percNoiseHit,
-      ui.percLane1Enabled, ui.percLane1Length, ui.percLane1Division,
-      ui.percLane1Direction, ui.percLane1Clear,
-      ui.percLane2Enabled, ui.percLane2Length, ui.percLane2Division,
-      ui.percLane2Direction, ui.percLane2Clear,
+      ...percussionVoiceControls.flatMap((controls) => [
+        controls.model, controls.tune, controls.decay, controls.tone,
+        controls.dirt, controls.inharmonicity, controls.choke,
+        controls.level, controls.pan, controls.fx, controls.note,
+        controls.hit,
+      ]),
+      ...percussionLaneControls.flatMap((controls) => [
+        controls.enabled, controls.length, controls.division,
+        controls.direction, controls.clear,
+      ]),
       ui.percStepLane, ui.percStepIndex, ui.percStepGate, ui.percStepAccent,
       ui.percStepVelocity, ui.percStepTune, ui.percStepDecay,
       ui.percStepTone, ui.percStepDirt, ui.percStepClear,
@@ -2421,7 +2540,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       button.disabled = !enabled;
     }
     for (const grid of [ui.texLane1Steps, ui.texLane2Steps,
-                        ui.percLane1Steps, ui.percLane2Steps]) {
+                        ...percussionLaneControls.map((lane) => lane.steps)]) {
       for (const button of grid.querySelectorAll("button")) {
         button.disabled = !enabled;
       }
@@ -2827,8 +2946,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   }
 
   function percussionLaneLength(lane) {
-    const input = lane === 0 ? ui.percLane1Length : ui.percLane2Length;
-    return Math.max(1, Math.min(64, Math.round(Number(input.value) || 16)));
+    const control = percussionLaneControls[lane];
+    if (!control) {
+      return 16;
+    }
+    return Math.max(1, Math.min(64,
+      Math.round(Number(control.length.value) || 16)));
   }
 
   function percussionCurrentStep() {
@@ -2844,7 +2967,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   }
 
   function buildPercussionLaneSteps(lane) {
-    const grid = lane === 0 ? ui.percLane1Steps : ui.percLane2Steps;
+    const control = percussionLaneControls[lane];
+    if (!control) {
+      return;
+    }
+    const grid = control.steps;
     const length = percussionLaneLength(lane);
     grid.replaceChildren();
     for (let index = 0; index < length; index += 1) {
@@ -2865,12 +2992,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   }
 
   function buildPercussionLanes() {
-    buildPercussionLaneSteps(0);
-    buildPercussionLaneSteps(1);
+    for (let lane = 0; lane < Core.PERCUSSION_LANE_COUNT; lane += 1) {
+      buildPercussionLaneSteps(lane);
+    }
   }
 
   function buildPercussionEditor() {
-    selectedPercussionLane = Math.max(0, Math.min(1, selectedPercussionLane));
+    selectedPercussionLane = Math.max(0, Math.min(
+      Core.PERCUSSION_LANE_COUNT - 1, selectedPercussionLane));
     const length = percussionLaneLength(selectedPercussionLane);
     selectedPercussionStep = Math.max(0, Math.min(length - 1, selectedPercussionStep));
     ui.percStepLane.value = String(selectedPercussionLane);
@@ -2972,65 +3101,76 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   }
 
   function renderPercussion(state) {
-    const fields = [
-      [ui.percPulseTune, state.percussionTune?.[0] ?? 55],
-      [ui.percPulseDecay, state.percussionDecay?.[0] ?? 280],
-      [ui.percPulseTone, state.percussionTone?.[0] ?? 20],
-      [ui.percPulseDirt, state.percussionDirt?.[0] ?? 10],
-      [ui.percPulseLevel, Core.levelPercent(state.percussionLevel?.[0] ?? 26000)],
-      [ui.percPulsePan, Math.round(((state.percussionPan?.[0] ?? 0) / 32767) * 100)],
-      [ui.percPulseFx, Core.levelPercent(state.percussionFxSend?.[0] ?? 0)],
-      [ui.percPulseNote, state.percussionNote?.[0] ?? 36],
-      [ui.percNoiseTune, state.percussionTune?.[1] ?? 1800],
-      [ui.percNoiseDecay, state.percussionDecay?.[1] ?? 180],
-      [ui.percNoiseTone, state.percussionTone?.[1] ?? 80],
-      [ui.percNoiseDirt, state.percussionDirt?.[1] ?? 30],
-      [ui.percNoiseLevel, Core.levelPercent(state.percussionLevel?.[1] ?? 24000)],
-      [ui.percNoisePan, Math.round(((state.percussionPan?.[1] ?? 0) / 32767) * 100)],
-      [ui.percNoiseFx, Core.levelPercent(state.percussionFxSend?.[1] ?? 0)],
-      [ui.percNoiseNote, state.percussionNote?.[1] ?? 38],
-    ];
-    for (const [element, value] of fields) {
-      setIfIdle(element, value);
+    const modelNames = ["Pulse", "Noise", "Metal", "Modal"];
+    const activeNames = [];
+    for (let voice = 0; voice < Core.PERCUSSION_VOICE_COUNT; voice += 1) {
+      const controls = percussionVoiceControls[voice];
+      const fallback = Core.PERCUSSION_DEFAULTS[voice];
+      setIfIdle(controls.model,
+        state.percussionModel?.[voice] ?? fallback.model);
+      setIfIdle(controls.tune,
+        state.percussionTune?.[voice] ?? fallback.tune);
+      setIfIdle(controls.decay,
+        state.percussionDecay?.[voice] ?? fallback.decay);
+      setIfIdle(controls.tone,
+        state.percussionTone?.[voice] ?? fallback.tone);
+      setIfIdle(controls.dirt,
+        state.percussionDirt?.[voice] ?? fallback.dirt);
+      setIfIdle(controls.inharmonicity,
+        state.percussionInharmonicity?.[voice] ?? fallback.inharmonicity);
+      setIfIdle(controls.choke,
+        state.percussionChokeGroup?.[voice] ?? fallback.choke);
+      setIfIdle(controls.level, Core.levelPercent(
+        state.percussionLevel?.[voice] ?? fallback.level));
+      setIfIdle(controls.pan, Math.round(
+        ((state.percussionPan?.[voice] ?? 0) / 32767) * 100));
+      setIfIdle(controls.fx, Core.levelPercent(
+        state.percussionFxSend?.[voice] ?? 0));
+      setIfIdle(controls.note,
+        state.percussionNote?.[voice] ?? fallback.note);
+      const active = Boolean(state.percussionFlags?.[voice] &
+        Core.PERCUSSION_FLAGS.ACTIVE);
+      controls.activity.textContent = active ? "active" : "idle";
+      if (active) {
+        activeNames.push(modelNames[state.percussionModel?.[voice] ??
+          fallback.model] || `Voice ${voice + 1}`);
+      }
     }
-    const active0 = Boolean(state.percussionFlags?.[0] & Core.PERCUSSION_FLAGS.ACTIVE);
-    const active1 = Boolean(state.percussionFlags?.[1] & Core.PERCUSSION_FLAGS.ACTIVE);
-    ui.percActivity.textContent = active0 && active1
-      ? "pulse + noise"
-      : active0 ? "pulse" : active1 ? "noise" : "idle";
-    const lengthBefore = [percussionLaneLength(0), percussionLaneLength(1)];
+    ui.percActivity.textContent = activeNames.length
+      ? activeNames.join(" + ") : "idle";
+
+    const lengthBefore = percussionLaneControls.map((_, lane) =>
+      percussionLaneLength(lane));
     for (let lane = 0; lane < Core.PERCUSSION_LANE_COUNT; lane += 1) {
+      const controls = percussionLaneControls[lane];
       const enabled = state.percussionLaneEnabled?.[lane] ?? 0;
       const length = state.percussionLaneLength?.[lane] ?? 16;
       const division = state.percussionLaneDivision?.[lane] ?? 5;
       const direction = state.percussionLaneDirection?.[lane] ?? 0;
       const step = state.percussionLaneStep?.[lane] ?? 0;
-      const enabledInput = lane === 0 ? ui.percLane1Enabled : ui.percLane2Enabled;
-      const lengthInput = lane === 0 ? ui.percLane1Length : ui.percLane2Length;
-      const divisionInput = lane === 0 ? ui.percLane1Division : ui.percLane2Division;
-      const directionInput = lane === 0 ? ui.percLane1Direction : ui.percLane2Direction;
-      const position = lane === 0 ? ui.percLane1Position : ui.percLane2Position;
-      if (document.activeElement !== enabledInput) {
-        enabledInput.checked = Boolean(enabled);
+      if (document.activeElement !== controls.enabled) {
+        controls.enabled.checked = Boolean(enabled);
       }
-      if (document.activeElement !== lengthInput) {
-        lengthInput.value = String(length);
+      if (document.activeElement !== controls.length) {
+        controls.length.value = String(length);
       }
-      setIfIdle(divisionInput, division);
-      setIfIdle(directionInput, direction);
-      position.textContent = `${step + 1} / ${length}`;
+      setIfIdle(controls.division, division);
+      setIfIdle(controls.direction, direction);
+      controls.position.textContent = `${step + 1} / ${length}`;
     }
-    if (lengthBefore[0] !== percussionLaneLength(0) ||
-        lengthBefore[1] !== percussionLaneLength(1)) {
+    const lengthsChanged = percussionLaneControls.some((_, lane) =>
+      lengthBefore[lane] !== percussionLaneLength(lane));
+    if (lengthsChanged) {
       buildPercussionLanes();
       buildPercussionEditor();
     } else {
-      for (const [lane, grid] of [[0, ui.percLane1Steps],
-                                  [1, ui.percLane2Steps]]) {
-        for (const button of grid.querySelectorAll("button")) {
+      for (let lane = 0; lane < Core.PERCUSSION_LANE_COUNT; lane += 1) {
+        for (const button of
+             percussionLaneControls[lane].steps.querySelectorAll("button")) {
           const index = Number(button.dataset.step);
           button.classList.toggle("current",
-            lane === selectedPercussionLane && index === selectedPercussionStep);
+            lane === selectedPercussionLane &&
+            index === selectedPercussionStep);
         }
       }
     }
@@ -3803,80 +3943,84 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     sendAction(() => client.setPercussionParam(voice, field, value));
   }
 
-  for (const [voice, controls] of [
-    [0, {
-      tune: ui.percPulseTune, decay: ui.percPulseDecay, tone: ui.percPulseTone,
-      dirt: ui.percPulseDirt, level: ui.percPulseLevel, pan: ui.percPulsePan,
-      fx: ui.percPulseFx, note: ui.percPulseNote,
-    }],
-    [1, {
-      tune: ui.percNoiseTune, decay: ui.percNoiseDecay, tone: ui.percNoiseTone,
-      dirt: ui.percNoiseDirt, level: ui.percNoiseLevel, pan: ui.percNoisePan,
-      fx: ui.percNoiseFx, note: ui.percNoiseNote,
-    }],
-  ]) {
+  percussionVoiceControls.forEach((controls, voice) => {
+    controls.model.addEventListener("change", () => {
+      sendPercussionParam(voice, Core.PERCUSSION_PARAM.MODEL,
+        Math.max(0, Math.min(3, Math.round(Number(controls.model.value) || 0))));
+    });
     controls.tune.addEventListener("change", () => {
       sendPercussionParam(voice, Core.PERCUSSION_PARAM.TUNE_HZ,
-        Math.max(voice === 0 ? 20 : 80, Math.min(voice === 0 ? 200 : 8000,
-          Math.round(Number(controls.tune.value) || (voice === 0 ? 55 : 1800)))));
+        Math.max(20, Math.min(12000,
+          Math.round(Number(controls.tune.value) || 55))));
     });
     controls.decay.addEventListener("change", () => {
       sendPercussionParam(voice, Core.PERCUSSION_PARAM.DECAY_MS,
-        Math.max(20, Math.min(3000, Math.round(Number(controls.decay.value) || 200))));
+        Math.max(20, Math.min(3000,
+          Math.round(Number(controls.decay.value) || 200))));
     });
     controls.tone.addEventListener("change", () => {
       sendPercussionParam(voice, Core.PERCUSSION_PARAM.TONE,
-        Math.max(0, Math.min(127, Math.round(Number(controls.tone.value) || 0))));
+        Math.max(0, Math.min(127,
+          Math.round(Number(controls.tone.value) || 0))));
     });
     controls.dirt.addEventListener("change", () => {
       sendPercussionParam(voice, Core.PERCUSSION_PARAM.DIRT,
-        Math.max(0, Math.min(127, Math.round(Number(controls.dirt.value) || 0))));
+        Math.max(0, Math.min(127,
+          Math.round(Number(controls.dirt.value) || 0))));
+    });
+    controls.inharmonicity.addEventListener("change", () => {
+      sendPercussionParam(voice, Core.PERCUSSION_PARAM.INHARMONICITY,
+        Math.max(0, Math.min(127,
+          Math.round(Number(controls.inharmonicity.value) || 0))));
+    });
+    controls.choke.addEventListener("change", () => {
+      sendPercussionParam(voice, Core.PERCUSSION_PARAM.CHOKE_GROUP,
+        Math.max(0, Math.min(2,
+          Math.round(Number(controls.choke.value) || 0))));
     });
     controls.level.addEventListener("change", () => {
-      const percent = Math.max(0, Math.min(100, Number(controls.level.value) || 0));
+      const percent = Math.max(0, Math.min(100,
+        Number(controls.level.value) || 0));
       sendPercussionParam(voice, Core.PERCUSSION_PARAM.LEVEL,
         Math.round((percent * 32767) / 100));
     });
     controls.pan.addEventListener("change", () => {
-      const percent = Math.max(-100, Math.min(100, Number(controls.pan.value) || 0));
+      const percent = Math.max(-100, Math.min(100,
+        Number(controls.pan.value) || 0));
       sendPercussionParam(voice, Core.PERCUSSION_PARAM.PAN,
         Math.round((percent * 32767) / 100));
     });
     controls.fx.addEventListener("change", () => {
-      const percent = Math.max(0, Math.min(100, Number(controls.fx.value) || 0));
+      const percent = Math.max(0, Math.min(100,
+        Number(controls.fx.value) || 0));
       sendPercussionParam(voice, Core.PERCUSSION_PARAM.FX_SEND,
         Math.round((percent * 32767) / 100));
     });
     controls.note.addEventListener("change", () => {
       sendPercussionParam(voice, Core.PERCUSSION_PARAM.NOTE,
-        Math.max(0, Math.min(127, Math.round(Number(controls.note.value) || 0))));
+        Math.max(0, Math.min(127,
+          Math.round(Number(controls.note.value) || 0))));
     });
-  }
-  ui.percPulseHit.addEventListener("click", () => {
-    sendAction(() => client.percussionNoteOn(
-      Math.max(0, Math.min(127, Math.round(Number(ui.percPulseNote.value) || 36))), 110));
-  });
-  ui.percNoiseHit.addEventListener("click", () => {
-    sendAction(() => client.percussionNoteOn(
-      Math.max(0, Math.min(127, Math.round(Number(ui.percNoiseNote.value) || 38))), 110));
+    controls.hit.addEventListener("click", () => {
+      sendAction(() => client.percussionNoteOn(
+        Math.max(0, Math.min(127,
+          Math.round(Number(controls.note.value) || 36))), 110));
+    });
   });
 
   function setPercussionLaneSetting(lane, field, value) {
     sendAction(() => client.setPercussionLaneSetting(lane, field, value));
   }
 
-  for (const [lane, enabled, length, division, direction, clear] of [
-    [0, ui.percLane1Enabled, ui.percLane1Length, ui.percLane1Division,
-      ui.percLane1Direction, ui.percLane1Clear],
-    [1, ui.percLane2Enabled, ui.percLane2Length, ui.percLane2Division,
-      ui.percLane2Direction, ui.percLane2Clear],
-  ]) {
-    enabled.addEventListener("change", () => {
-      setPercussionLaneSetting(lane, Core.LANE.ENABLED, enabled.checked ? 1 : 0);
+  percussionLaneControls.forEach((controls, lane) => {
+    controls.enabled.addEventListener("change", () => {
+      setPercussionLaneSetting(lane, Core.LANE.ENABLED,
+        controls.enabled.checked ? 1 : 0);
     });
-    length.addEventListener("change", () => {
-      const value = Math.max(1, Math.min(64, Math.round(Number(length.value) || 16)));
-      length.value = String(value);
+    controls.length.addEventListener("change", () => {
+      const value = Math.max(1, Math.min(64,
+        Math.round(Number(controls.length.value) || 16)));
+      controls.length.value = String(value);
       if (lane === selectedPercussionLane) {
         selectedPercussionStep = Math.min(selectedPercussionStep, value - 1);
       }
@@ -3884,19 +4028,21 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       buildPercussionEditor();
       setPercussionLaneSetting(lane, Core.LANE.LENGTH, value);
     });
-    division.addEventListener("change", () => {
-      setPercussionLaneSetting(lane, Core.LANE.DIVISION, Number(division.value));
+    controls.division.addEventListener("change", () => {
+      setPercussionLaneSetting(lane, Core.LANE.DIVISION,
+        Number(controls.division.value));
     });
-    direction.addEventListener("change", () => {
-      setPercussionLaneSetting(lane, Core.LANE.DIRECTION, Number(direction.value));
+    controls.direction.addEventListener("change", () => {
+      setPercussionLaneSetting(lane, Core.LANE.DIRECTION,
+        Number(controls.direction.value));
     });
-    clear.addEventListener("click", () => {
+    controls.clear.addEventListener("click", () => {
       percussionLanes[lane].fill(emptyPercussionStep());
       buildPercussionLanes();
       buildPercussionEditor();
       sendAction(() => client.clearPercussionLane(lane));
     });
-  }
+  });
 
   ui.percStepLane.addEventListener("change", () => {
     selectPercussionStep(Number(ui.percStepLane.value), selectedPercussionStep);

@@ -5,16 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 8u
+#define DRIFT_PROTOCOL_VERSION 9u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
-#define DRIFT_PROTOCOL_MAX_PAYLOAD 256u
+#define DRIFT_PROTOCOL_MAX_PAYLOAD 320u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
-#define DRIFT_STATE_PAYLOAD_SIZE 256u
+#define DRIFT_STATE_PAYLOAD_SIZE 320u
+#define DRIFT_STATE_SCHEMA 9u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 10u
+#define DRIFT_FW_VERSION_MINOR 11u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -54,8 +55,8 @@
 #define DRIFT_TEXTURE_FLAG_BURST 0x02u
 #define DRIFT_TEXTURE_FLAG_ACTIVE 0x04u
 
-#define DRIFT_PERCUSSION_VOICE_COUNT 2u
-#define DRIFT_PERCUSSION_LANE_COUNT 2u
+#define DRIFT_PERCUSSION_VOICE_COUNT 4u
+#define DRIFT_PERCUSSION_LANE_COUNT 4u
 #define DRIFT_PERCUSSION_STEP_BYTES 6u
 #define DRIFT_PERCUSSION_MAX_CHUNK 16u
 #define DRIFT_PERCUSSION_STEP_GATE 0x01u
@@ -74,6 +75,18 @@
 #define DRIFT_PERCUSSION_PARAM_FX_SEND 6u
 #define DRIFT_PERCUSSION_PARAM_MODEL 7u
 #define DRIFT_PERCUSSION_PARAM_NOTE 8u
+#define DRIFT_PERCUSSION_PARAM_CHOKE_GROUP 9u
+#define DRIFT_PERCUSSION_PARAM_INHARMONICITY 10u
+
+#define DRIFT_PERCUSSION_MODEL_PULSE 0u
+#define DRIFT_PERCUSSION_MODEL_NOISE 1u
+#define DRIFT_PERCUSSION_MODEL_METAL 2u
+#define DRIFT_PERCUSSION_MODEL_MODAL 3u
+
+#define DRIFT_PERCUSSION_VOICE_STATE_BYTES 20u
+#define DRIFT_PERCUSSION_LANE_STATE_BYTES 6u
+#define DRIFT_PERCUSSION_STATE_BASE 208u
+#define DRIFT_PERCUSSION_LANE_STATE_BASE 288u
 
 typedef enum {
     DRIFT_OP_HELLO = 0x01,
@@ -320,24 +333,26 @@ typedef struct {
     uint8_t texture_lane_step[2];
     uint8_t texture_lane_flags[2];
     uint8_t texture_reserved[3];
-    uint16_t percussion_tune_hz[2];
-    uint16_t percussion_decay_ms[2];
-    uint8_t percussion_tone[2];
-    uint8_t percussion_dirt[2];
-    uint16_t percussion_level_q15[2];
-    int16_t percussion_pan_q15[2];
-    uint16_t percussion_fx_send_q15[2];
-    uint8_t percussion_flags[2];
-    uint8_t percussion_model[2];
-    uint8_t percussion_note[2];
-    uint8_t percussion_voice_reserved[2];
-    uint8_t percussion_lane_enabled[2];
-    uint8_t percussion_lane_length[2];
-    uint8_t percussion_lane_division[2];
-    uint8_t percussion_lane_direction[2];
-    uint8_t percussion_lane_step[2];
-    uint8_t percussion_lane_flags[2];
-    uint8_t percussion_reserved[4];
+    uint16_t percussion_tune_hz[4];
+    uint16_t percussion_decay_ms[4];
+    uint8_t percussion_tone[4];
+    uint8_t percussion_dirt[4];
+    uint16_t percussion_level_q15[4];
+    int16_t percussion_pan_q15[4];
+    uint16_t percussion_fx_send_q15[4];
+    uint8_t percussion_flags[4];
+    uint8_t percussion_model[4];
+    uint8_t percussion_note[4];
+    uint8_t percussion_choke_group[4];
+    uint8_t percussion_inharmonicity[4];
+    uint8_t percussion_voice_reserved[12];
+    uint8_t percussion_lane_enabled[4];
+    uint8_t percussion_lane_length[4];
+    uint8_t percussion_lane_division[4];
+    uint8_t percussion_lane_direction[4];
+    uint8_t percussion_lane_step[4];
+    uint8_t percussion_lane_flags[4];
+    uint8_t percussion_reserved[8];
 } drift_state_t;
 
 typedef struct {

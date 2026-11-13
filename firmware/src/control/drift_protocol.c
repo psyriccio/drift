@@ -405,13 +405,11 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             uint8_t voice = (uint8_t)(offset / DRIFT_PERCUSSION_PARAM_STRIDE);
             uint8_t field = (uint8_t)(offset % DRIFT_PERCUSSION_PARAM_STRIDE);
             if (voice >= DRIFT_PERCUSSION_VOICE_COUNT ||
-                field > DRIFT_PERCUSSION_PARAM_NOTE) {
+                field > DRIFT_PERCUSSION_PARAM_INHARMONICITY) {
                 return DRIFT_RESULT_UNSUPPORTED;
             }
             if (field == DRIFT_PERCUSSION_PARAM_TUNE_HZ) {
-                int32_t low = voice == 0u ? 20 : 80;
-                int32_t high = voice == 0u ? 200 : 8000;
-                if (value < low || value > high) {
+                if (value < 20 || value > 12000) {
                     return DRIFT_RESULT_RANGE;
                 }
             } else if (field == DRIFT_PERCUSSION_PARAM_DECAY_MS) {
@@ -419,7 +417,8 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
                     return DRIFT_RESULT_RANGE;
                 }
             } else if (field == DRIFT_PERCUSSION_PARAM_TONE ||
-                       field == DRIFT_PERCUSSION_PARAM_DIRT) {
+                       field == DRIFT_PERCUSSION_PARAM_DIRT ||
+                       field == DRIFT_PERCUSSION_PARAM_INHARMONICITY) {
                 if (value < 0 || value > 127) {
                     return DRIFT_RESULT_RANGE;
                 }
@@ -433,7 +432,11 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
                     return DRIFT_RESULT_RANGE;
                 }
             } else if (field == DRIFT_PERCUSSION_PARAM_MODEL) {
-                if (value < 0 || value > 1) {
+                if (value < 0 || value > 3) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_PERCUSSION_PARAM_CHOKE_GROUP) {
+                if (value < 0 || value > 2) {
                     return DRIFT_RESULT_RANGE;
                 }
             } else if (value < 0 || value > 127) {
@@ -1074,8 +1077,9 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     out[205] = state->texture_reserved[0];
     out[206] = state->texture_reserved[1];
     out[207] = state->texture_reserved[2];
-    for (uint8_t i = 0u; i < 2u; ++i) {
-        uint16_t base = (uint16_t)(208u + i * 16u);
+    for (uint8_t i = 0u; i < DRIFT_PERCUSSION_VOICE_COUNT; ++i) {
+        uint16_t base = (uint16_t)(DRIFT_PERCUSSION_STATE_BASE +
+                                   i * DRIFT_PERCUSSION_VOICE_STATE_BYTES);
         put_u16(out + base, state->percussion_tune_hz[i]);
         put_u16(out + base + 2u, state->percussion_decay_ms[i]);
         out[base + 4u] = state->percussion_tone[i];
@@ -1086,24 +1090,25 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
         out[base + 12u] = state->percussion_flags[i];
         out[base + 13u] = state->percussion_model[i];
         out[base + 14u] = state->percussion_note[i];
-        out[base + 15u] = state->percussion_voice_reserved[i];
+        out[base + 15u] = state->percussion_choke_group[i];
+        out[base + 16u] = state->percussion_inharmonicity[i];
+        out[base + 17u] = state->percussion_voice_reserved[i * 3u];
+        out[base + 18u] = state->percussion_voice_reserved[i * 3u + 1u];
+        out[base + 19u] = state->percussion_voice_reserved[i * 3u + 2u];
     }
-    out[240] = state->percussion_lane_enabled[0];
-    out[241] = state->percussion_lane_length[0];
-    out[242] = state->percussion_lane_division[0];
-    out[243] = state->percussion_lane_direction[0];
-    out[244] = state->percussion_lane_step[0];
-    out[245] = state->percussion_lane_flags[0];
-    out[246] = state->percussion_lane_enabled[1];
-    out[247] = state->percussion_lane_length[1];
-    out[248] = state->percussion_lane_division[1];
-    out[249] = state->percussion_lane_direction[1];
-    out[250] = state->percussion_lane_step[1];
-    out[251] = state->percussion_lane_flags[1];
-    out[252] = state->percussion_reserved[0];
-    out[253] = state->percussion_reserved[1];
-    out[254] = state->percussion_reserved[2];
-    out[255] = state->percussion_reserved[3];
+    for (uint8_t i = 0u; i < DRIFT_PERCUSSION_LANE_COUNT; ++i) {
+        uint16_t base = (uint16_t)(DRIFT_PERCUSSION_LANE_STATE_BASE +
+                                   i * DRIFT_PERCUSSION_LANE_STATE_BYTES);
+        out[base] = state->percussion_lane_enabled[i];
+        out[base + 1u] = state->percussion_lane_length[i];
+        out[base + 2u] = state->percussion_lane_division[i];
+        out[base + 3u] = state->percussion_lane_direction[i];
+        out[base + 4u] = state->percussion_lane_step[i];
+        out[base + 5u] = state->percussion_lane_flags[i];
+    }
+    for (uint8_t i = 0u; i < 8u; ++i) {
+        out[312u + i] = state->percussion_reserved[i];
+    }
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -1221,8 +1226,9 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     state->texture_reserved[0] = payload[205];
     state->texture_reserved[1] = payload[206];
     state->texture_reserved[2] = payload[207];
-    for (uint8_t i = 0u; i < 2u; ++i) {
-        uint16_t base = (uint16_t)(208u + i * 16u);
+    for (uint8_t i = 0u; i < DRIFT_PERCUSSION_VOICE_COUNT; ++i) {
+        uint16_t base = (uint16_t)(DRIFT_PERCUSSION_STATE_BASE +
+                                   i * DRIFT_PERCUSSION_VOICE_STATE_BYTES);
         state->percussion_tune_hz[i] = get_u16(payload + base);
         state->percussion_decay_ms[i] = get_u16(payload + base + 2u);
         state->percussion_tone[i] = payload[base + 4u];
@@ -1234,24 +1240,25 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
         state->percussion_flags[i] = payload[base + 12u];
         state->percussion_model[i] = payload[base + 13u];
         state->percussion_note[i] = payload[base + 14u];
-        state->percussion_voice_reserved[i] = payload[base + 15u];
+        state->percussion_choke_group[i] = payload[base + 15u];
+        state->percussion_inharmonicity[i] = payload[base + 16u];
+        state->percussion_voice_reserved[i * 3u] = payload[base + 17u];
+        state->percussion_voice_reserved[i * 3u + 1u] = payload[base + 18u];
+        state->percussion_voice_reserved[i * 3u + 2u] = payload[base + 19u];
     }
-    state->percussion_lane_enabled[0] = payload[240];
-    state->percussion_lane_length[0] = payload[241];
-    state->percussion_lane_division[0] = payload[242];
-    state->percussion_lane_direction[0] = payload[243];
-    state->percussion_lane_step[0] = payload[244];
-    state->percussion_lane_flags[0] = payload[245];
-    state->percussion_lane_enabled[1] = payload[246];
-    state->percussion_lane_length[1] = payload[247];
-    state->percussion_lane_division[1] = payload[248];
-    state->percussion_lane_direction[1] = payload[249];
-    state->percussion_lane_step[1] = payload[250];
-    state->percussion_lane_flags[1] = payload[251];
-    state->percussion_reserved[0] = payload[252];
-    state->percussion_reserved[1] = payload[253];
-    state->percussion_reserved[2] = payload[254];
-    state->percussion_reserved[3] = payload[255];
+    for (uint8_t i = 0u; i < DRIFT_PERCUSSION_LANE_COUNT; ++i) {
+        uint16_t base = (uint16_t)(DRIFT_PERCUSSION_LANE_STATE_BASE +
+                                   i * DRIFT_PERCUSSION_LANE_STATE_BYTES);
+        state->percussion_lane_enabled[i] = payload[base];
+        state->percussion_lane_length[i] = payload[base + 1u];
+        state->percussion_lane_division[i] = payload[base + 2u];
+        state->percussion_lane_direction[i] = payload[base + 3u];
+        state->percussion_lane_step[i] = payload[base + 4u];
+        state->percussion_lane_flags[i] = payload[base + 5u];
+    }
+    for (uint8_t i = 0u; i < 8u; ++i) {
+        state->percussion_reserved[i] = payload[312u + i];
+    }
     return true;
 }
 

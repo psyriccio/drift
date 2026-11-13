@@ -9,9 +9,9 @@ intervals, detune and dissonance, long envelopes,
 band-limited saw/square waves, a resonant multimode filter, filter envelope, drift
 and optional sync/fold/drive, a synthesized stereo Texture engine with two
 independent noise colours, resonant filter paths, dust/crackle, slow random
-movement and two scheduler lanes, a two-voice Percussion engine with Pulse/Kick
-and Noise/Snare models and two more scheduler lanes, BLE-MIDI channels 1, 2 and
-10, Serial and Bluetooth control, live diagnostics, a diagnostic stereo tone, and
+movement and two scheduler lanes, a four-voice Percussion engine with Pulse/Kick,
+Noise/Snare, Metal/Hat and Modal/Ping models and four more scheduler lanes,
+BLE-MIDI channels 1, 2 and 10, Serial and Bluetooth control, live diagnostics, a diagnostic stereo tone, and
 offline tone/drone/texture/percussion renderers built from the same DSP source as
 the firmware. The dependency-free
 browser application in `web/index.html` exposes the same controls and diagnostics
@@ -147,7 +147,7 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 Steady-state measurements on the ESP32-C3 at 44.1 kHz with 128-frame blocks,
 reported against the 2902 us block period:
 
-- idle: 5.6% CPU, 164 us average, 304 us maximum;
+- idle: 4.0% CPU, 117 us average, 212 us maximum;
 - one Mono voice: 20.6% CPU, 598 us average, 784 us maximum;
 - two-voice Poly chord: 34.8% CPU, 1009 us average, 1191 us maximum;
 - two voices with notes 96 and 100, saw/square, maximum resonance, filter envelope,
@@ -161,9 +161,9 @@ reported against the 2902 us block period:
 - one Texture lane at 1/8 with gate, filter, burst and sample-and-hold steps,
   dust and slow AM active: 25.2% CPU, 731 us average, 1155 us maximum, with zero
   underruns and deadline misses;
-- both Percussion lanes at 1/32 and 300 BPM, alternating velocity, tune, decay
-  and dirt step values: 23.2% CPU, 672 us average, 1102 us maximum, with zero
-  underruns and deadline misses.
+- all four Percussion lanes at 1/32 and 300 BPM, all four models, alternating
+  velocity, tune, decay and dirt step values: 25.7% CPU, 747 us average,
+  2412 us maximum, with zero underruns and deadline misses.
 
 ## Texture engine
 
@@ -198,31 +198,42 @@ reported against the 2902 us block period:
 
 ## Percussion engine
 
-- Two independent Percussion voices default to Pulse/Kick and Noise/Snare. Each
-  voice has its own tune, decay, tone, dirt, level, pan, FX send and MIDI note.
+- Four independent Percussion voices default to Pulse/Kick, Noise/Snare,
+  Metal/Hat and Modal/Ping. Each has tune, decay, tone, dirt, inharmonicity,
+  level, pan, FX send, choke group and MIDI note.
 - Pulse combines a sine/triangle body, a fast pitch envelope and a high-passed
   noise click. Tone blends sine and triangle; dirt adds bounded soft saturation.
 - Noise runs a velocity-brightened band-pass noise body through a resonant TPT
-  filter and adds two short inharmonic tonal partials. Tone balances noise and
-  tonal components; dirt adds bounded saturation.
-- Velocity scales level and also increases brightness/drive. Retriggering ramps
-  from the current amplitude over 1 ms, keeping oscillator and filter state so
-  repeated hits do not reset the waveform or click.
-- Tune is 20–200 Hz for Pulse and 80–8000 Hz for Noise. Decay is 20–3000 ms.
-  Tone and dirt are 0–127. Level and FX send are Q15; pan is stereo.
-- Percussion lane 0 uses global lane slot 3 and lane 1 uses slot 4. Both reuse the
-  common rational scheduler, length, division, direction and enable controls.
+  filter and adds two short inharmonic tonal partials.
+- Metal sums four sine components at inharmonic ratios, adds a filtered noise
+  transient, then applies high-pass and tone-controlled low-pass filtering.
+  Decay covers short hats through long open metal; inharmonicity spreads the
+  partial ratios and dirt adds bounded saturation.
+- Modal excites four inharmonic band-pass resonators with a short noise burst.
+  Tune sets the fundamental, inharmonicity spreads the partials, decay damps the
+  voice and tone shades the upper partials.
+- Velocity scales level and increases brightness/drive. Retriggering ramps from
+  the current amplitude over 1 ms, preserving oscillator and filter state so
+  repeated hits remain click-free.
+- Tune ranges are 20-200 Hz Pulse, 80-8000 Hz Noise, 400-12000 Hz Metal and
+  40-4000 Hz Modal; the engine clamps per model. Decay is 20-3000 ms, tone and
+  dirt are 0-127, and inharmonicity is 0-127.
+- Choke groups 1 and 2 cut other voices in the same group over 5 ms. Group 0 is
+  off. Metal voice 3 defaults to group 1, giving open/closed hat behaviour when
+  another metal voice is assigned the same group.
+- Percussion lanes 0-3 use global lane slots 3, 4, 5 and 6. All reuse the common
+  rational scheduler, length, division, direction and enable controls.
 - A percussion step carries gate and accent flags, velocity, tune offset, decay
   scale, tone offset and dirt offset. Gate fires a one-shot hit; accent adds 24
-  velocity. A 1 ms attack keeps dense retriggering click-free.
-- Browser editing exposes both voices, note mapping, audition buttons, two
-  64-step lanes and the per-step gate/accent/velocity/offset controls. Lane chunks
+  velocity.
+- Browser editing exposes all four voices, model selection, note/choke mapping,
+  audition buttons, four 64-step lanes and the per-step controls. Lane chunks
   are 16 steps over Serial and BLE.
-- The default MIDI channel-10 map is 36 Pulse and 38 Noise; both note numbers are
-  editable. Note On triggers the matching one-shot, Note Off is ignored, and
-  All Notes Off/All Sound Off release both voices over 5 ms.
+- The default MIDI channel-10 map is 36 Pulse, 38 Noise, 42 Metal and 45 Modal;
+  every note number is editable. Note On triggers the matching one-shot, Note Off
+  is ignored, and All Notes Off/All Sound Off release all voices over 5 ms.
 - FX send is stored for the shared spatial processor added by the FX tickets.
-- When both voices are silent, the render path writes zero and skips DSP work.
+- When all voices are silent, the render path writes zero and skips DSP work.
 
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
@@ -293,9 +304,10 @@ pads, Poly/Mono/Drone mode, glide, root/scale selection, chromatic or quantized
 input, register bounds, user-scale degree editing, octave, velocity, a 64-step
 Harmonic sequencer with four-note chords, two Texture lanes with gate/burst/filter/
 sample-and-hold steps, Texture colour, filter, cutoff/resonance, decorrelation,
-dust, slow AM, level/width/FX-send controls, two Percussion voices with tune,
-decay, tone, dirt, level, pan, FX send, note mapping and audition, two Percussion
-lanes with gate/accent/velocity and per-step offsets, oscillator balance and waveform,
+dust, slow AM, level/width/FX-send controls, four Percussion voices with model,
+tune, decay, tone, dirt, inharmonicity, choke group, level, pan, FX send, note
+mapping and audition, four Percussion lanes with gate/accent/velocity and
+per-step offsets, oscillator balance and waveform,
 semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
 mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
 drift, attack/release, level, pan, pitch bend and diagnostics over both transports.
@@ -311,7 +323,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.10.0 uses protocol version 8. Frames use little-endian fields:
+Firmware 0.11.0 uses protocol version 9. The maximum payload is 320 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -358,24 +370,26 @@ user scale mask (`0x0222`), register low (`0x0223`) and register high (`0x0224`)
 `0x0300..0x0303` for lane 0 enabled, length, division and direction, and
 `0x0400..0x040f` for Texture level, width, FX send, colour, filter mode, routing,
 cutoff, resonance, decorrelation, dust density, dust level, AM depth, AM rate,
-gate, burst and burst length, and `0x0500..0x0518` for the two Percussion
+gate, burst and burst length, and `0x0500..0x053a` for the four Percussion
 voices. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
-and 4. Percussion voice fields are tune (`0`), decay (`1`), tone (`2`), dirt
-(`3`), level (`4`), pan (`5`), FX send (`6`), model (`7`) and MIDI note (`8`),
-with the voice base at `0x0500 + voice * 0x10`.
+through 6. Percussion voice fields are tune (`0`), decay (`1`), tone (`2`), dirt
+(`3`), level (`4`), pan (`5`), FX send (`6`), model (`7`), MIDI note (`8`),
+choke group (`9`) and inharmonicity (`10`), with the voice base at
+`0x0500 + voice * 0x10`. Models are Pulse (`0`), Noise (`1`), Metal (`2`) and
+Modal (`3`). Choke groups are Off (`0`), Group 1 (`1`) and Group 2 (`2`).
 
 Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 256-byte STATE payload contains transport,
+every supported control link. The 320-byte schema-9 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
 register bounds and 12-bit user mask), lane 0 state, Texture parameters and both
-Texture lane timing/step state, both Percussion voice parameter blocks and both
-Percussion lane timing/step state.
+Texture lane timing/step state, four 20-byte Percussion voice parameter blocks and
+four Percussion lane timing/step state blocks.
 
 Bluetooth GATT UUIDs:
 
@@ -402,10 +416,10 @@ level, CC10 width, CC91 FX send, CC70 colour, CC71 resonance, CC72 dust density,
 CC73 dust level, CC74 cutoff, CC75 decorrelation, CC76 AM depth, CC77 AM rate,
 CC78 burst length and CC80 triggers a burst. Channel 1 maps sustain (CC64),
 resonance (CC71), cutoff (CC74), All Notes Off (CC123) and All Sound Off (CC120).
-Channel 10 maps Note On to the Percussion note map (default 36 Pulse, 38 Noise),
-ignores Note Off because the voices are one-shot, and maps All Notes Off/All Sound
-Off to a click-free 5 ms release. Both note numbers are editable through the
-browser and protocol. All messages use the same event queue as the browser and
+Channel 10 maps Note On to the Percussion note map (default 36 Pulse, 38 Noise,
+42 Metal and 45 Modal), ignores Note Off because the voices are one-shot, and maps
+All Notes Off/All Sound Off to a click-free 5 ms release. Every note number is
+editable through the browser and protocol. All messages use the same event queue as the browser and
 Serial controls. Harmonic Note On/Off pass through the harmonic field, so
 quantization is applied consistently to both events when enabled. Other channels
 are ignored.
@@ -449,9 +463,10 @@ The tests cover:
 - sample-offset sequencer ticks, live pattern replacement and disable/enable;
 - Texture white/pink/brown noise bounds and DC behaviour, stereo decorrelation,
   gate/burst release, lane-step gate/filter/S&H effects and common lane timing;
-- Pulse/Noise tuning and decay ranges, velocity level/brightness response,
-  click-free dense retriggering, note mapping, one-shot release and output bounds;
-- texture and percussion protocol step chunks, lane settings and schema-8 state encoding;
+- all four percussion models, per-model tuning, modal inharmonicity, velocity
+  level/brightness response, choke groups, click-free dense retriggering, note
+  mapping, one-shot release and output bounds;
+- texture and percussion protocol step chunks, lane settings and schema-9 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
@@ -472,7 +487,8 @@ The tone renderer arguments are output file, duration in seconds and level in
 percent. The drone renderer arguments are output file, duration, MIDI note, attack
 milliseconds and release milliseconds. The texture renderer arguments are output
 file, duration and colour (`0` white, `1` pink, `2` brown). The percussion
-renderer arguments are output file and duration. Rendering the same arguments
+renderer arguments are output file and duration and render Pulse, Noise, Metal and
+Modal voices across four lanes. Rendering the same arguments
 twice produces byte-identical PCM.
 
 The host checks prove the shared audio, timing, protocol and browser-control

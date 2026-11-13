@@ -6,10 +6,13 @@
 
 #include "audio/svf.h"
 
-#define PERCUSSION_VOICE_COUNT 2u
-#define PERCUSSION_LANE_COUNT 2u
+#define PERCUSSION_VOICE_COUNT 4u
+#define PERCUSSION_LANE_COUNT 4u
 #define PERCUSSION_MAX_STEPS 64u
 #define PERCUSSION_STEP_BYTES 6u
+#define PERCUSSION_METAL_PARTIALS 4u
+#define PERCUSSION_MODAL_PARTIALS 4u
+#define PERCUSSION_CHOKE_GROUP_COUNT 2u
 
 #define PERCUSSION_STEP_GATE 0x01u
 #define PERCUSSION_STEP_ACCENT 0x02u
@@ -20,6 +23,8 @@
 typedef enum {
     PERCUSSION_MODEL_PULSE = 0,
     PERCUSSION_MODEL_NOISE = 1,
+    PERCUSSION_MODEL_METAL = 2,
+    PERCUSSION_MODEL_MODAL = 3,
 } percussion_model_t;
 
 typedef struct {
@@ -45,6 +50,8 @@ typedef struct {
     uint16_t fx_send_q15;
     uint8_t model;
     uint8_t note;
+    uint8_t choke_group;
+    uint8_t inharmonicity;
 } percussion_params_t;
 
 typedef struct {
@@ -52,6 +59,8 @@ typedef struct {
     uint32_t phase_body;
     uint32_t phase_tone1;
     uint32_t phase_tone2;
+    uint32_t phase_metal[PERCUSSION_METAL_PARTIALS];
+    uint32_t metal_inc[PERCUSSION_METAL_PARTIALS];
     uint32_t body_inc_base;
     uint32_t tonal_inc1;
     uint32_t tonal_inc2;
@@ -63,17 +72,22 @@ typedef struct {
     int32_t pitch_coeff_q15;
     int32_t tonal_env_q15;
     int32_t tonal_coeff_q15;
-    int32_t amp_q15;
-    int32_t amp_target_q15;
+    int32_t modal_exc_env_q15;
+    int32_t modal_exc_coeff_q15;
+    int32_t amp_q31;
+    int32_t amp_target_q31;
     int32_t amp_ramp_remaining;
     int32_t amp_ramp_delta;
-    int32_t amp_coeff_q15;
+    int32_t amp_coeff_q31;
     uint16_t active_tune_hz;
     uint16_t active_decay_ms;
     uint8_t active_tone;
     uint8_t active_dirt;
     uint8_t active_velocity;
+    uint8_t active_inharmonicity;
     svf_t filter;
+    svf_t filter_secondary;
+    svf_t modal_partials[PERCUSSION_MODAL_PARTIALS];
     uint8_t flags;
 } percussion_voice_t;
 
@@ -123,6 +137,11 @@ void percussion_engine_set_fx_send_q15(percussion_engine_t *engine,
                                        uint8_t voice, int32_t fx_send_q15);
 void percussion_engine_set_note(percussion_engine_t *engine, uint8_t voice,
                                 uint8_t note);
+void percussion_engine_set_choke_group(percussion_engine_t *engine,
+                                       uint8_t voice, uint8_t group);
+void percussion_engine_set_inharmonicity(percussion_engine_t *engine,
+                                         uint8_t voice,
+                                         uint8_t inharmonicity);
 
 void percussion_engine_trigger(percussion_engine_t *engine, uint8_t voice,
                                uint8_t velocity, uint16_t tune_hz,

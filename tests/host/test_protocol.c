@@ -68,7 +68,7 @@ static void test_parser_resync(void)
 
     uint8_t bad[DRIFT_PROTOCOL_MAX_FRAME];
     memcpy(bad, buffer, len);
-    bad[2] = 9u;
+    bad[2] = 8u;
     bool saw_error = false;
     for (size_t i = 0u; i < len; ++i) {
         result = drift_protocol_parser_feed(&parser, bad[i], &frame);
@@ -353,7 +353,7 @@ static void test_harmonic_params(void)
 static void test_state_roundtrip(void)
 {
     drift_state_t state = {
-        .schema = 8u,
+        .schema = 9u,
         .bpm = 137u,
         .metronome_level_q15 = 20000u,
         .flags = DRIFT_STATE_FLAG_PLAYING | DRIFT_STATE_FLAG_TONE |
@@ -462,8 +462,10 @@ static void test_state_roundtrip(void)
         .percussion_pan_q15 = {-12000, 12000},
         .percussion_fx_send_q15 = {0u, 9000u},
         .percussion_flags = {DRIFT_PERCUSSION_FLAG_ACTIVE, 0u},
-        .percussion_model = {0u, 1u},
-        .percussion_note = {36u, 38u},
+        .percussion_model = {0u, 1u, 2u, 3u},
+        .percussion_note = {36u, 38u, 42u, 45u},
+        .percussion_choke_group = {0u, 0u, 1u, 0u},
+        .percussion_inharmonicity = {64u, 64u, 96u, 32u},
         .percussion_lane_enabled = {1u, 0u},
         .percussion_lane_length = {16u, 8u},
         .percussion_lane_division = {5u, 3u},
@@ -585,7 +587,7 @@ static void test_state_roundtrip(void)
         CHECK(decoded.texture_lane_flags[i] ==
               state.texture_lane_flags[i]);
     }
-    for (uint8_t i = 0u; i < 2u; ++i) {
+    for (uint8_t i = 0u; i < DRIFT_PERCUSSION_VOICE_COUNT; ++i) {
         CHECK(decoded.percussion_tune_hz[i] == state.percussion_tune_hz[i]);
         CHECK(decoded.percussion_decay_ms[i] ==
               state.percussion_decay_ms[i]);
@@ -600,6 +602,12 @@ static void test_state_roundtrip(void)
         CHECK(decoded.percussion_flags[i] == state.percussion_flags[i]);
         CHECK(decoded.percussion_model[i] == state.percussion_model[i]);
         CHECK(decoded.percussion_note[i] == state.percussion_note[i]);
+        CHECK(decoded.percussion_choke_group[i] ==
+              state.percussion_choke_group[i]);
+        CHECK(decoded.percussion_inharmonicity[i] ==
+              state.percussion_inharmonicity[i]);
+    }
+    for (uint8_t i = 0u; i < DRIFT_PERCUSSION_LANE_COUNT; ++i) {
         CHECK(decoded.percussion_lane_enabled[i] ==
               state.percussion_lane_enabled[i]);
         CHECK(decoded.percussion_lane_length[i] ==
@@ -875,7 +883,7 @@ static void test_percussion_commands(void)
     CHECK(command.note == 38u);
     CHECK(command.velocity == 111u);
 
-    len = drift_protocol_encode_get_percussion_lane(66u, 2u, 0u, 4u, buffer,
+    len = drift_protocol_encode_get_percussion_lane(66u, 4u, 0u, 4u, buffer,
                                                     sizeof(buffer));
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) ==
@@ -902,7 +910,7 @@ static void test_percussion_commands(void)
     len = drift_protocol_encode_set_param(
         69u, DRIFT_PERCUSSION_PARAM_BASE + 0u * DRIFT_PERCUSSION_PARAM_STRIDE +
                  DRIFT_PERCUSSION_PARAM_TUNE_HZ,
-        201, buffer, sizeof(buffer));
+        12001, buffer, sizeof(buffer));
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) ==
           DRIFT_RESULT_RANGE);
@@ -911,6 +919,46 @@ static void test_percussion_commands(void)
         70u, DRIFT_PERCUSSION_PARAM_BASE + 1u * DRIFT_PERCUSSION_PARAM_STRIDE +
                  DRIFT_PERCUSSION_PARAM_TUNE_HZ,
         80, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        71u, DRIFT_PERCUSSION_PARAM_BASE + 2u * DRIFT_PERCUSSION_PARAM_STRIDE +
+                 DRIFT_PERCUSSION_PARAM_MODEL,
+        3, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        72u, DRIFT_PERCUSSION_PARAM_BASE + 2u * DRIFT_PERCUSSION_PARAM_STRIDE +
+                 DRIFT_PERCUSSION_PARAM_MODEL,
+        4, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        73u, DRIFT_PERCUSSION_PARAM_BASE + 2u * DRIFT_PERCUSSION_PARAM_STRIDE +
+                 DRIFT_PERCUSSION_PARAM_CHOKE_GROUP,
+        2, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        74u, DRIFT_PERCUSSION_PARAM_BASE + 2u * DRIFT_PERCUSSION_PARAM_STRIDE +
+                 DRIFT_PERCUSSION_PARAM_CHOKE_GROUP,
+        3, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        75u, DRIFT_PERCUSSION_PARAM_BASE + 3u * DRIFT_PERCUSSION_PARAM_STRIDE +
+                 DRIFT_PERCUSSION_PARAM_INHARMONICITY,
+        127, buffer, sizeof(buffer));
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) ==
           DRIFT_RESULT_OK);

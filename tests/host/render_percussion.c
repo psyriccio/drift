@@ -99,16 +99,37 @@ int main(int argc, char **argv)
     percussion_engine_set_dirt(&engine, 1u, 34u);
     percussion_engine_set_level_q15(&engine, 1u, 24000);
     percussion_engine_set_pan_q15(&engine, 1u, 6000);
+    percussion_engine_set_tune_hz(&engine, 2u, 6500u);
+    percussion_engine_set_decay_ms(&engine, 2u, 140u);
+    percussion_engine_set_tone(&engine, 2u, 104u);
+    percussion_engine_set_dirt(&engine, 2u, 18u);
+    percussion_engine_set_level_q15(&engine, 2u, 17000);
+    percussion_engine_set_pan_q15(&engine, 2u, -12000);
+    percussion_engine_set_choke_group(&engine, 2u, 1u);
+    percussion_engine_set_tune_hz(&engine, 3u, 440u);
+    percussion_engine_set_decay_ms(&engine, 3u, 700u);
+    percussion_engine_set_tone(&engine, 3u, 72u);
+    percussion_engine_set_dirt(&engine, 3u, 8u);
+    percussion_engine_set_level_q15(&engine, 3u, 20000);
+    percussion_engine_set_pan_q15(&engine, 3u, 9000);
+    percussion_engine_set_inharmonicity(&engine, 3u, 48u);
 
     percussion_pattern_t pattern[PERCUSSION_LANE_COUNT];
-    percussion_pattern_init(&pattern[0]);
-    percussion_pattern_init(&pattern[1]);
+    for (uint8_t lane = 0u; lane < PERCUSSION_LANE_COUNT; ++lane) {
+        percussion_pattern_init(&pattern[lane]);
+    }
     pattern[0].steps[0] = hit(118u, 64u, 64u, 64u, 64u);
     pattern[0].steps[4] = hit(94u, 52u, 52u, 64u, 64u);
     pattern[0].steps[8] = hit(108u, 64u, 60u, 64u, 64u);
     pattern[0].steps[12] = hit(86u, 48u, 48u, 64u, 64u);
     pattern[1].steps[4] = hit(112u, 64u, 64u, 64u, 64u);
     pattern[1].steps[12] = hit(100u, 60u, 64u, 64u, 64u);
+    for (uint8_t step = 0u; step < 16u; step += 2u) {
+        pattern[2].steps[step] = hit(step == 0u ? 92u : 70u, 64u, 52u,
+                                     68u, 64u);
+    }
+    pattern[3].steps[2] = hit(104u, 64u, 64u, 64u, 64u);
+    pattern[3].steps[10] = hit(88u, 78u, 70u, 64u, 64u);
 
     int16_t block[DRIFT_BLOCK_SAMPLES];
     uint64_t rendered = 0u;
@@ -118,10 +139,10 @@ int main(int argc, char **argv)
     while (rendered < frames) {
         while (rendered >= next_step && next_step < frames) {
             uint8_t index = (uint8_t)(step % 16u);
-            percussion_engine_lane_step(&engine, 0u,
-                                        &pattern[0].steps[index]);
-            percussion_engine_lane_step(&engine, 1u,
-                                        &pattern[1].steps[index]);
+            for (uint8_t lane = 0u; lane < PERCUSSION_LANE_COUNT; ++lane) {
+                percussion_engine_lane_step(&engine, lane,
+                                            &pattern[lane].steps[index]);
+            }
             ++step;
             next_step += step_samples;
         }
@@ -143,6 +164,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "failed to close output\n");
         return EXIT_FAILURE;
     }
-    printf("wrote %s: %ld s, pulse + noise pattern\n", argv[1], seconds);
+    printf("wrote %s: %ld s, pulse + noise + metal + modal pattern\n",
+           argv[1], seconds);
     return EXIT_SUCCESS;
 }

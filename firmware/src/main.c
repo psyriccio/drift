@@ -113,6 +113,8 @@ typedef enum {
     CONTROL_PERCUSSION_FX_SEND,
     CONTROL_PERCUSSION_MODEL,
     CONTROL_PERCUSSION_NOTE,
+    CONTROL_PERCUSSION_CHOKE_GROUP,
+    CONTROL_PERCUSSION_INHARMONICITY,
     CONTROL_PERCUSSION_TRIGGER,
     CONTROL_PERCUSSION_RELEASE_LANE,
     CONTROL_PERCUSSION_ALL_OFF,
@@ -240,10 +242,9 @@ static void patterns_init(void)
     for (uint8_t i = 0u; i < SEQUENCER_LANE_COUNT; ++i) {
         sequencer_pattern_init(&s_patterns[i]);
     }
-    s_patterns[1].enabled = false;
-    s_patterns[2].enabled = false;
-    s_patterns[3].enabled = false;
-    s_patterns[4].enabled = false;
+    for (uint8_t i = 1u; i < SEQUENCER_LANE_COUNT; ++i) {
+        s_patterns[i].enabled = false;
+    }
     for (uint8_t i = 0u; i < PERCUSSION_LANE_COUNT; ++i) {
         percussion_pattern_init(&s_percussion_patterns[i]);
     }
@@ -309,7 +310,7 @@ static bool percussion_param_decode(uint16_t param, uint8_t *voice,
     uint8_t index = (uint8_t)(offset / DRIFT_PERCUSSION_PARAM_STRIDE);
     uint8_t setting = (uint8_t)(offset % DRIFT_PERCUSSION_PARAM_STRIDE);
     if (index >= PERCUSSION_VOICE_COUNT ||
-        setting > DRIFT_PERCUSSION_PARAM_NOTE) {
+        setting > DRIFT_PERCUSSION_PARAM_INHARMONICITY) {
         return false;
     }
     *voice = index;
@@ -349,6 +350,12 @@ static bool percussion_param_apply(uint16_t param, int32_t value)
         break;
     case DRIFT_PERCUSSION_PARAM_MODEL:
         type = CONTROL_PERCUSSION_MODEL;
+        break;
+    case DRIFT_PERCUSSION_PARAM_CHOKE_GROUP:
+        type = CONTROL_PERCUSSION_CHOKE_GROUP;
+        break;
+    case DRIFT_PERCUSSION_PARAM_INHARMONICITY:
+        type = CONTROL_PERCUSSION_INHARMONICITY;
         break;
     default:
         type = CONTROL_PERCUSSION_NOTE;
@@ -1186,6 +1193,14 @@ static void audio_task(void *arg)
                 percussion_engine_set_note(&percussion, msg.voice,
                                            (uint8_t)msg.value);
                 break;
+            case CONTROL_PERCUSSION_CHOKE_GROUP:
+                percussion_engine_set_choke_group(&percussion, msg.voice,
+                                                  (uint8_t)msg.value);
+                break;
+            case CONTROL_PERCUSSION_INHARMONICITY:
+                percussion_engine_set_inharmonicity(&percussion, msg.voice,
+                                                    (uint8_t)msg.value);
+                break;
             case CONTROL_PERCUSSION_TRIGGER:
                 percussion_engine_note_on(&percussion,
                                           (uint8_t)(msg.value & 0x7f),
@@ -1359,7 +1374,7 @@ static void build_state(drift_state_t *state)
         avg_us = 65535u;
     }
 
-    state->schema = 8u;
+    state->schema = DRIFT_STATE_SCHEMA;
     state->bpm = (uint16_t)stats.bpm;
     state->metronome_level_q15 = stats.metronome_level_q15;
     if (stats.transport_running) {
@@ -1374,11 +1389,11 @@ static void build_state(drift_state_t *state)
     if (stats.texture_state.flags & DRIFT_TEXTURE_FLAG_ACTIVE) {
         state->flags |= DRIFT_STATE_FLAG_TEXTURE;
     }
-    if ((stats.percussion_state.voices[0].flags &
-         DRIFT_PERCUSSION_FLAG_ACTIVE) != 0u ||
-        (stats.percussion_state.voices[1].flags &
-         DRIFT_PERCUSSION_FLAG_ACTIVE) != 0u) {
-        state->flags |= DRIFT_STATE_FLAG_PERCUSSION;
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        if ((stats.percussion_state.voices[i].flags &
+             DRIFT_PERCUSSION_FLAG_ACTIVE) != 0u) {
+            state->flags |= DRIFT_STATE_FLAG_PERCUSSION;
+        }
     }
     if (ble_control_connected()) {
         state->flags |= DRIFT_STATE_FLAG_BLE_CONNECTED;
@@ -1531,6 +1546,8 @@ static void build_state(drift_state_t *state)
         state->percussion_flags[i] = voice->flags;
         state->percussion_model[i] = voice->params.model;
         state->percussion_note[i] = voice->params.note;
+        state->percussion_choke_group[i] = voice->params.choke_group;
+        state->percussion_inharmonicity[i] = voice->params.inharmonicity;
     }
     for (uint8_t i = 0u; i < PERCUSSION_LANE_COUNT; ++i) {
         state->percussion_lane_enabled[i] =
@@ -2107,35 +2124,34 @@ static void print_status(void)
            (unsigned)stats.texture_lane_length[1],
            stats.texture_state.flags & DRIFT_TEXTURE_FLAG_GATE ? "on" : "off",
            stats.texture_state.flags & DRIFT_TEXTURE_FLAG_BURST ? "on" : "off");
-    printf("percussion: pulse=%uHz/%ums tone=%u dirt=%u level=%u%% pan=%d "
-           "note=%u act=%u | noise=%uHz/%ums tone=%u dirt=%u level=%u%% "
-           "pan=%d note=%u act=%u | lanes=%u:%u/%u,%u:%u/%u\r\n",
-           (unsigned)stats.percussion_state.voices[0].params.tune_hz,
-           (unsigned)stats.percussion_state.voices[0].params.decay_ms,
-           (unsigned)stats.percussion_state.voices[0].params.tone,
-           (unsigned)stats.percussion_state.voices[0].params.dirt,
-           (unsigned)(((uint32_t)stats.percussion_state.voices[0].params.level_q15 * 100u +
-                       16383u) / 32767u),
-           (int)stats.percussion_state.voices[0].params.pan_q15,
-           (unsigned)stats.percussion_state.voices[0].params.note,
-           (unsigned)(stats.percussion_state.voices[0].flags &
-                      DRIFT_PERCUSSION_FLAG_ACTIVE),
-           (unsigned)stats.percussion_state.voices[1].params.tune_hz,
-           (unsigned)stats.percussion_state.voices[1].params.decay_ms,
-           (unsigned)stats.percussion_state.voices[1].params.tone,
-           (unsigned)stats.percussion_state.voices[1].params.dirt,
-           (unsigned)(((uint32_t)stats.percussion_state.voices[1].params.level_q15 * 100u +
-                       16383u) / 32767u),
-           (int)stats.percussion_state.voices[1].params.pan_q15,
-           (unsigned)stats.percussion_state.voices[1].params.note,
-           (unsigned)(stats.percussion_state.voices[1].flags &
-                      DRIFT_PERCUSSION_FLAG_ACTIVE),
-           (unsigned)stats.percussion_lane_enabled[0],
-           (unsigned)stats.percussion_lane_step[0] + 1u,
-           (unsigned)stats.percussion_lane_length[0],
-           (unsigned)stats.percussion_lane_enabled[1],
-           (unsigned)stats.percussion_lane_step[1] + 1u,
-           (unsigned)stats.percussion_lane_length[1]);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        const percussion_voice_state_t *voice =
+            &stats.percussion_state.voices[i];
+        printf("percussion %u: model=%u tune=%uHz decay=%ums tone=%u dirt=%u "
+               "inh=%u choke=%u level=%u%% pan=%d note=%u act=%u\r\n",
+               (unsigned)i, (unsigned)voice->params.model,
+               (unsigned)voice->params.tune_hz,
+               (unsigned)voice->params.decay_ms,
+               (unsigned)voice->params.tone,
+               (unsigned)voice->params.dirt,
+               (unsigned)voice->params.inharmonicity,
+               (unsigned)voice->params.choke_group,
+               (unsigned)(((uint32_t)voice->params.level_q15 * 100u + 16383u) /
+                          32767u),
+               (int)voice->params.pan_q15,
+               (unsigned)voice->params.note,
+               (unsigned)(voice->flags & DRIFT_PERCUSSION_FLAG_ACTIVE));
+    }
+    for (uint8_t i = 0u; i < PERCUSSION_LANE_COUNT; ++i) {
+        printf("percussion lane %u: enabled=%u step=%u/%u division=%u "
+               "direction=%u flags=%u\r\n",
+               (unsigned)i, (unsigned)stats.percussion_lane_enabled[i],
+               (unsigned)stats.percussion_lane_step[i] + 1u,
+               (unsigned)stats.percussion_lane_length[i],
+               (unsigned)stats.percussion_lane_division[i],
+               (unsigned)stats.percussion_lane_direction[i],
+               (unsigned)stats.percussion_lane_flags[i]);
+    }
     printf("filter: mode=%u cutoff=%u res=%u env=%u amount=%d "
            "drive=%s/%u fold=%s/%u sync=%s drift=%u/%u rate=%u\r\n",
            (unsigned)stats.harmonic.filter_mode,
@@ -2360,7 +2376,7 @@ static void serial_task(void *arg)
                   "glide <0..5000> | tempo <30..300> | level <0..100> | "
                   "tone <on|off> | status\r\n");
     console_write("browser link: BLE DRIFT-C3, BLE-MIDI ch 1/2/10, or Web Serial "
-                  "binary v8\r\n");
+                  "binary v9\r\n");
 
     for (;;) {
         uint8_t byte;

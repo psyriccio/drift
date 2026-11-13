@@ -5,6 +5,7 @@
 #include "audio/oscillator.h"
 
 #define PERCUSSION_Q15_MAX 32767
+#define PERCUSSION_Q31_MAX 2147483647
 
 static int32_t clamp_i32(int32_t value, int32_t low, int32_t high)
 {
@@ -43,12 +44,12 @@ static int32_t noise_signed(uint32_t *state)
     return (int32_t)(noise_next(state) >> 16) - 32768;
 }
 
-static int32_t velocity_q15(uint8_t velocity)
+static int32_t velocity_q31(uint8_t velocity)
 {
     if (velocity > 127u) {
         velocity = 127u;
     }
-    return ((int32_t)velocity * PERCUSSION_Q15_MAX + 63) / 127;
+    return (int32_t)(((int64_t)velocity * PERCUSSION_Q31_MAX + 63) / 127);
 }
 
 static int32_t decay_coeff_q15(uint32_t sample_rate_hz, uint32_t decay_ms)
@@ -63,14 +64,44 @@ static int32_t decay_coeff_q15(uint32_t sample_rate_hz, uint32_t decay_ms)
     return PERCUSSION_Q15_MAX - PERCUSSION_Q15_MAX / (int32_t)samples;
 }
 
-static uint8_t model_tune_min(uint8_t model)
+static int32_t decay_coeff_q31(uint32_t sample_rate_hz, uint32_t decay_ms)
 {
-    return model == PERCUSSION_MODEL_NOISE ? 80u : 20u;
+    uint32_t samples = (sample_rate_hz * decay_ms) / 1000u;
+    if (samples < 1u) {
+        samples = 1u;
+    }
+    if (samples > 1000000u) {
+        samples = 1000000u;
+    }
+    return PERCUSSION_Q31_MAX - PERCUSSION_Q31_MAX / (int32_t)samples;
+}
+
+static uint16_t model_tune_min(uint8_t model)
+{
+    switch (model) {
+    case PERCUSSION_MODEL_NOISE:
+        return 80u;
+    case PERCUSSION_MODEL_METAL:
+        return 400u;
+    case PERCUSSION_MODEL_MODAL:
+        return 40u;
+    default:
+        return 20u;
+    }
 }
 
 static uint32_t model_tune_max(uint8_t model)
 {
-    return model == PERCUSSION_MODEL_NOISE ? 8000u : 200u;
+    switch (model) {
+    case PERCUSSION_MODEL_NOISE:
+        return 8000u;
+    case PERCUSSION_MODEL_METAL:
+        return 12000u;
+    case PERCUSSION_MODEL_MODAL:
+        return 4000u;
+    default:
+        return 200u;
+    }
 }
 
 static uint16_t clamp_tune(uint8_t model, uint32_t tune_hz)
@@ -92,11 +123,68 @@ static int32_t soft_drive(int32_t sample, uint8_t dirt)
     return clamp_i32(driven, -32768, 32767);
 }
 
+static uint8_t velocity_drive(uint8_t dirt, uint8_t velocity)
+{
+    return (uint8_t)clamp_i32(
+        (int32_t)dirt + ((int32_t)velocity > 64
+                              ? ((int32_t)velocity - 64) / 4
+                              : 0),
+        0, 127);
+}
+
 static void update_noise_filter(percussion_voice_t *voice)
 {
     uint32_t cutoff = voice->active_tune_hz;
     cutoff = (cutoff * (256u + voice->active_velocity)) / 256u;
     svf_set(&voice->filter, cutoff, 10000, SVF_BANDPASS);
+}
+
+static void update_metal_filters(percussion_voice_t *voice)
+{
+    uint32_t hp_cutoff = voice->active_tune_hz / 2u;
+    uint32_t lp_cutoff = 600u + (uint32_t)voice->active_tone * 120u;
+    svf_set(&voice->filter, hp_cutoff, 1200, SVF_HIGHPASS);
+    svf_set(&voice->filter_secondary, lp_cutoff, 2400, SVF_LOWPASS);
+}
+
+static void update_metal_partials(percussion_voice_t *voice,
+                                  uint32_t sample_rate_hz)
+{
+    static const uint16_t ratio_base[PERCUSSION_METAL_PARTIALS] = {
+        256u, 384u, 640u, 1024u,
+    };
+    static const uint16_t ratio_slope[PERCUSSION_METAL_PARTIALS] = {
+        0u, 2u, 4u, 6u,
+    };
+    for (uint8_t i = 0u; i < PERCUSSION_METAL_PARTIALS; ++i) {
+        uint32_t ratio_q8 = ratio_base[i] +
+                            (uint32_t)voice->active_inharmonicity *
+                                ratio_slope[i];
+        uint32_t frequency = ((uint32_t)voice->active_tune_hz * ratio_q8) >> 8;
+        frequency = clamp_u32(frequency, 20u, 18000u);
+        voice->metal_inc[i] =
+            oscillator_phase_increment(frequency, sample_rate_hz);
+    }
+}
+
+static void update_modal_partials(percussion_voice_t *voice)
+{
+    static const uint16_t ratio_base[PERCUSSION_MODAL_PARTIALS] = {
+        256u, 512u, 768u, 1024u,
+    };
+    static const uint16_t ratio_slope[PERCUSSION_MODAL_PARTIALS] = {
+        0u, 1u, 2u, 3u,
+    };
+    for (uint8_t i = 0u; i < PERCUSSION_MODAL_PARTIALS; ++i) {
+        uint32_t ratio_q8 = ratio_base[i] +
+                            (uint32_t)voice->active_inharmonicity *
+                                ratio_slope[i];
+        uint32_t frequency = ((uint32_t)voice->active_tune_hz * ratio_q8) >> 8;
+        frequency = clamp_u32(frequency, 20u, 18000u);
+        int32_t resonance = 26000 + (int32_t)voice->active_decay_ms / 4;
+        svf_set(&voice->modal_partials[i], frequency,
+                clamp_i32(resonance, 20000, 32700), SVF_BANDPASS);
+    }
 }
 
 static void start_trigger(percussion_voice_t *voice, uint8_t velocity,
@@ -108,32 +196,30 @@ static void start_trigger(percussion_voice_t *voice, uint8_t velocity,
     voice->active_decay_ms = decay_ms;
     voice->active_tone = tone;
     voice->active_dirt = dirt;
+    voice->active_inharmonicity = voice->params.inharmonicity;
 
-    int32_t target = velocity_q15(velocity);
+    int32_t target = velocity_q31(velocity);
     int32_t attack_samples = (int32_t)(sample_rate_hz / 1000u);
     if (attack_samples < 1) {
         attack_samples = 1;
     }
-    int32_t delta = target - voice->amp_q15;
-    voice->amp_target_q15 = target;
+    int32_t delta = target - voice->amp_q31;
+    voice->amp_target_q31 = target;
     voice->amp_ramp_remaining = attack_samples;
     voice->amp_ramp_delta = delta / attack_samples;
     if (voice->amp_ramp_delta == 0 && delta != 0) {
         voice->amp_ramp_delta = delta > 0 ? 1 : -1;
     }
-    voice->amp_coeff_q15 =
-        decay_coeff_q15(sample_rate_hz, decay_ms);
+    voice->amp_coeff_q31 =
+        decay_coeff_q31(sample_rate_hz, decay_ms);
 
     voice->pitch_env_q15 = PERCUSSION_Q15_MAX;
-    voice->pitch_coeff_q15 =
-        decay_coeff_q15(sample_rate_hz, 25u);
+    voice->pitch_coeff_q15 = decay_coeff_q15(sample_rate_hz, 25u);
     voice->click_env_q15 = PERCUSSION_Q15_MAX;
-    voice->click_coeff_q15 =
-        decay_coeff_q15(sample_rate_hz, 5u);
+    voice->click_coeff_q15 = decay_coeff_q15(sample_rate_hz, 5u);
     uint32_t tonal_ms = decay_ms > 20u ? decay_ms / 2u : 10u;
     voice->tonal_env_q15 = PERCUSSION_Q15_MAX;
-    voice->tonal_coeff_q15 =
-        decay_coeff_q15(sample_rate_hz, tonal_ms);
+    voice->tonal_coeff_q15 = decay_coeff_q15(sample_rate_hz, tonal_ms);
     voice->body_inc_base =
         oscillator_phase_increment(tune_hz, sample_rate_hz);
     uint32_t tonal_base = clamp_u32((uint32_t)tune_hz / 6u, 80u, 600u);
@@ -141,8 +227,22 @@ static void start_trigger(percussion_voice_t *voice, uint8_t velocity,
         oscillator_phase_increment(tonal_base, sample_rate_hz);
     voice->tonal_inc2 =
         oscillator_phase_increment((tonal_base * 8u) / 5u, sample_rate_hz);
+
     if (voice->params.model == PERCUSSION_MODEL_NOISE) {
         update_noise_filter(voice);
+    } else if (voice->params.model == PERCUSSION_MODEL_METAL) {
+        update_metal_filters(voice);
+        update_metal_partials(voice, sample_rate_hz);
+    } else if (voice->params.model == PERCUSSION_MODEL_MODAL) {
+        update_modal_partials(voice);
+        if (voice->amp_q31 == 0) {
+            for (uint8_t i = 0u; i < PERCUSSION_MODAL_PARTIALS; ++i) {
+                svf_reset(&voice->modal_partials[i]);
+            }
+        }
+        voice->modal_exc_env_q15 = PERCUSSION_Q15_MAX;
+        voice->modal_exc_coeff_q15 =
+            decay_coeff_q15(sample_rate_hz, 4u);
     }
     voice->flags = PERCUSSION_FLAG_ACTIVE;
 }
@@ -150,20 +250,22 @@ static void start_trigger(percussion_voice_t *voice, uint8_t velocity,
 static void advance_voice(percussion_voice_t *voice)
 {
     if (voice->amp_ramp_remaining > 0) {
-        voice->amp_q15 += voice->amp_ramp_delta;
+        voice->amp_q31 += voice->amp_ramp_delta;
         --voice->amp_ramp_remaining;
         if (voice->amp_ramp_delta > 0 &&
-            voice->amp_q15 > voice->amp_target_q15) {
-            voice->amp_q15 = voice->amp_target_q15;
+            voice->amp_q31 > voice->amp_target_q31) {
+            voice->amp_q31 = voice->amp_target_q31;
             voice->amp_ramp_remaining = 0;
         } else if (voice->amp_ramp_delta < 0 &&
-                   voice->amp_q15 < voice->amp_target_q15) {
-            voice->amp_q15 = voice->amp_target_q15;
+                   voice->amp_q31 < voice->amp_target_q31) {
+            voice->amp_q31 = voice->amp_target_q31;
             voice->amp_ramp_remaining = 0;
         }
     } else {
-        voice->amp_q15 =
-            (voice->amp_q15 * voice->amp_coeff_q15) >> 15;
+        voice->amp_q31 =
+            (int32_t)((((int64_t)voice->amp_q31 * voice->amp_coeff_q31) +
+                       (1ll << 30)) >>
+                      31);
     }
     voice->pitch_env_q15 =
         (voice->pitch_env_q15 * voice->pitch_coeff_q15) >> 15;
@@ -171,8 +273,10 @@ static void advance_voice(percussion_voice_t *voice)
         (voice->click_env_q15 * voice->click_coeff_q15) >> 15;
     voice->tonal_env_q15 =
         (voice->tonal_env_q15 * voice->tonal_coeff_q15) >> 15;
-    if (voice->amp_q15 < 2) {
-        voice->amp_q15 = 0;
+    voice->modal_exc_env_q15 =
+        (voice->modal_exc_env_q15 * voice->modal_exc_coeff_q15) >> 15;
+    if (voice->amp_q31 <= (1 << 15)) {
+        voice->amp_q31 = 0;
         voice->flags = 0u;
     }
 }
@@ -199,15 +303,9 @@ static int32_t pulse_sample(percussion_voice_t *voice)
     int32_t click = (white - voice->click_low) * voice->click_env_q15;
     click = (click >> 15) / 2;
 
-    int32_t mixed = body + click;
-    mixed = clamp_i32(mixed, -32768, 32767);
-    uint8_t drive = (uint8_t)clamp_i32(
-        (int32_t)voice->active_dirt +
-            ((int32_t)voice->active_velocity > 64
-                 ? ((int32_t)voice->active_velocity - 64) / 4
-                 : 0),
-        0, 127);
-    return soft_drive(mixed, drive);
+    int32_t mixed = clamp_i32(body + click, -32768, 32767);
+    return soft_drive(mixed, velocity_drive(voice->active_dirt,
+                                            voice->active_velocity));
 }
 
 static int32_t noise_sample(percussion_voice_t *voice)
@@ -227,13 +325,59 @@ static int32_t noise_sample(percussion_voice_t *voice)
     int32_t mixed = (filtered * noise_gain + tonal * tonal_gain) >> 15;
     mixed = (mixed * voice->tonal_env_q15) >> 15;
     mixed = clamp_i32(mixed, -32768, 32767);
-    uint8_t drive = (uint8_t)clamp_i32(
-        (int32_t)voice->active_dirt +
-            ((int32_t)voice->active_velocity > 64
-                 ? ((int32_t)voice->active_velocity - 64) / 4
-                 : 0),
-        0, 127);
-    return soft_drive(mixed, drive);
+    return soft_drive(mixed, velocity_drive(voice->active_dirt,
+                                            voice->active_velocity));
+}
+
+static int32_t metal_sample(percussion_voice_t *voice)
+{
+    static const int32_t weight_base[PERCUSSION_METAL_PARTIALS] = {
+        12000, 8800, 6200, 4200,
+    };
+    int32_t sum = 0;
+    for (uint8_t i = 0u; i < PERCUSSION_METAL_PARTIALS; ++i) {
+        voice->phase_metal[i] += voice->metal_inc[i];
+        int32_t weight =
+            weight_base[i] + (int32_t)voice->active_tone *
+                                 ((int32_t)i * 32 - 24);
+        weight = clamp_i32(weight, 1200, 16000);
+        sum += (oscillator_sine(voice->phase_metal[i]) * weight) >> 15;
+    }
+
+    int32_t white = noise_signed(&voice->noise);
+    voice->click_low += (white - voice->click_low) >> 5;
+    int32_t transient =
+        ((white - voice->click_low) * voice->click_env_q15) >> 15;
+
+    int32_t mixed = sum + transient;
+    mixed = svf_process(&voice->filter, mixed);
+    mixed = svf_process(&voice->filter_secondary, mixed);
+    mixed = clamp_i32(mixed, -32768, 32767);
+    return soft_drive(mixed, velocity_drive(voice->active_dirt,
+                                            voice->active_velocity));
+}
+
+static int32_t modal_sample(percussion_voice_t *voice)
+{
+    static const int32_t weight_base[PERCUSSION_MODAL_PARTIALS] = {
+        16000, 12000, 8200, 5400,
+    };
+    int32_t white = noise_signed(&voice->noise);
+    int32_t excitation = (white * voice->modal_exc_env_q15) >> 15;
+    int32_t sum = 0;
+    for (uint8_t i = 0u; i < PERCUSSION_MODAL_PARTIALS; ++i) {
+        int32_t partial = svf_process(&voice->modal_partials[i], excitation);
+        int32_t weight =
+            weight_base[i] + (int32_t)voice->active_tone *
+                                 ((int32_t)i * 24 - 18);
+        weight = clamp_i32(weight, 800, 20000);
+        sum += (partial * weight) >> 15;
+    }
+    int32_t brightness = 7000 + (int32_t)voice->active_tone * 200;
+    int32_t mixed = (sum * brightness) >> 15;
+    mixed = clamp_i32(mixed, -32768, 32767);
+    return soft_drive(mixed, velocity_drive(voice->active_dirt,
+                                            voice->active_velocity));
 }
 
 void percussion_step_clear(percussion_step_t *step)
@@ -329,25 +473,52 @@ void percussion_engine_init(percussion_engine_t *engine,
     for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
         percussion_voice_t *voice = &engine->voices[i];
         svf_init(&voice->filter, sample_rate_hz);
+        svf_init(&voice->filter_secondary, sample_rate_hz);
+        for (uint8_t p = 0u; p < PERCUSSION_MODAL_PARTIALS; ++p) {
+            svf_init(&voice->modal_partials[p], sample_rate_hz);
+        }
         voice->noise = 0x13579bdfu + (uint32_t)i * 0x2468ace0u;
         voice->phase_body = 0x10000000u + (uint32_t)i * 0x21000000u;
         voice->phase_tone1 = 0x20000000u;
         voice->phase_tone2 = 0x30000000u;
-        voice->params.model =
-            i == 0u ? PERCUSSION_MODEL_PULSE : PERCUSSION_MODEL_NOISE;
-        voice->params.note = i == 0u ? 36u : 38u;
-        voice->params.tune_hz =
-            i == 0u ? 55u : 1800u;
-        voice->params.decay_ms =
-            i == 0u ? 280u : 180u;
-        voice->params.tone = i == 0u ? 20u : 64u;
-        voice->params.dirt = i == 0u ? 20u : 30u;
-        voice->params.level_q15 =
-            i == 0u ? 26000u : 24000u;
+        for (uint8_t p = 0u; p < PERCUSSION_METAL_PARTIALS; ++p) {
+            voice->phase_metal[p] =
+                0x08000000u + (uint32_t)p * 0x11000000u;
+        }
+        voice->params.model = i;
+        voice->params.note = (uint8_t)(i == 0u ? 36u
+                                              : i == 1u ? 38u
+                                              : i == 2u ? 42u
+                                                        : 45u);
+        voice->params.tune_hz = (uint16_t)(i == 0u ? 55u
+                                                    : i == 1u ? 1800u
+                                                    : i == 2u ? 6500u
+                                                              : 440u);
+        voice->params.decay_ms = (uint16_t)(i == 0u ? 280u
+                                                     : i == 1u ? 180u
+                                                     : i == 2u ? 180u
+                                                               : 600u);
+        voice->params.tone = (uint8_t)(i == 0u ? 20u
+                                               : i == 1u ? 80u
+                                               : i == 2u ? 100u
+                                                         : 70u);
+        voice->params.dirt = (uint8_t)(i == 0u ? 20u
+                                               : i == 1u ? 30u
+                                               : i == 2u ? 20u
+                                                         : 10u);
+        voice->params.level_q15 = (uint16_t)(i == 0u ? 26000u
+                                                     : i == 1u ? 24000u
+                                                     : i == 2u ? 19000u
+                                                               : 22000u);
         voice->params.pan_q15 = 0;
         voice->params.fx_send_q15 = 0;
-        voice->amp_coeff_q15 =
-            decay_coeff_q15(sample_rate_hz, voice->params.decay_ms);
+        voice->params.choke_group = (uint8_t)(i == 2u ? 1u : 0u);
+        voice->params.inharmonicity = (uint8_t)(i == 0u ? 64u
+                                                        : i == 1u ? 64u
+                                                        : i == 2u ? 96u
+                                                                  : 32u);
+        voice->amp_coeff_q31 =
+            decay_coeff_q31(sample_rate_hz, voice->params.decay_ms);
     }
 }
 
@@ -358,12 +529,18 @@ void percussion_engine_set_model(percussion_engine_t *engine, uint8_t voice,
         return;
     }
     percussion_voice_t *target = &engine->voices[voice];
-    target->params.model =
-        model <= PERCUSSION_MODEL_NOISE ? model : PERCUSSION_MODEL_PULSE;
+    target->params.model = model <= PERCUSSION_MODEL_MODAL
+                               ? model
+                               : PERCUSSION_MODEL_PULSE;
     target->params.tune_hz =
         clamp_tune(target->params.model, target->params.tune_hz);
     if (target->params.model == PERCUSSION_MODEL_NOISE) {
         update_noise_filter(target);
+    } else if (target->params.model == PERCUSSION_MODEL_METAL) {
+        update_metal_filters(target);
+        update_metal_partials(target, engine->sample_rate_hz);
+    } else if (target->params.model == PERCUSSION_MODEL_MODAL) {
+        update_modal_partials(target);
     }
 }
 
@@ -446,6 +623,27 @@ void percussion_engine_set_note(percussion_engine_t *engine, uint8_t voice,
     engine->voices[voice].params.note = note;
 }
 
+void percussion_engine_set_choke_group(percussion_engine_t *engine,
+                                       uint8_t voice, uint8_t group)
+{
+    if (!engine || voice >= PERCUSSION_VOICE_COUNT ||
+        group > PERCUSSION_CHOKE_GROUP_COUNT) {
+        return;
+    }
+    engine->voices[voice].params.choke_group = group;
+}
+
+void percussion_engine_set_inharmonicity(percussion_engine_t *engine,
+                                         uint8_t voice,
+                                         uint8_t inharmonicity)
+{
+    if (!engine || voice >= PERCUSSION_VOICE_COUNT) {
+        return;
+    }
+    engine->voices[voice].params.inharmonicity =
+        (uint8_t)clamp_i32(inharmonicity, 0, 127);
+}
+
 void percussion_engine_trigger(percussion_engine_t *engine, uint8_t voice,
                                uint8_t velocity, uint16_t tune_hz,
                                uint16_t decay_ms, uint8_t tone,
@@ -455,6 +653,15 @@ void percussion_engine_trigger(percussion_engine_t *engine, uint8_t voice,
         return;
     }
     percussion_voice_t *target = &engine->voices[voice];
+    uint8_t group = target->params.choke_group;
+    if (group != 0u) {
+        for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+            if (i != voice && engine->voices[i].params.choke_group == group &&
+                engine->voices[i].flags != 0u) {
+                percussion_engine_release_voice(engine, i);
+            }
+        }
+    }
     start_trigger(target, velocity, tune_hz, decay_ms, tone, dirt,
                   engine->sample_rate_hz);
 }
@@ -517,11 +724,17 @@ void percussion_engine_release_voice(percussion_engine_t *engine,
         release_samples = 1;
     }
     percussion_voice_t *voice = &engine->voices[voice_index];
-    voice->amp_target_q15 = 0;
-    voice->amp_ramp_remaining = release_samples;
-    voice->amp_ramp_delta = -voice->amp_q15 / release_samples;
-    if (voice->amp_ramp_delta == 0 && voice->amp_q15 > 0) {
+    voice->amp_target_q31 = 0;
+    voice->amp_ramp_delta = -voice->amp_q31 / release_samples;
+    if (voice->amp_ramp_delta == 0 && voice->amp_q31 > 0) {
         voice->amp_ramp_delta = -1;
+    }
+    if (voice->amp_ramp_delta < 0) {
+        voice->amp_ramp_remaining =
+            (voice->amp_q31 + (-voice->amp_ramp_delta) - 1) /
+            (-voice->amp_ramp_delta);
+    } else {
+        voice->amp_ramp_remaining = release_samples;
     }
 }
 
@@ -537,10 +750,16 @@ void percussion_engine_all_notes_off(percussion_engine_t *engine)
 
 static int32_t voice_sample(percussion_voice_t *voice)
 {
-    if (voice->params.model == PERCUSSION_MODEL_NOISE) {
+    switch (voice->params.model) {
+    case PERCUSSION_MODEL_NOISE:
         return noise_sample(voice);
+    case PERCUSSION_MODEL_METAL:
+        return metal_sample(voice);
+    case PERCUSSION_MODEL_MODAL:
+        return modal_sample(voice);
+    default:
+        return pulse_sample(voice);
     }
-    return pulse_sample(voice);
 }
 
 void percussion_engine_render(percussion_engine_t *engine, int16_t *stereo_out,
@@ -551,7 +770,7 @@ void percussion_engine_render(percussion_engine_t *engine, int16_t *stereo_out,
     }
     bool active = false;
     for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
-        if (engine->voices[i].amp_q15 > 0 ||
+        if (engine->voices[i].amp_q31 > 0 ||
             engine->voices[i].amp_ramp_remaining > 0) {
             active = true;
             break;
@@ -566,11 +785,11 @@ void percussion_engine_render(percussion_engine_t *engine, int16_t *stereo_out,
         int32_t right_total = 0;
         for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
             percussion_voice_t *voice = &engine->voices[i];
-            if (voice->amp_q15 <= 0 && voice->amp_ramp_remaining <= 0) {
+            if (voice->amp_q31 <= 0 && voice->amp_ramp_remaining <= 0) {
                 continue;
             }
             int32_t sample = voice_sample(voice);
-            sample = (sample * voice->amp_q15) >> 15;
+            sample = (int32_t)(((int64_t)sample * voice->amp_q31) >> 31);
             sample = (sample * voice->params.level_q15) >> 15;
             int32_t pan = (int32_t)voice->params.pan_q15 + 32768;
             int32_t left_gain = 32767 - (pan >> 1);
