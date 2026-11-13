@@ -131,6 +131,21 @@ static void test_control_changes(void)
     feed(&parser, all_off, sizeof(all_off));
     CHECK(received_count == 1u);
     CHECK(received[0].type == BLE_MIDI_ALL_NOTES_OFF);
+
+    reset_events();
+    static const uint8_t cutoff[] = {0x80, 0x83, 0xb0, 74, 96};
+    feed(&parser, cutoff, sizeof(cutoff));
+    CHECK(received_count == 1u);
+    CHECK(received[0].type == BLE_MIDI_CONTROL_CHANGE);
+    CHECK(received[0].controller == 74u);
+    CHECK(received[0].value == 96u);
+
+    reset_events();
+    static const uint8_t resonance[] = {0x80, 0x84, 0xb0, 71, 64};
+    feed(&parser, resonance, sizeof(resonance));
+    CHECK(received_count == 1u);
+    CHECK(received[0].controller == 71u);
+    CHECK(received[0].value == 64u);
 }
 
 static void test_realtime_and_truncated(void)

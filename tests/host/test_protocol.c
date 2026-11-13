@@ -227,12 +227,41 @@ static void test_harmonic_params(void)
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) ==
           DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        36u, DRIFT_PARAM_OSC1_WAVE, HARMONIC_WAVE_SQUARE, buffer,
+        sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.value == 3);
+
+    len = drift_protocol_encode_set_param(
+        37u, DRIFT_PARAM_FILTER_CUTOFF_HZ, 8000, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        38u, DRIFT_PARAM_FILTER_CUTOFF_HZ, 18001, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        39u, DRIFT_PARAM_FILTER_ENV_AMOUNT, -32768, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        40u, DRIFT_PARAM_DRIFT_RATE_MILLIHZ, 2001, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
 }
 
 static void test_state_roundtrip(void)
 {
     drift_state_t state = {
-        .schema = 2u,
+        .schema = 3u,
         .bpm = 137u,
         .metronome_level_q15 = 20000u,
         .flags = DRIFT_STATE_FLAG_PLAYING | DRIFT_STATE_FLAG_TONE |
@@ -273,6 +302,24 @@ static void test_state_roundtrip(void)
         .osc2_fine_cents = -34,
         .osc2_wave = HARMONIC_WAVE_SINE,
         .pitch_bend = -2048,
+        .pwm_width_q15 = 20000u,
+        .filter_mode = HARMONIC_FILTER_BP,
+        .drive_enabled = 1u,
+        .fold_enabled = 1u,
+        .sync_enabled = 1u,
+        .filter_cutoff_hz = 4321u,
+        .filter_resonance_q15 = 18000u,
+        .filter_env_amount_q15 = -12000,
+        .filter_attack_ms = 345u,
+        .filter_decay_ms = 678u,
+        .filter_sustain_q15 = 9000u,
+        .filter_release_ms = 1234u,
+        .drive_amount_q15 = 21000u,
+        .fold_amount_q15 = 13000u,
+        .pitch_drift_cents = 42u,
+        .filter_drift_cents = 777u,
+        .drift_rate_millihz = 250u,
+        .filter_env_q15 = 15000u,
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -321,6 +368,24 @@ static void test_state_roundtrip(void)
     CHECK(decoded.osc2_fine_cents == state.osc2_fine_cents);
     CHECK(decoded.osc2_wave == state.osc2_wave);
     CHECK(decoded.pitch_bend == state.pitch_bend);
+    CHECK(decoded.pwm_width_q15 == state.pwm_width_q15);
+    CHECK(decoded.filter_mode == state.filter_mode);
+    CHECK(decoded.drive_enabled == state.drive_enabled);
+    CHECK(decoded.fold_enabled == state.fold_enabled);
+    CHECK(decoded.sync_enabled == state.sync_enabled);
+    CHECK(decoded.filter_cutoff_hz == state.filter_cutoff_hz);
+    CHECK(decoded.filter_resonance_q15 == state.filter_resonance_q15);
+    CHECK(decoded.filter_env_amount_q15 == state.filter_env_amount_q15);
+    CHECK(decoded.filter_attack_ms == state.filter_attack_ms);
+    CHECK(decoded.filter_decay_ms == state.filter_decay_ms);
+    CHECK(decoded.filter_sustain_q15 == state.filter_sustain_q15);
+    CHECK(decoded.filter_release_ms == state.filter_release_ms);
+    CHECK(decoded.drive_amount_q15 == state.drive_amount_q15);
+    CHECK(decoded.fold_amount_q15 == state.fold_amount_q15);
+    CHECK(decoded.pitch_drift_cents == state.pitch_drift_cents);
+    CHECK(decoded.filter_drift_cents == state.filter_drift_cents);
+    CHECK(decoded.drift_rate_millihz == state.drift_rate_millihz);
+    CHECK(decoded.filter_env_q15 == state.filter_env_q15);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,

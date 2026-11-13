@@ -69,3 +69,55 @@ int32_t oscillator_triangle(uint32_t phase)
     }
     return 32767 - ((int32_t)p - 32768) * 2;
 }
+
+static int32_t poly_blep(uint32_t phase, uint32_t increment)
+{
+    if (increment == 0u) {
+        return 0;
+    }
+    if (phase < increment) {
+        int32_t x = (int32_t)(((uint64_t)phase * 65536u) / increment);
+        int64_t t = (int64_t)x * x;
+        return (int32_t)((2 * (int64_t)x - (t >> 16)) - 32768);
+    }
+    uint32_t distance = 0u - phase;
+    if (distance < increment) {
+        int32_t x = (int32_t)(((uint64_t)distance * 65536u) / increment);
+        int32_t remainder = 32768 - x;
+        int64_t t = (int64_t)remainder * remainder;
+        return (int32_t)(t >> 16);
+    }
+    return 0;
+}
+
+static int32_t clamp_wave(int32_t value)
+{
+    if (value > 32767) {
+        return 32767;
+    }
+    if (value < -32768) {
+        return -32768;
+    }
+    return value;
+}
+
+int32_t oscillator_saw(uint32_t phase, uint32_t increment)
+{
+    int32_t raw = (int32_t)(phase >> 16) - 32768;
+    return clamp_wave(raw - poly_blep(phase, increment));
+}
+
+int32_t oscillator_square(uint32_t phase, uint32_t increment,
+                          uint16_t width_q15)
+{
+    if (width_q15 < 1638u) {
+        width_q15 = 1638u;
+    } else if (width_q15 > 31129u) {
+        width_q15 = 31129u;
+    }
+    uint32_t width_phase = (uint32_t)((uint64_t)width_q15 << 17);
+    int32_t value = phase < width_phase ? 32767 : -32767;
+    value += poly_blep(phase, increment);
+    value -= poly_blep(phase - width_phase, increment);
+    return clamp_wave(value);
+}

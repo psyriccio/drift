@@ -205,6 +205,66 @@ static void test_note_stack_and_sustain(void)
     CHECK(harmonic_voice_note(&voice) == 0xffu);
 }
 
+static void test_bandlimited_waveforms(void)
+{
+    harmonic_voice_t voice;
+    for (uint8_t wave = HARMONIC_WAVE_SAW; wave <= HARMONIC_WAVE_SQUARE;
+         ++wave) {
+        setup_single_oscillator(&voice, 32767, 0, 0);
+        harmonic_voice_set_filter_cutoff_hz(&voice, 18000u);
+        harmonic_voice_set_filter_resonance_q15(&voice, 0);
+        harmonic_voice_set_osc1_wave(&voice, wave);
+        harmonic_voice_note_on(&voice, 96u, 127u);
+        int32_t maximum = peak(&voice, DRIFT_SAMPLE_RATE / 2u);
+        CHECK(maximum > 2000);
+        CHECK(maximum <= 32767);
+    }
+}
+
+static void test_filter_envelope(void)
+{
+    harmonic_voice_t voice;
+    harmonic_voice_init(&voice, DRIFT_SAMPLE_RATE);
+    harmonic_voice_set_filter_attack_ms(&voice, 5u);
+    harmonic_voice_set_filter_decay_ms(&voice, 5u);
+    harmonic_voice_set_filter_sustain_q15(&voice, 0);
+    harmonic_voice_set_filter_release_ms(&voice, 5u);
+    harmonic_voice_set_filter_env_amount_q15(&voice, 32767);
+    harmonic_voice_note_on(&voice, 60u, 127u);
+    render(&voice, (DRIFT_SAMPLE_RATE * 6u) / 1000u);
+    uint16_t early = harmonic_voice_filter_env_q15(&voice);
+    CHECK(early > 3000u);
+    CHECK(early < 32767u);
+    render(&voice, DRIFT_SAMPLE_RATE / 10u);
+    CHECK(harmonic_voice_filter_env_q15(&voice) == 0u);
+}
+
+static void test_extreme_voice_settings(void)
+{
+    for (uint8_t wave = HARMONIC_WAVE_SINE; wave <= HARMONIC_WAVE_SQUARE;
+         ++wave) {
+        for (uint8_t mode = HARMONIC_FILTER_LP;
+             mode <= HARMONIC_FILTER_HP; ++mode) {
+            harmonic_voice_t voice;
+            setup_single_oscillator(&voice, 28000, 7, 31);
+            harmonic_voice_set_osc1_wave(&voice, wave);
+            harmonic_voice_set_osc2_wave(&voice, (uint8_t)(3u - wave));
+            harmonic_voice_set_filter_cutoff_hz(&voice, 20u);
+            harmonic_voice_set_filter_resonance_q15(&voice, 32767);
+            harmonic_voice_set_filter_mode(&voice, mode);
+            harmonic_voice_set_filter_env_amount_q15(&voice, 32767);
+            harmonic_voice_set_drive_enabled(&voice, true);
+            harmonic_voice_set_drive_amount_q15(&voice, 32767);
+            harmonic_voice_set_fold_enabled(&voice, true);
+            harmonic_voice_set_fold_amount_q15(&voice, 32767);
+            harmonic_voice_set_sync_enabled(&voice, true);
+            harmonic_voice_note_on(&voice, 96u, 127u);
+            int32_t maximum = peak(&voice, DRIFT_SAMPLE_RATE * 2u);
+            CHECK(maximum <= 32767);
+        }
+    }
+}
+
 static void test_pan_and_dc(void)
 {
     harmonic_voice_t voice;
@@ -256,6 +316,9 @@ int main(void)
     test_long_envelope();
     test_click_free_transitions();
     test_note_stack_and_sustain();
+    test_bandlimited_waveforms();
+    test_filter_envelope();
+    test_extreme_voice_settings();
     test_pan_and_dc();
 
     if (failures) {

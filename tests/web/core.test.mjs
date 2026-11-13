@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 2,
+    schema: 3,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -62,6 +62,24 @@ function sampleState(overrides = {}) {
     osc2FineCents: -7,
     osc2Wave: 1,
     pitchBend: 1024,
+    pwmWidth: 20000,
+    filterMode: 1,
+    driveEnabled: 1,
+    foldEnabled: 0,
+    syncEnabled: 1,
+    filterCutoffHz: 4321,
+    filterResonance: 18000,
+    filterEnvAmount: -12000,
+    filterAttackMs: 345,
+    filterDecayMs: 678,
+    filterSustain: 9000,
+    filterReleaseMs: 1234,
+    driveAmount: 21000,
+    foldAmount: 13000,
+    pitchDriftCents: 42,
+    filterDriftCents: 777,
+    driftRateMillihz: 250,
+    filterEnv: 15000,
     ...overrides,
   };
 }
@@ -153,6 +171,7 @@ test("harmonic notes and parameters encode stable ids", async () => {
   await client.pitchBend(-4096);
   await client.setParam(Core.PARAM.OSC2_COARSE, 12);
   await client.setParam(Core.PARAM.HARMONIC_ATTACK_MS, 5000);
+  await client.setParam(Core.PARAM.FILTER_CUTOFF_HZ, 4321);
 
   assert.equal(transport.frames[0].opcode, Core.OP.NOTE_ON);
   assert.deepEqual(Array.from(transport.frames[0].payload), [60, 100]);
@@ -168,6 +187,9 @@ test("harmonic notes and parameters encode stable ids", async () => {
   const attack = payloadView(transport.frames[5].payload);
   assert.equal(attack.getUint16(0, true), Core.PARAM.HARMONIC_ATTACK_MS);
   assert.equal(attack.getInt32(2, true), 5000);
+  const cutoff = payloadView(transport.frames[6].payload);
+  assert.equal(cutoff.getUint16(0, true), Core.PARAM.FILTER_CUTOFF_HZ);
+  assert.equal(cutoff.getInt32(2, true), 4321);
 
   assert.throws(() => client.noteOn(128, 1), /note and velocity/);
   assert.throws(() => client.noteOff(-1), /note must be 0\.\.127/);
@@ -187,6 +209,11 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].osc2Coarse, 12);
   assert.equal(states[0].osc2FineCents, -7);
   assert.equal(states[0].pitchBend, 1024);
+  assert.equal(states[0].pwmWidth, 20000);
+  assert.equal(states[0].filterMode, 1);
+  assert.equal(states[0].filterCutoffHz, 4321);
+  assert.equal(states[0].filterEnvAmount, -12000);
+  assert.equal(states[0].filterEnv, 15000);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {
@@ -206,9 +233,11 @@ test("chunked notifications reassemble out of order and recover", () => {
   transport.emitFrame(Core.OP.STATE_CHUNK, 1, Uint8Array.from([
     41, 0, count, 0, ...data.slice(0, size),
   ]));
-  transport.emitFrame(Core.OP.STATE_CHUNK, 1, Uint8Array.from([
-    41, 2, count, 0, ...data.slice(size * 2),
-  ]));
+  for (let index = 2; index < count; index += 1) {
+    transport.emitFrame(Core.OP.STATE_CHUNK, 1, Uint8Array.from([
+      41, index, count, 0, ...data.slice(size * index, size * (index + 1)),
+    ]));
+  }
   assert.equal(states.length, 1);
   assert.equal(states[0].bpm, 180);
 
@@ -265,4 +294,3 @@ test("tempo and level reject invalid local values", () => {
   assert.equal(Core.levelPercent(32767), 100);
   assert.equal(Core.levelPercent(0), 0);
 });
-

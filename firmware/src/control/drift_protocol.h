@@ -5,16 +5,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 2u
+#define DRIFT_PROTOCOL_VERSION 3u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
-#define DRIFT_PROTOCOL_MAX_PAYLOAD 96u
+#define DRIFT_PROTOCOL_MAX_PAYLOAD 192u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
-#define DRIFT_STATE_PAYLOAD_SIZE 96u
+#define DRIFT_STATE_PAYLOAD_SIZE 160u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 4u
+#define DRIFT_FW_VERSION_MINOR 5u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -58,6 +58,23 @@ typedef enum {
     DRIFT_PARAM_OSC2_FINE_CENTS = 0x0207,
     DRIFT_PARAM_OSC1_WAVE = 0x0208,
     DRIFT_PARAM_OSC2_WAVE = 0x0209,
+    DRIFT_PARAM_PWM_WIDTH = 0x020a,
+    DRIFT_PARAM_FILTER_CUTOFF_HZ = 0x020b,
+    DRIFT_PARAM_FILTER_RESONANCE = 0x020c,
+    DRIFT_PARAM_FILTER_MODE = 0x020d,
+    DRIFT_PARAM_FILTER_ENV_AMOUNT = 0x020e,
+    DRIFT_PARAM_FILTER_ATTACK_MS = 0x020f,
+    DRIFT_PARAM_FILTER_DECAY_MS = 0x0210,
+    DRIFT_PARAM_FILTER_SUSTAIN = 0x0211,
+    DRIFT_PARAM_FILTER_RELEASE_MS = 0x0212,
+    DRIFT_PARAM_DRIVE_ENABLE = 0x0213,
+    DRIFT_PARAM_DRIVE_AMOUNT = 0x0214,
+    DRIFT_PARAM_FOLD_ENABLE = 0x0215,
+    DRIFT_PARAM_FOLD_AMOUNT = 0x0216,
+    DRIFT_PARAM_SYNC_ENABLE = 0x0217,
+    DRIFT_PARAM_PITCH_DRIFT_CENTS = 0x0218,
+    DRIFT_PARAM_FILTER_DRIFT_CENTS = 0x0219,
+    DRIFT_PARAM_DRIFT_RATE_MILLIHZ = 0x021a,
 } drift_param_id_t;
 
 typedef enum {
@@ -139,6 +156,24 @@ typedef struct {
     int16_t osc2_fine_cents;
     uint8_t osc2_wave;
     int16_t pitch_bend;
+    uint16_t pwm_width_q15;
+    uint8_t filter_mode;
+    uint8_t drive_enabled;
+    uint8_t fold_enabled;
+    uint8_t sync_enabled;
+    uint16_t filter_cutoff_hz;
+    uint16_t filter_resonance_q15;
+    int16_t filter_env_amount_q15;
+    uint16_t filter_attack_ms;
+    uint16_t filter_decay_ms;
+    uint16_t filter_sustain_q15;
+    uint16_t filter_release_ms;
+    uint16_t drive_amount_q15;
+    uint16_t fold_amount_q15;
+    uint16_t pitch_drift_cents;
+    uint16_t filter_drift_cents;
+    uint16_t drift_rate_millihz;
+    uint16_t filter_env_q15;
 } drift_state_t;
 
 typedef struct {

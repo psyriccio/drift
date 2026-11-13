@@ -231,13 +231,57 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
                 return DRIFT_RESULT_RANGE;
             }
         } else if (param == DRIFT_PARAM_TONE_ENABLE ||
-                   param == DRIFT_PARAM_OSC1_WAVE ||
-                   param == DRIFT_PARAM_OSC2_WAVE) {
+                   param == DRIFT_PARAM_DRIVE_ENABLE ||
+                   param == DRIFT_PARAM_FOLD_ENABLE ||
+                   param == DRIFT_PARAM_SYNC_ENABLE) {
             if (value < 0 || value > 1) {
                 return DRIFT_RESULT_RANGE;
             }
-        } else if (param == DRIFT_PARAM_HARMONIC_PAN) {
+        } else if (param == DRIFT_PARAM_OSC1_WAVE ||
+                   param == DRIFT_PARAM_OSC2_WAVE) {
+            if (value < 0 || value > 3) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_FILTER_MODE) {
+            if (value < 0 || value > 2) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_HARMONIC_PAN ||
+                   param == DRIFT_PARAM_FILTER_ENV_AMOUNT) {
             if (value < -32768 || value > 32767) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_PWM_WIDTH) {
+            if (value < 1638 || value > 31129) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_FILTER_CUTOFF_HZ) {
+            if (value < 20 || value > 18000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_FILTER_RESONANCE ||
+                   param == DRIFT_PARAM_FILTER_SUSTAIN ||
+                   param == DRIFT_PARAM_DRIVE_AMOUNT ||
+                   param == DRIFT_PARAM_FOLD_AMOUNT) {
+            if (value < 0 || value > 32767) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_FILTER_ATTACK_MS ||
+                   param == DRIFT_PARAM_FILTER_DECAY_MS ||
+                   param == DRIFT_PARAM_FILTER_RELEASE_MS) {
+            if (value < 1 || value > 20000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_PITCH_DRIFT_CENTS) {
+            if (value < 0 || value > 100) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_FILTER_DRIFT_CENTS) {
+            if (value < 0 || value > 4800) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_DRIFT_RATE_MILLIHZ) {
+            if (value < 10 || value > 2000) {
                 return DRIFT_RESULT_RANGE;
             }
         } else if (param == DRIFT_PARAM_HARMONIC_ATTACK_MS ||
@@ -404,6 +448,7 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     if (!state || !out) {
         return 0u;
     }
+    memset(out, 0, DRIFT_STATE_PAYLOAD_SIZE);
     put_u16(out + 0, state->schema);
     put_u16(out + 2, state->bpm);
     put_u16(out + 4, state->metronome_level_q15);
@@ -444,6 +489,24 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     put_u16(out + 91, (uint16_t)state->osc2_fine_cents);
     out[93] = state->osc2_wave;
     put_u16(out + 94, (uint16_t)state->pitch_bend);
+    put_u16(out + 96, state->pwm_width_q15);
+    out[98] = state->filter_mode;
+    out[99] = state->drive_enabled;
+    out[100] = state->fold_enabled;
+    out[101] = state->sync_enabled;
+    put_u16(out + 102, state->filter_cutoff_hz);
+    put_u16(out + 104, state->filter_resonance_q15);
+    put_u16(out + 106, (uint16_t)state->filter_env_amount_q15);
+    put_u16(out + 108, state->filter_attack_ms);
+    put_u16(out + 110, state->filter_decay_ms);
+    put_u16(out + 112, state->filter_sustain_q15);
+    put_u16(out + 114, state->filter_release_ms);
+    put_u16(out + 116, state->drive_amount_q15);
+    put_u16(out + 118, state->fold_amount_q15);
+    put_u16(out + 120, state->pitch_drift_cents);
+    put_u16(out + 122, state->filter_drift_cents);
+    put_u16(out + 124, state->drift_rate_millihz);
+    put_u16(out + 126, state->filter_env_q15);
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -493,6 +556,24 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     state->osc2_fine_cents = (int16_t)get_u16(payload + 91);
     state->osc2_wave = payload[93];
     state->pitch_bend = (int16_t)get_u16(payload + 94);
+    state->pwm_width_q15 = get_u16(payload + 96);
+    state->filter_mode = payload[98];
+    state->drive_enabled = payload[99];
+    state->fold_enabled = payload[100];
+    state->sync_enabled = payload[101];
+    state->filter_cutoff_hz = get_u16(payload + 102);
+    state->filter_resonance_q15 = get_u16(payload + 104);
+    state->filter_env_amount_q15 = (int16_t)get_u16(payload + 106);
+    state->filter_attack_ms = get_u16(payload + 108);
+    state->filter_decay_ms = get_u16(payload + 110);
+    state->filter_sustain_q15 = get_u16(payload + 112);
+    state->filter_release_ms = get_u16(payload + 114);
+    state->drive_amount_q15 = get_u16(payload + 116);
+    state->fold_amount_q15 = get_u16(payload + 118);
+    state->pitch_drift_cents = get_u16(payload + 120);
+    state->filter_drift_cents = get_u16(payload + 122);
+    state->drift_rate_millihz = get_u16(payload + 124);
+    state->filter_env_q15 = get_u16(payload + 126);
     return true;
 }
 

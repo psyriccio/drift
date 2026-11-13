@@ -2,10 +2,11 @@
 
 DRIFT is an ESP32-C3 + PCM5102A instrument for ambient, noise, drone and IDM.
 The current firmware provides a sample-accurate transport, an audible metronome,
-a first two-oscillator Harmonic drone voice with long envelopes and stereo pan,
-BLE-MIDI channel 1, Serial and Bluetooth control, live diagnostics, a diagnostic
-stereo tone, and offline tone/drone renderers built from the same DSP source as
-the firmware. The dependency-free browser application in `web/index.html` exposes
+a two-oscillator Harmonic drone voice with long envelopes, band-limited
+saw/square waves, a resonant multimode filter, filter envelope, drift and optional
+sync/fold/drive, BLE-MIDI channel 1, Serial and Bluetooth control, live
+diagnostics, a diagnostic stereo tone, and offline tone/drone renderers built from
+the same DSP source as the firmware. The dependency-free browser application in `web/index.html` exposes
 the same controls and diagnostics over Web Bluetooth and Web Serial.
 
 ## Hardware
@@ -57,20 +58,42 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 
 ## Harmonic drone
 
-- One instance-based Harmonic voice with two oscillators, each selectable as sine
-  or triangle, independent Q15 levels, coarse interval from -24 to +24 semitones,
-  fine detune from -100 to +100 cents, and a shared voice level and pan.
+- One instance-based Harmonic voice with two oscillators, each selectable as sine,
+  triangle, PolyBLEP band-limited saw or square/PWM, independent Q15 levels, coarse
+  interval from -24 to +24 semitones, fine detune from -100 to +100 cents, and a
+  shared voice level and pan.
+- A two-pole TPT state-variable filter with low-pass, band-pass and high-pass
+  modes, cutoff from 20 Hz to 18 kHz, bounded resonance up to controlled
+  self-oscillation, and smoothed cutoff/resonance updates.
+- A built-in filter ADSR from 1 ms to 20 seconds with bipolar envelope amount,
+  plus slow pitch and cutoff drift. Neither uses a future modulation-matrix slot.
+- Optional hard sync, wavefolding and cubic drive; each is bypassed when disabled.
 - A long-range attack/release amplitude envelope from 1 ms to 20 seconds. Attack
   starts from the current gain, and release is click-free. Note changes keep phase
   running, so retriggering and transitions do not restart the waveform.
 - Monophonic last-note priority with an eight-note held stack. Note Off returns to
   the previous held note. Sustain (MIDI CC64) delays Note Offs until release.
 - Transport Stop releases the Harmonic voice through its configured release.
-- BLE-MIDI channel 1 and the browser note controls use the same note, velocity and
-  pitch-bend path. Pitch bend defaults to a two-semitone range. Incoming MIDI runs
-  on the audio event queue, never on the control task's live voice state.
-- The state payload exposes the current note, velocity, gate, envelope, oscillator
-  settings, level, pan and bend for browser diagnostics.
+- BLE-MIDI channel 1 and the browser note controls use the same note, velocity,
+  pitch-bend and filter-control path. Pitch bend defaults to a two-semitone range.
+  Incoming MIDI runs on the audio event queue, never on the control task's live
+  voice state.
+- The state payload exposes the current note, velocity, gate, envelopes, oscillator
+  settings, filter, character and drift settings for browser diagnostics.
+
+### Harmonic profiling
+
+Measured on the ESP32-C3 at 44.1 kHz with 128-frame blocks:
+
+- default sine drone: about 4.5% CPU, 688 us maximum render time;
+- note 96 with saw/square, maximum resonance, filter envelope, drift, hard sync,
+  wavefold and drive: 5.8% CPU, 861 us maximum render time, zero underruns,
+  deadline misses or I2S queue overflows.
+
+Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
+upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
+The optional stages are bypassed by their enable flags, so the no-effect path does
+not pay their per-sample cost.
 
 ## Build and flash
 
@@ -130,9 +153,10 @@ Then open `http://localhost:8000/web/index.html`. No frontend build step is
 required.
 
 The page provides English transport, tempo, metronome-level, tone, Harmonic note
-pads, octave, velocity, drone-hold, oscillator balance and waveform, coarse/fine
-tuning, attack/release, level, pan, pitch bend and diagnostics over both
-transports. Bluetooth devices are advertised as `DRIFT-C3`.
+pads, octave, velocity, drone-hold, oscillator balance and waveform,
+coarse/fine tuning, pulse width, filter mode/cutoff/resonance, filter envelope,
+drive, wavefold, hard sync, pitch/filter drift, attack/release, level, pan, pitch
+bend and diagnostics over both transports. Bluetooth devices are advertised as `DRIFT-C3`.
 Connecting, disconnecting or reconnecting the page never sends Stop, and the
 firmware never stops audio because a control link changed. Note pads trigger on
 pointer down and release on pointer up; enable Drone hold to leave notes sounding,
@@ -144,7 +168,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Frames use little-endian fields:
+Firmware 0.5.0 uses protocol version 3. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -169,10 +193,11 @@ opcodes:
 | `0x83` | device to client | STATE_CHUNK |
 
 Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
-`0x0102` diagnostic tone enable, and `0x0200..0x0209` for Harmonic level, pan,
-attack, release, oscillator levels, coarse/fine tuning and oscillator waveforms.
-The 96-byte STATE payload contains transport, audio clock, render timing, heap,
-task stack high-water marks, fault counters and Harmonic voice state.
+`0x0102` diagnostic tone enable, and `0x0200..0x021a` for Harmonic level, pan,
+attack, release, oscillator levels, coarse/fine tuning, waveforms, pulse width,
+filter cutoff/resonance/mode, filter envelope, drive, wavefold, hard sync and
+drift. The 160-byte STATE payload contains transport, audio clock, render timing,
+heap, task stack high-water marks, fault counters and Harmonic voice state.
 
 Bluetooth GATT UUIDs:
 
@@ -194,14 +219,15 @@ characteristic 7772E5DB-3868-4112-A1A9-F2669D106BF3
 
 The MIDI characteristic accepts write and write-without-response packets with
 BLE-MIDI timestamp headers. Note On, Note Off, velocity, pitch bend, sustain
-(CC64), All Notes Off (CC123) and All Sound Off (CC120) are mapped to the same
-event queue as the browser and Serial controls. Channels other than 1 are ignored.
+(CC64), filter resonance (CC71), filter cutoff (CC74), All Notes Off (CC123) and
+All Sound Off (CC120) are mapped to the same event queue as the browser and
+Serial controls. Channels other than 1 are ignored.
 
 ## Host verification
 
-The host harness compiles the same tone generator, Harmonic voice, event queue,
-beat clock, transport, metronome, audio clock, BLE-MIDI parser and control
-protocol used by the firmware.
+The host harness compiles the same tone generator, Harmonic voice, resonant
+filter, event queue, beat clock, transport, metronome, audio clock, BLE-MIDI
+parser and control protocol used by the firmware.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/host/run.ps1
@@ -219,9 +245,11 @@ The tests cover:
 - tempo changes and cancellation on Stop;
 - metronome click bounds and natural decay;
 - Harmonic oscillator tuning, ratio and fine detune;
-- long attack/release behavior, click-free transitions and note stacking;
+- band-limited saw/square alias rejection;
+- filter LP/BP/HP spectral response, extreme stability and high-Q ringing;
+- long attack/release behavior, filter envelope, click-free transitions and note stacking;
 - stereo pan, bounded output and low DC;
-- BLE-MIDI note, running-status, pitch-bend, sustain and panic parsing;
+- BLE-MIDI note, running-status, pitch-bend, sustain, CC71/CC74 and panic parsing;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.

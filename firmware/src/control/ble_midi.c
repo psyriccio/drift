@@ -53,6 +53,11 @@ static void emit_message(const ble_midi_parser_t *parser,
         } else if (parser->data[0] == 120u) {
             event.type = BLE_MIDI_ALL_SOUND_OFF;
             emit(&event, user);
+        } else {
+            event.type = BLE_MIDI_CONTROL_CHANGE;
+            event.controller = parser->data[0] & 0x7fu;
+            event.value = parser->data[1] & 0x7fu;
+            emit(&event, user);
         }
         break;
     case 0xe0u: {

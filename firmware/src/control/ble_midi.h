@@ -10,6 +10,7 @@ typedef enum {
     BLE_MIDI_SUSTAIN,
     BLE_MIDI_ALL_NOTES_OFF,
     BLE_MIDI_ALL_SOUND_OFF,
+    BLE_MIDI_CONTROL_CHANGE,
 } ble_midi_event_type_t;
 
 typedef struct {
@@ -19,6 +20,7 @@ typedef struct {
     uint8_t velocity;
     int16_t bend;
     uint8_t value;
+    uint8_t controller;
 } ble_midi_event_t;
 
 typedef void (*ble_midi_emit_fn)(const ble_midi_event_t *event, void *user);

@@ -52,6 +52,23 @@ typedef enum {
     CONTROL_OSC2_FINE,
     CONTROL_OSC1_WAVE,
     CONTROL_OSC2_WAVE,
+    CONTROL_PWM_WIDTH,
+    CONTROL_FILTER_CUTOFF,
+    CONTROL_FILTER_RESONANCE,
+    CONTROL_FILTER_MODE,
+    CONTROL_FILTER_ENV_AMOUNT,
+    CONTROL_FILTER_ATTACK,
+    CONTROL_FILTER_DECAY,
+    CONTROL_FILTER_SUSTAIN,
+    CONTROL_FILTER_RELEASE,
+    CONTROL_DRIVE_ENABLE,
+    CONTROL_DRIVE_AMOUNT,
+    CONTROL_FOLD_ENABLE,
+    CONTROL_FOLD_AMOUNT,
+    CONTROL_SYNC_ENABLE,
+    CONTROL_PITCH_DRIFT,
+    CONTROL_FILTER_DRIFT,
+    CONTROL_DRIFT_RATE,
     CONTROL_SUSTAIN,
 } control_type_t;
 
@@ -79,6 +96,7 @@ typedef struct {
     uint8_t harmonic_note;
     uint8_t harmonic_velocity;
     uint8_t harmonic_flags;
+    uint16_t harmonic_filter_env_q15;
 } audio_stats_t;
 
 static QueueHandle_t s_control_queue;
@@ -160,6 +178,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     if (harmonic_voice_active(voice)) {
         s_stats.harmonic_flags |= DRIFT_HARMONIC_FLAG_ACTIVE;
     }
+    s_stats.harmonic_filter_env_q15 = harmonic_voice_filter_env_q15(voice);
     portEXIT_CRITICAL(&s_stats_lock);
 }
 
@@ -292,6 +311,66 @@ static void audio_task(void *arg)
             case CONTROL_OSC2_WAVE:
                 harmonic_voice_set_osc2_wave(&harmonic, (uint8_t)msg.value);
                 break;
+            case CONTROL_PWM_WIDTH:
+                harmonic_voice_set_pwm_width_q15(&harmonic, msg.value);
+                break;
+            case CONTROL_FILTER_CUTOFF:
+                harmonic_voice_set_filter_cutoff_hz(&harmonic,
+                                                     (uint32_t)msg.value);
+                break;
+            case CONTROL_FILTER_RESONANCE:
+                harmonic_voice_set_filter_resonance_q15(&harmonic, msg.value);
+                break;
+            case CONTROL_FILTER_MODE:
+                harmonic_voice_set_filter_mode(&harmonic,
+                                               (uint8_t)msg.value);
+                break;
+            case CONTROL_FILTER_ENV_AMOUNT:
+                harmonic_voice_set_filter_env_amount_q15(&harmonic,
+                                                         msg.value);
+                break;
+            case CONTROL_FILTER_ATTACK:
+                harmonic_voice_set_filter_attack_ms(&harmonic,
+                                                    (uint32_t)msg.value);
+                break;
+            case CONTROL_FILTER_DECAY:
+                harmonic_voice_set_filter_decay_ms(&harmonic,
+                                                   (uint32_t)msg.value);
+                break;
+            case CONTROL_FILTER_SUSTAIN:
+                harmonic_voice_set_filter_sustain_q15(&harmonic, msg.value);
+                break;
+            case CONTROL_FILTER_RELEASE:
+                harmonic_voice_set_filter_release_ms(&harmonic,
+                                                     (uint32_t)msg.value);
+                break;
+            case CONTROL_DRIVE_ENABLE:
+                harmonic_voice_set_drive_enabled(&harmonic, msg.value != 0);
+                break;
+            case CONTROL_DRIVE_AMOUNT:
+                harmonic_voice_set_drive_amount_q15(&harmonic, msg.value);
+                break;
+            case CONTROL_FOLD_ENABLE:
+                harmonic_voice_set_fold_enabled(&harmonic, msg.value != 0);
+                break;
+            case CONTROL_FOLD_AMOUNT:
+                harmonic_voice_set_fold_amount_q15(&harmonic, msg.value);
+                break;
+            case CONTROL_SYNC_ENABLE:
+                harmonic_voice_set_sync_enabled(&harmonic, msg.value != 0);
+                break;
+            case CONTROL_PITCH_DRIFT:
+                harmonic_voice_set_pitch_drift_cents(&harmonic,
+                                                      (uint32_t)msg.value);
+                break;
+            case CONTROL_FILTER_DRIFT:
+                harmonic_voice_set_filter_drift_cents(&harmonic,
+                                                       (uint32_t)msg.value);
+                break;
+            case CONTROL_DRIFT_RATE:
+                harmonic_voice_set_drift_rate_millihz(&harmonic,
+                                                       (uint32_t)msg.value);
+                break;
             case CONTROL_SUSTAIN:
                 harmonic_voice_set_sustain(&harmonic, msg.value != 0);
                 break;
@@ -371,7 +450,7 @@ static void build_state(drift_state_t *state)
         avg_us = 65535u;
     }
 
-    state->schema = 2u;
+    state->schema = 3u;
     state->bpm = (uint16_t)stats.bpm;
     state->metronome_level_q15 = stats.metronome_level_q15;
     if (stats.transport_running) {
@@ -440,6 +519,37 @@ static void build_state(drift_state_t *state)
     state->osc2_fine_cents = stats.harmonic.osc2_fine_cents;
     state->osc2_wave = stats.harmonic.osc2_wave;
     state->pitch_bend = stats.harmonic.pitch_bend;
+    state->pwm_width_q15 = stats.harmonic.pwm_width_q15;
+    state->filter_mode = stats.harmonic.filter_mode;
+    state->drive_enabled = stats.harmonic.drive_enabled;
+    state->fold_enabled = stats.harmonic.fold_enabled;
+    state->sync_enabled = stats.harmonic.sync_enabled;
+    state->filter_cutoff_hz =
+        stats.harmonic.filter_cutoff_hz > 65535u
+            ? 65535u
+            : (uint16_t)stats.harmonic.filter_cutoff_hz;
+    state->filter_resonance_q15 =
+        (uint16_t)stats.harmonic.filter_resonance_q15;
+    state->filter_env_amount_q15 =
+        (int16_t)stats.harmonic.filter_env_amount_q15;
+    state->filter_attack_ms = stats.harmonic.filter_attack_ms > 65535u
+                                  ? 65535u
+                                  : (uint16_t)stats.harmonic.filter_attack_ms;
+    state->filter_decay_ms = stats.harmonic.filter_decay_ms > 65535u
+                                 ? 65535u
+                                 : (uint16_t)stats.harmonic.filter_decay_ms;
+    state->filter_sustain_q15 =
+        (uint16_t)stats.harmonic.filter_sustain_q15;
+    state->filter_release_ms =
+        stats.harmonic.filter_release_ms > 65535u
+            ? 65535u
+            : (uint16_t)stats.harmonic.filter_release_ms;
+    state->drive_amount_q15 = (uint16_t)stats.harmonic.drive_amount_q15;
+    state->fold_amount_q15 = (uint16_t)stats.harmonic.fold_amount_q15;
+    state->pitch_drift_cents = stats.harmonic.pitch_drift_cents;
+    state->filter_drift_cents = stats.harmonic.filter_drift_cents;
+    state->drift_rate_millihz = stats.harmonic.drift_rate_millihz;
+    state->filter_env_q15 = stats.harmonic_filter_env_q15;
 }
 
 static bool protocol_submit(const drift_command_t *command)
@@ -496,6 +606,40 @@ static bool protocol_submit(const drift_command_t *command)
         return queue_control(CONTROL_OSC1_WAVE, command->value);
     case DRIFT_PARAM_OSC2_WAVE:
         return queue_control(CONTROL_OSC2_WAVE, command->value);
+    case DRIFT_PARAM_PWM_WIDTH:
+        return queue_control(CONTROL_PWM_WIDTH, command->value);
+    case DRIFT_PARAM_FILTER_CUTOFF_HZ:
+        return queue_control(CONTROL_FILTER_CUTOFF, command->value);
+    case DRIFT_PARAM_FILTER_RESONANCE:
+        return queue_control(CONTROL_FILTER_RESONANCE, command->value);
+    case DRIFT_PARAM_FILTER_MODE:
+        return queue_control(CONTROL_FILTER_MODE, command->value);
+    case DRIFT_PARAM_FILTER_ENV_AMOUNT:
+        return queue_control(CONTROL_FILTER_ENV_AMOUNT, command->value);
+    case DRIFT_PARAM_FILTER_ATTACK_MS:
+        return queue_control(CONTROL_FILTER_ATTACK, command->value);
+    case DRIFT_PARAM_FILTER_DECAY_MS:
+        return queue_control(CONTROL_FILTER_DECAY, command->value);
+    case DRIFT_PARAM_FILTER_SUSTAIN:
+        return queue_control(CONTROL_FILTER_SUSTAIN, command->value);
+    case DRIFT_PARAM_FILTER_RELEASE_MS:
+        return queue_control(CONTROL_FILTER_RELEASE, command->value);
+    case DRIFT_PARAM_DRIVE_ENABLE:
+        return queue_control(CONTROL_DRIVE_ENABLE, command->value);
+    case DRIFT_PARAM_DRIVE_AMOUNT:
+        return queue_control(CONTROL_DRIVE_AMOUNT, command->value);
+    case DRIFT_PARAM_FOLD_ENABLE:
+        return queue_control(CONTROL_FOLD_ENABLE, command->value);
+    case DRIFT_PARAM_FOLD_AMOUNT:
+        return queue_control(CONTROL_FOLD_AMOUNT, command->value);
+    case DRIFT_PARAM_SYNC_ENABLE:
+        return queue_control(CONTROL_SYNC_ENABLE, command->value);
+    case DRIFT_PARAM_PITCH_DRIFT_CENTS:
+        return queue_control(CONTROL_PITCH_DRIFT, command->value);
+    case DRIFT_PARAM_FILTER_DRIFT_CENTS:
+        return queue_control(CONTROL_FILTER_DRIFT, command->value);
+    case DRIFT_PARAM_DRIFT_RATE_MILLIHZ:
+        return queue_control(CONTROL_DRIFT_RATE, command->value);
     default:
         return false;
     }
@@ -524,6 +668,15 @@ static void midi_event(const ble_midi_event_t *event)
     case BLE_MIDI_ALL_NOTES_OFF:
     case BLE_MIDI_ALL_SOUND_OFF:
         (void)queue_control(CONTROL_ALL_NOTES_OFF, 0);
+        break;
+    case BLE_MIDI_CONTROL_CHANGE:
+        if (event->controller == 71u) {
+            (void)queue_control(CONTROL_FILTER_RESONANCE,
+                                ((int32_t)event->value * 32767) / 127);
+        } else if (event->controller == 74u) {
+            (void)queue_control(CONTROL_FILTER_CUTOFF,
+                                20 + ((int32_t)event->value * 17980) / 127);
+        }
         break;
     }
 }
@@ -613,6 +766,21 @@ static void print_status(void)
                       32767u),
            (int)stats.harmonic.osc2_coarse, (int)stats.harmonic.osc2_fine_cents,
            (int)stats.harmonic.pitch_bend);
+    printf("filter: mode=%u cutoff=%u res=%u env=%u amount=%d "
+           "drive=%s/%u fold=%s/%u sync=%s drift=%u/%u rate=%u\r\n",
+           (unsigned)stats.harmonic.filter_mode,
+           (unsigned)stats.harmonic.filter_cutoff_hz,
+           (unsigned)stats.harmonic.filter_resonance_q15,
+           (unsigned)stats.harmonic_filter_env_q15,
+           (int)stats.harmonic.filter_env_amount_q15,
+           stats.harmonic.drive_enabled ? "on" : "off",
+           (unsigned)stats.harmonic.drive_amount_q15,
+           stats.harmonic.fold_enabled ? "on" : "off",
+           (unsigned)stats.harmonic.fold_amount_q15,
+           stats.harmonic.sync_enabled ? "on" : "off",
+           (unsigned)stats.harmonic.pitch_drift_cents,
+           (unsigned)stats.harmonic.filter_drift_cents,
+           (unsigned)stats.harmonic.drift_rate_millihz);
     printf("transport: %s bpm=%u beat=%llu clicks=%u pending=%u "
            "dropped=%u coalesced=%u level=%u tone=%s\r\n",
            stats.transport_running ? "playing" : "stopped",

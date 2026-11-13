@@ -188,6 +188,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <select id="osc1Wave" disabled>
             <option value="0">Sine</option>
             <option value="1">Triangle</option>
+            <option value="2">Saw</option>
+            <option value="3">Square/PWM</option>
           </select>
           <input id="osc1Level" type="range" min="0" max="100" step="1" value="70" disabled>
         </div>
@@ -199,6 +201,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <select id="osc2Wave" disabled>
             <option value="0">Sine</option>
             <option value="1">Triangle</option>
+            <option value="2">Saw</option>
+            <option value="3">Square/PWM</option>
           </select>
           <input id="osc2Level" type="range" min="0" max="100" step="1" value="50" disabled>
         </div>
@@ -210,6 +214,105 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
             <input id="osc2Fine" type="number" min="-100" max="100" step="1" value="0" disabled>
           </label>
         </div>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label for="pwm">Pulse width</label>
+          <output id="pwmOut">50%</output>
+        </div>
+        <input id="pwm" type="range" min="5" max="95" step="1" value="50" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label for="filterMode">Filter mode</label>
+          <select id="filterMode" disabled>
+            <option value="0">Low-pass</option>
+            <option value="1">Band-pass</option>
+            <option value="2">High-pass</option>
+          </select>
+        </div>
+        <div class="control-head" style="margin-top:10px">
+          <label for="filterCutoff">Cutoff</label>
+          <output id="filterCutoffOut">10000 Hz</output>
+        </div>
+        <input id="filterCutoff" type="range" min="0" max="100" step="1" value="91" disabled>
+        <div class="control-head" style="margin-top:10px">
+          <label for="filterResonance">Resonance</label>
+          <output id="filterResOut">27%</output>
+        </div>
+        <input id="filterResonance" type="range" min="0" max="100" step="1" value="27" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label for="filterEnvAmount">Filter env amount</label>
+          <output id="filterEnvAmountOut">0%</output>
+        </div>
+        <input id="filterEnvAmount" type="range" min="-100" max="100" step="1" value="0" disabled>
+        <div class="control-head" style="margin-top:10px">
+          <label for="filterAttack">Filter attack</label>
+          <output id="filterAttackOut">1200 ms</output>
+        </div>
+        <input id="filterAttack" type="range" min="0" max="100" step="1" value="76" disabled>
+        <div class="control-head" style="margin-top:10px">
+          <label for="filterDecay">Filter decay</label>
+          <output id="filterDecayOut">1600 ms</output>
+        </div>
+        <input id="filterDecay" type="range" min="0" max="100" step="1" value="79" disabled>
+        <div class="control-head" style="margin-top:10px">
+          <label for="filterSustain">Filter sustain</label>
+          <output id="filterSustainOut">37%</output>
+        </div>
+        <input id="filterSustain" type="range" min="0" max="100" step="1" value="37" disabled>
+        <div class="control-head" style="margin-top:10px">
+          <label for="filterRelease">Filter release</label>
+          <output id="filterReleaseOut">2500 ms</output>
+        </div>
+        <input id="filterRelease" type="range" min="0" max="100" step="1" value="85" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Character</label>
+          <output id="characterOut">Clean</output>
+        </div>
+        <div class="inline">
+          <label class="toggle"><input id="driveEnable" type="checkbox" disabled> Drive</label>
+          <label class="toggle"><input id="foldEnable" type="checkbox" disabled> Fold</label>
+          <label class="toggle"><input id="syncEnable" type="checkbox" disabled> Sync</label>
+        </div>
+        <div class="control-head" style="margin-top:10px">
+          <label for="driveAmount">Drive amount</label>
+          <output id="driveAmountOut">0%</output>
+        </div>
+        <input id="driveAmount" type="range" min="0" max="100" step="1" value="0" disabled>
+        <div class="control-head" style="margin-top:10px">
+          <label for="foldAmount">Fold amount</label>
+          <output id="foldAmountOut">0%</output>
+        </div>
+        <input id="foldAmount" type="range" min="0" max="100" step="1" value="0" disabled>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Drift</label>
+          <output id="driftOut">5 ct / 180 ct</output>
+        </div>
+        <div class="inline">
+          <label class="toggle">Pitch
+            <input id="pitchDrift" type="number" min="0" max="100" step="1" value="5" disabled>
+          </label>
+          <label class="toggle">Filter
+            <input id="filterDrift" type="number" min="0" max="4800" step="10" value="180" disabled>
+          </label>
+        </div>
+        <div class="control-head" style="margin-top:10px">
+          <label for="driftRate">Drift rate</label>
+          <output id="driftRateOut">0.080 Hz</output>
+        </div>
+        <input id="driftRate" type="range" min="10" max="2000" step="10" value="80" disabled>
       </div>
 
       <div class="control">
@@ -259,11 +362,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 2;
+  const VERSION = 3;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
-  const MAX_PAYLOAD = 96;
-  const STATE_SIZE = 96;
+  const MAX_PAYLOAD = 192;
+  const STATE_SIZE = 160;
   const SAMPLE_RATE = 44100;
 
   const OP = Object.freeze({
@@ -295,6 +398,23 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     OSC2_FINE_CENTS: 0x0207,
     OSC1_WAVE: 0x0208,
     OSC2_WAVE: 0x0209,
+    PWM_WIDTH: 0x020a,
+    FILTER_CUTOFF_HZ: 0x020b,
+    FILTER_RESONANCE: 0x020c,
+    FILTER_MODE: 0x020d,
+    FILTER_ENV_AMOUNT: 0x020e,
+    FILTER_ATTACK_MS: 0x020f,
+    FILTER_DECAY_MS: 0x0210,
+    FILTER_SUSTAIN: 0x0211,
+    FILTER_RELEASE_MS: 0x0212,
+    DRIVE_ENABLE: 0x0213,
+    DRIVE_AMOUNT: 0x0214,
+    FOLD_ENABLE: 0x0215,
+    FOLD_AMOUNT: 0x0216,
+    SYNC_ENABLE: 0x0217,
+    PITCH_DRIFT_CENTS: 0x0218,
+    FILTER_DRIFT_CENTS: 0x0219,
+    DRIFT_RATE_MILLIHZ: 0x021a,
   });
 
   const FLAGS = Object.freeze({
@@ -477,6 +597,24 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     view.setInt16(91, state.osc2FineCents ?? 0, true);
     view.setUint8(93, state.osc2Wave ?? 0);
     view.setInt16(94, state.pitchBend ?? 0, true);
+    writeU16(view, 96, state.pwmWidth ?? 16384);
+    view.setUint8(98, state.filterMode ?? 0);
+    view.setUint8(99, state.driveEnabled ?? 0);
+    view.setUint8(100, state.foldEnabled ?? 0);
+    view.setUint8(101, state.syncEnabled ?? 0);
+    writeU16(view, 102, state.filterCutoffHz ?? 10000);
+    writeU16(view, 104, state.filterResonance ?? 9000);
+    view.setInt16(106, state.filterEnvAmount ?? 0, true);
+    writeU16(view, 108, state.filterAttackMs ?? 1200);
+    writeU16(view, 110, state.filterDecayMs ?? 1600);
+    writeU16(view, 112, state.filterSustain ?? 12000);
+    writeU16(view, 114, state.filterReleaseMs ?? 2500);
+    writeU16(view, 116, state.driveAmount ?? 0);
+    writeU16(view, 118, state.foldAmount ?? 0);
+    writeU16(view, 120, state.pitchDriftCents ?? 5);
+    writeU16(view, 122, state.filterDriftCents ?? 180);
+    writeU16(view, 124, state.driftRateMillihz ?? 80);
+    writeU16(view, 126, state.filterEnv ?? 0);
     return new Uint8Array(buffer);
   }
 
@@ -526,6 +664,24 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       osc2FineCents: view.getInt16(91, true),
       osc2Wave: view.getUint8(93),
       pitchBend: view.getInt16(94, true),
+      pwmWidth: view.getUint16(96, true),
+      filterMode: view.getUint8(98),
+      driveEnabled: view.getUint8(99),
+      foldEnabled: view.getUint8(100),
+      syncEnabled: view.getUint8(101),
+      filterCutoffHz: view.getUint16(102, true),
+      filterResonance: view.getUint16(104, true),
+      filterEnvAmount: view.getInt16(106, true),
+      filterAttackMs: view.getUint16(108, true),
+      filterDecayMs: view.getUint16(110, true),
+      filterSustain: view.getUint16(112, true),
+      filterReleaseMs: view.getUint16(114, true),
+      driveAmount: view.getUint16(116, true),
+      foldAmount: view.getUint16(118, true),
+      pitchDriftCents: view.getUint16(120, true),
+      filterDriftCents: view.getUint16(122, true),
+      driftRateMillihz: view.getUint16(124, true),
+      filterEnv: view.getUint16(126, true),
     };
   }
 
@@ -777,7 +933,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   }
 
   function waveName(wave) {
-    return wave === 1 ? "Triangle" : "Sine";
+    if (wave === 1) return "Triangle";
+    if (wave === 2) return "Saw";
+    if (wave === 3) return "Square/PWM";
+    return "Sine";
   }
 
   function diagnosticGroups(state) {
@@ -916,6 +1075,36 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     osc2Coarse: document.getElementById("osc2Coarse"),
     osc2Fine: document.getElementById("osc2Fine"),
     osc2Out: document.getElementById("osc2Out"),
+    pwm: document.getElementById("pwm"),
+    pwmOut: document.getElementById("pwmOut"),
+    filterMode: document.getElementById("filterMode"),
+    filterCutoff: document.getElementById("filterCutoff"),
+    filterCutoffOut: document.getElementById("filterCutoffOut"),
+    filterResonance: document.getElementById("filterResonance"),
+    filterResOut: document.getElementById("filterResOut"),
+    filterEnvAmount: document.getElementById("filterEnvAmount"),
+    filterEnvAmountOut: document.getElementById("filterEnvAmountOut"),
+    filterAttack: document.getElementById("filterAttack"),
+    filterAttackOut: document.getElementById("filterAttackOut"),
+    filterDecay: document.getElementById("filterDecay"),
+    filterDecayOut: document.getElementById("filterDecayOut"),
+    filterSustain: document.getElementById("filterSustain"),
+    filterSustainOut: document.getElementById("filterSustainOut"),
+    filterRelease: document.getElementById("filterRelease"),
+    filterReleaseOut: document.getElementById("filterReleaseOut"),
+    driveEnable: document.getElementById("driveEnable"),
+    foldEnable: document.getElementById("foldEnable"),
+    syncEnable: document.getElementById("syncEnable"),
+    driveAmount: document.getElementById("driveAmount"),
+    driveAmountOut: document.getElementById("driveAmountOut"),
+    foldAmount: document.getElementById("foldAmount"),
+    foldAmountOut: document.getElementById("foldAmountOut"),
+    pitchDrift: document.getElementById("pitchDrift"),
+    filterDrift: document.getElementById("filterDrift"),
+    driftOut: document.getElementById("driftOut"),
+    driftRate: document.getElementById("driftRate"),
+    driftRateOut: document.getElementById("driftRateOut"),
+    characterOut: document.getElementById("characterOut"),
     bend: document.getElementById("bend"),
     bendOut: document.getElementById("bendOut"),
     tempo: document.getElementById("tempo"),
@@ -959,7 +1148,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.play, ui.stop, ui.tempo, ui.tempoNumber, ui.level, ui.tone, ui.requestState,
       ui.droneHold, ui.octave, ui.velocity, ui.allNotes, ui.harmonicLevel, ui.pan,
       ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Level,
-      ui.osc2Coarse, ui.osc2Fine, ui.bend,
+      ui.osc2Coarse, ui.osc2Fine, ui.pwm, ui.filterMode, ui.filterCutoff,
+      ui.filterResonance, ui.filterEnvAmount, ui.filterAttack, ui.filterDecay,
+      ui.filterSustain, ui.filterRelease, ui.driveEnable, ui.foldEnable,
+      ui.syncEnable, ui.driveAmount, ui.foldAmount, ui.pitchDrift,
+      ui.filterDrift, ui.driftRate, ui.bend,
     ]) {
       element.disabled = !enabled;
     }
@@ -983,6 +1176,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   function msToSlider(ms) {
     const value = Math.max(1, Math.min(20000, Number(ms) || 1));
     return Math.round((Math.log(value) / Math.log(20000)) * 100);
+  }
+
+  function hzToSlider(hz) {
+    const value = Math.max(20, Math.min(18000, Number(hz) || 20));
+    return Math.round((Math.log(value / 20) / Math.log(900)) * 100);
+  }
+
+  function sliderToHz(value) {
+    const position = Math.max(0, Math.min(100, Number(value) || 0));
+    return Math.round(20 * Math.pow(900, position / 100));
   }
 
   function setIfIdle(element, value) {
@@ -1098,6 +1301,40 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.osc1Out.textContent = `${Core.waveName(state.osc1Wave)} · ${Core.levelPercent(state.osc1Level)}%`;
     ui.osc2Out.textContent = `${Core.waveName(state.osc2Wave)} · ${Core.levelPercent(state.osc2Level)}% · ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct`;
     setIfIdle(ui.bend, Math.round((state.pitchBend / 8192) * 100));
+    setIfIdle(ui.pwm, Math.round((state.pwmWidth / 32767) * 100));
+    ui.pwmOut.textContent = `${Math.round((state.pwmWidth / 32767) * 100)}%`;
+    setIfIdle(ui.filterMode, state.filterMode);
+    setIfIdle(ui.filterCutoff, hzToSlider(state.filterCutoffHz));
+    ui.filterCutoffOut.textContent = `${state.filterCutoffHz} Hz`;
+    setIfIdle(ui.filterResonance, Math.round((state.filterResonance / 32767) * 100));
+    ui.filterResOut.textContent = `${Math.round((state.filterResonance / 32767) * 100)}%`;
+    setIfIdle(ui.filterEnvAmount, Math.round((state.filterEnvAmount / 32768) * 100));
+    ui.filterEnvAmountOut.textContent = `${Math.round((state.filterEnvAmount / 32768) * 100)}%`;
+    setIfIdle(ui.filterAttack, msToSlider(state.filterAttackMs));
+    ui.filterAttackOut.textContent = `${state.filterAttackMs} ms`;
+    setIfIdle(ui.filterDecay, msToSlider(state.filterDecayMs));
+    ui.filterDecayOut.textContent = `${state.filterDecayMs} ms`;
+    setIfIdle(ui.filterSustain, Math.round((state.filterSustain / 32767) * 100));
+    ui.filterSustainOut.textContent = `${Math.round((state.filterSustain / 32767) * 100)}%`;
+    setIfIdle(ui.filterRelease, msToSlider(state.filterReleaseMs));
+    ui.filterReleaseOut.textContent = `${state.filterReleaseMs} ms`;
+    ui.driveEnable.checked = Boolean(state.driveEnabled);
+    ui.foldEnable.checked = Boolean(state.foldEnabled);
+    ui.syncEnable.checked = Boolean(state.syncEnabled);
+    setIfIdle(ui.driveAmount, Math.round((state.driveAmount / 32767) * 100));
+    ui.driveAmountOut.textContent = `${Math.round((state.driveAmount / 32767) * 100)}%`;
+    setIfIdle(ui.foldAmount, Math.round((state.foldAmount / 32767) * 100));
+    ui.foldAmountOut.textContent = `${Math.round((state.foldAmount / 32767) * 100)}%`;
+    setIfIdle(ui.pitchDrift, state.pitchDriftCents);
+    setIfIdle(ui.filterDrift, state.filterDriftCents);
+    ui.driftOut.textContent = `${state.pitchDriftCents} ct / ${state.filterDriftCents} ct`;
+    setIfIdle(ui.driftRate, state.driftRateMillihz);
+    ui.driftRateOut.textContent = `${(state.driftRateMillihz / 1000).toFixed(3)} Hz`;
+    ui.characterOut.textContent = [
+      state.driveEnabled ? "Drive" : "",
+      state.foldEnabled ? "Fold" : "",
+      state.syncEnabled ? "Sync" : "",
+    ].filter(Boolean).join(" + ") || "Clean";
     ui.bendOut.textContent = `${((state.pitchBend / 8192) * 2).toFixed(2)} st`;
     refreshNotePads();
 
@@ -1488,6 +1725,90 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${value >= 0 ? "+" : ""}${value} ct`;
     sendAction(() => client.setParam(Core.PARAM.OSC2_FINE_CENTS, value));
   });
+  ui.pwm.addEventListener("input", () => {
+    const percent = Number(ui.pwm.value);
+    ui.pwmOut.textContent = `${percent}%`;
+    sendParam(Core.PARAM.PWM_WIDTH, Math.round((percent * 32767) / 100), "pwm");
+  });
+  ui.filterMode.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.FILTER_MODE, Number(ui.filterMode.value)));
+  });
+  ui.filterCutoff.addEventListener("input", () => {
+    const hz = sliderToHz(ui.filterCutoff.value);
+    ui.filterCutoffOut.textContent = `${hz} Hz`;
+    sendParam(Core.PARAM.FILTER_CUTOFF_HZ, hz, "filterCutoff");
+  });
+  ui.filterResonance.addEventListener("input", () => {
+    const percent = Number(ui.filterResonance.value);
+    ui.filterResOut.textContent = `${percent}%`;
+    sendParam(Core.PARAM.FILTER_RESONANCE, Math.round((percent * 32767) / 100), "filterResonance");
+  });
+  ui.filterEnvAmount.addEventListener("input", () => {
+    const percent = Number(ui.filterEnvAmount.value);
+    ui.filterEnvAmountOut.textContent = `${percent}%`;
+    sendParam(Core.PARAM.FILTER_ENV_AMOUNT, Math.round((percent * 32767) / 100), "filterEnvAmount");
+  });
+  ui.filterAttack.addEventListener("input", () => {
+    const ms = sliderToMs(ui.filterAttack.value);
+    ui.filterAttackOut.textContent = `${ms} ms`;
+    sendParam(Core.PARAM.FILTER_ATTACK_MS, ms, "filterAttack");
+  });
+  ui.filterDecay.addEventListener("input", () => {
+    const ms = sliderToMs(ui.filterDecay.value);
+    ui.filterDecayOut.textContent = `${ms} ms`;
+    sendParam(Core.PARAM.FILTER_DECAY_MS, ms, "filterDecay");
+  });
+  ui.filterSustain.addEventListener("input", () => {
+    const percent = Number(ui.filterSustain.value);
+    ui.filterSustainOut.textContent = `${percent}%`;
+    sendParam(Core.PARAM.FILTER_SUSTAIN, Math.round((percent * 32767) / 100), "filterSustain");
+  });
+  ui.filterRelease.addEventListener("input", () => {
+    const ms = sliderToMs(ui.filterRelease.value);
+    ui.filterReleaseOut.textContent = `${ms} ms`;
+    sendParam(Core.PARAM.FILTER_RELEASE_MS, ms, "filterRelease");
+  });
+  function updateCharacter() {
+    ui.characterOut.textContent = [ui.driveEnable.checked ? "Drive" : "", ui.foldEnable.checked ? "Fold" : "", ui.syncEnable.checked ? "Sync" : ""].filter(Boolean).join(" + ") || "Clean";
+  }
+  ui.driveEnable.addEventListener("change", () => {
+    updateCharacter();
+    sendAction(() => client.setParam(Core.PARAM.DRIVE_ENABLE, ui.driveEnable.checked ? 1 : 0));
+  });
+  ui.foldEnable.addEventListener("change", () => {
+    updateCharacter();
+    sendAction(() => client.setParam(Core.PARAM.FOLD_ENABLE, ui.foldEnable.checked ? 1 : 0));
+  });
+  ui.syncEnable.addEventListener("change", () => {
+    updateCharacter();
+    sendAction(() => client.setParam(Core.PARAM.SYNC_ENABLE, ui.syncEnable.checked ? 1 : 0));
+  });
+  ui.driveAmount.addEventListener("input", () => {
+    const percent = Number(ui.driveAmount.value);
+    ui.driveAmountOut.textContent = `${percent}%`;
+    sendParam(Core.PARAM.DRIVE_AMOUNT, Math.round((percent * 32767) / 100), "driveAmount");
+  });
+  ui.foldAmount.addEventListener("input", () => {
+    const percent = Number(ui.foldAmount.value);
+    ui.foldAmountOut.textContent = `${percent}%`;
+    sendParam(Core.PARAM.FOLD_AMOUNT, Math.round((percent * 32767) / 100), "foldAmount");
+  });
+  function updateDrift() {
+    const pitch = Math.max(0, Math.min(100, Math.round(Number(ui.pitchDrift.value) || 0)));
+    const filter = Math.max(0, Math.min(4800, Math.round(Number(ui.filterDrift.value) || 0)));
+    ui.pitchDrift.value = String(pitch);
+    ui.filterDrift.value = String(filter);
+    ui.driftOut.textContent = `${pitch} ct / ${filter} ct`;
+    sendAction(() => client.setParam(Core.PARAM.PITCH_DRIFT_CENTS, pitch));
+    sendAction(() => client.setParam(Core.PARAM.FILTER_DRIFT_CENTS, filter));
+  }
+  ui.pitchDrift.addEventListener("change", updateDrift);
+  ui.filterDrift.addEventListener("change", updateDrift);
+  ui.driftRate.addEventListener("input", () => {
+    const millihz = Number(ui.driftRate.value);
+    ui.driftRateOut.textContent = `${(millihz / 1000).toFixed(3)} Hz`;
+    sendParam(Core.PARAM.DRIFT_RATE_MILLIHZ, millihz, "driftRate");
+  });
   ui.bend.addEventListener("input", () => {
     const bend = Math.round((Number(ui.bend.value) / 100) * 8192);
     ui.bendOut.textContent = `${((bend / 8192) * 2).toFixed(2)} st`;
@@ -1554,4 +1875,3 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 </script>
 </body>
 </html>
-
