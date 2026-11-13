@@ -223,6 +223,20 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             if (value < 30 || value > 300) {
                 return DRIFT_RESULT_RANGE;
             }
+        } else if (param == DRIFT_PARAM_VARIATION_SELECT) {
+            if (value < 0 || value >= 4) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_VARIATION_MODE) {
+            if (value < 0 || value > 1) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_VARIATION_PROBABILITY) {
+            if (value < 0 || value > 100) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_VARIATION_SEED) {
+            (void)value;
         } else if (param >= DRIFT_LANE_PARAM_BASE &&
                    param < DRIFT_LANE_PARAM_BASE +
                                DRIFT_LANE_COUNT * DRIFT_LANE_PARAM_STRIDE) {
@@ -1197,8 +1211,20 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
             state->delay_mod_rate_millihz);
     put_u16(out + DRIFT_DELAY_STATE_BASE + 20u, state->delay_samples);
     out[DRIFT_DELAY_STATE_BASE + 22u] = state->delay_flags;
-    for (uint8_t i = 0u; i < 41u; ++i) {
+    for (uint8_t i = 0u; i < 17u; ++i) {
         out[DRIFT_DELAY_STATE_BASE + 23u + i] = state->delay_reserved[i];
+    }
+    out[DRIFT_VARIATION_STATE_BASE] = state->variation_active;
+    out[DRIFT_VARIATION_STATE_BASE + 1u] = state->variation_requested;
+    out[DRIFT_VARIATION_STATE_BASE + 2u] = state->variation_mode;
+    out[DRIFT_VARIATION_STATE_BASE + 3u] = state->variation_probability;
+    put_u32(out + DRIFT_VARIATION_STATE_BASE + 4u, state->variation_seed);
+    put_u32(out + DRIFT_VARIATION_STATE_BASE + 8u, state->variation_draws);
+    put_u32(out + DRIFT_VARIATION_STATE_BASE + 12u,
+            state->variation_switches);
+    for (uint8_t i = 0u; i < 8u; ++i) {
+        out[DRIFT_VARIATION_STATE_BASE + 16u + i] =
+            state->variation_reserved[i];
     }
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
@@ -1389,9 +1415,23 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     state->delay_samples =
         get_u16(payload + DRIFT_DELAY_STATE_BASE + 20u);
     state->delay_flags = payload[DRIFT_DELAY_STATE_BASE + 22u];
-    for (uint8_t i = 0u; i < 41u; ++i) {
+    for (uint8_t i = 0u; i < 17u; ++i) {
         state->delay_reserved[i] =
             payload[DRIFT_DELAY_STATE_BASE + 23u + i];
+    }
+    state->variation_active = payload[DRIFT_VARIATION_STATE_BASE];
+    state->variation_requested = payload[DRIFT_VARIATION_STATE_BASE + 1u];
+    state->variation_mode = payload[DRIFT_VARIATION_STATE_BASE + 2u];
+    state->variation_probability =
+        payload[DRIFT_VARIATION_STATE_BASE + 3u];
+    state->variation_seed = get_u32(payload + DRIFT_VARIATION_STATE_BASE + 4u);
+    state->variation_draws =
+        get_u32(payload + DRIFT_VARIATION_STATE_BASE + 8u);
+    state->variation_switches =
+        get_u32(payload + DRIFT_VARIATION_STATE_BASE + 12u);
+    for (uint8_t i = 0u; i < 8u; ++i) {
+        state->variation_reserved[i] =
+            payload[DRIFT_VARIATION_STATE_BASE + 16u + i];
     }
     return true;
 }

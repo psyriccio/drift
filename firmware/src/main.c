@@ -26,6 +26,7 @@
 #include "audio/harmonic_voice.h"
 #include "audio/i2s_out.h"
 #include "audio/metronome.h"
+#include "audio/pattern_variation.h"
 #include "audio/percussion.h"
 #include "audio/sequencer.h"
 #include "audio/texture.h"
@@ -130,6 +131,10 @@ typedef enum {
     CONTROL_DELAY_WET,
     CONTROL_DELAY_MOD_DEPTH,
     CONTROL_DELAY_MOD_RATE,
+    CONTROL_VARIATION_SELECT,
+    CONTROL_VARIATION_MODE,
+    CONTROL_VARIATION_PROBABILITY,
+    CONTROL_VARIATION_SEED,
 } control_type_t;
 
 typedef struct {
@@ -198,6 +203,13 @@ typedef struct {
     uint8_t percussion_lane_step[PERCUSSION_LANE_COUNT];
     uint8_t percussion_lane_flags[PERCUSSION_LANE_COUNT];
     delay_state_t delay_state;
+    uint8_t variation_active;
+    uint8_t variation_requested;
+    uint8_t variation_mode;
+    uint8_t variation_probability;
+    uint32_t variation_seed;
+    uint32_t variation_draws;
+    uint32_t variation_switches;
 } audio_stats_t;
 
 static QueueHandle_t s_control_queue;
@@ -209,11 +221,18 @@ static TaskHandle_t s_audio_task;
 static TaskHandle_t s_serial_task;
 static TaskHandle_t s_diag_task;
 static TaskHandle_t s_link_task;
-static sequencer_pattern_t s_patterns[SEQUENCER_LANE_COUNT];
-static texture_pattern_t s_texture_patterns[TEXTURE_LANE_COUNT];
-static percussion_pattern_t s_percussion_patterns[PERCUSSION_LANE_COUNT];
+static pattern_variation_set_t s_variations;
 static portMUX_TYPE s_pattern_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_pattern_version;
+
+static pattern_variation_t *active_variation(void)
+{
+    return &s_variations.variations[s_variations.active];
+}
+
+#define s_patterns (active_variation()->sequence)
+#define s_texture_patterns (active_variation()->texture)
+#define s_percussion_patterns (active_variation()->percussion)
 
 static unsigned stack_hwm(TaskHandle_t task)
 {
@@ -265,15 +284,7 @@ static void clear_note_map(int8_t *map)
 static void patterns_init(void)
 {
     portENTER_CRITICAL(&s_pattern_lock);
-    for (uint8_t i = 0u; i < SEQUENCER_LANE_COUNT; ++i) {
-        sequencer_pattern_init(&s_patterns[i]);
-    }
-    for (uint8_t i = 1u; i < SEQUENCER_LANE_COUNT; ++i) {
-        s_patterns[i].enabled = false;
-    }
-    for (uint8_t i = 0u; i < PERCUSSION_LANE_COUNT; ++i) {
-        percussion_pattern_init(&s_percussion_patterns[i]);
-    }
+    pattern_variation_set_init(&s_variations);
     ++s_pattern_version;
     portEXIT_CRITICAL(&s_pattern_lock);
 }
@@ -628,7 +639,23 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
                           const transport_t *transport,
                           const event_queue_t *events)
 {
+    portENTER_CRITICAL(&s_pattern_lock);
+    uint8_t variation_active = s_variations.active;
+    uint8_t variation_requested = s_variations.requested;
+    uint8_t variation_mode = s_variations.mode;
+    uint8_t variation_probability = s_variations.probability;
+    uint32_t variation_seed = s_variations.seed;
+    uint32_t variation_draws = s_variations.draw_count;
+    uint32_t variation_switches = s_variations.switch_count;
+    portEXIT_CRITICAL(&s_pattern_lock);
     portENTER_CRITICAL(&s_stats_lock);
+    s_stats.variation_active = variation_active;
+    s_stats.variation_requested = variation_requested;
+    s_stats.variation_mode = variation_mode;
+    s_stats.variation_probability = variation_probability;
+    s_stats.variation_seed = variation_seed;
+    s_stats.variation_draws = variation_draws;
+    s_stats.variation_switches = variation_switches;
     s_stats.sample_counter = sample_counter;
     s_stats.render_us_total = render_us_total;
     s_stats.blocks = blocks;
@@ -823,6 +850,9 @@ static void audio_task(void *arg)
     uint16_t percussion_fx_send[PERCUSSION_VOICE_COUNT] = {0};
     static int16_t delay_block[DRIFT_BLOCK_SAMPLES];
     uint32_t lane_version = 0xffffffffu;
+    uint8_t variation_switch_target = PATTERN_VARIATION_NONE;
+    bool variation_switch_due = false;
+    bool variation_restart = false;
 
     transport_t transport;
     transport_init(&transport, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
@@ -842,6 +872,35 @@ static void audio_task(void *arg)
     for (;;) {
         uint64_t block_start = audio_clock_frames(&clock);
 
+        if (variation_switch_due) {
+            uint8_t target = variation_switch_target;
+            variation_switch_target = PATTERN_VARIATION_NONE;
+            variation_switch_due = false;
+            bool switched = false;
+            portENTER_CRITICAL(&s_pattern_lock);
+            if (target < PATTERN_VARIATION_COUNT &&
+                target != s_variations.active) {
+                switched = pattern_variation_activate(&s_variations, target);
+                if (switched) {
+                    ++s_pattern_version;
+                }
+            }
+            portEXIT_CRITICAL(&s_pattern_lock);
+            if (switched) {
+                pattern_variation_clear_events(&s_events, block_start);
+                sequencer_lane_release(&lane, &harmonic);
+                sequencer_lane_release(&lane2, &harmonic);
+                for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
+                    texture_engine_lane_release(&texture, i);
+                }
+                for (uint8_t i = 0u; i < PERCUSSION_LANE_COUNT; ++i) {
+                    percussion_engine_release_voice(&percussion, i);
+                }
+                lane_version = 0xffffffffu;
+                variation_restart = true;
+            }
+        }
+
         uint32_t pattern_version;
         portENTER_CRITICAL(&s_pattern_lock);
         pattern_version = s_pattern_version;
@@ -853,6 +912,10 @@ static void audio_task(void *arg)
             portEXIT_CRITICAL(&s_pattern_lock);
             sequencer_lane_set_pattern(&lane, &pattern, block_start,
                                        transport_running(&transport));
+            if (variation_restart && pattern.enabled &&
+                transport_running(&transport)) {
+                sequencer_lane_start(&lane, block_start);
+            }
             if (!pattern.enabled) {
                 event_queue_remove_type_target_from(
                     &s_events, EVENT_SEQ_TICK, 0u, block_start);
@@ -866,6 +929,10 @@ static void audio_task(void *arg)
             portEXIT_CRITICAL(&s_pattern_lock);
             sequencer_lane_set_pattern(&lane2, &pattern2, block_start,
                                        transport_running(&transport));
+            if (variation_restart && pattern2.enabled &&
+                transport_running(&transport)) {
+                sequencer_lane_start(&lane2, block_start);
+            }
             if (!pattern2.enabled) {
                 event_queue_remove_type_target_from(
                     &s_events, EVENT_SEQ_TICK, 7u, block_start);
@@ -883,6 +950,10 @@ static void audio_task(void *arg)
                 sequencer_lane_set_pattern(&texture_lanes[i],
                                            &texture_setting, block_start,
                                            transport_running(&transport));
+                if (variation_restart && texture_setting.enabled &&
+                    transport_running(&transport)) {
+                    sequencer_lane_start(&texture_lanes[i], block_start);
+                }
                 if (!texture_setting.enabled) {
                     event_queue_remove_type_target_from(
                         &s_events, EVENT_SEQ_TICK, (uint16_t)(1u + i),
@@ -903,6 +974,10 @@ static void audio_task(void *arg)
                 sequencer_lane_set_pattern(&percussion_lanes[i],
                                            &percussion_setting, block_start,
                                            transport_running(&transport));
+                if (variation_restart && percussion_setting.enabled &&
+                    transport_running(&transport)) {
+                    sequencer_lane_start(&percussion_lanes[i], block_start);
+                }
                 if (!percussion_setting.enabled) {
                     event_queue_remove_type_target_from(
                         &s_events, EVENT_SEQ_TICK, (uint16_t)(3u + i),
@@ -913,6 +988,7 @@ static void audio_task(void *arg)
                 }
             }
             lane_version = pattern_version;
+            variation_restart = false;
         }
 
         control_msg_t msg;
@@ -1415,6 +1491,35 @@ static void audio_task(void *arg)
                 delay_engine_set_mod_rate_millihz(&delay,
                                                   (uint32_t)msg.value);
                 break;
+            case CONTROL_VARIATION_SELECT:
+                if (transport_running(&transport)) {
+                    portENTER_CRITICAL(&s_pattern_lock);
+                    (void)pattern_variation_request(
+                        &s_variations, (uint8_t)msg.value);
+                    portEXIT_CRITICAL(&s_pattern_lock);
+                } else {
+                    variation_switch_target = (uint8_t)msg.value;
+                    variation_switch_due = true;
+                }
+                break;
+            case CONTROL_VARIATION_MODE:
+                portENTER_CRITICAL(&s_pattern_lock);
+                (void)pattern_variation_set_mode(&s_variations,
+                                                 (uint8_t)msg.value);
+                portEXIT_CRITICAL(&s_pattern_lock);
+                break;
+            case CONTROL_VARIATION_PROBABILITY:
+                portENTER_CRITICAL(&s_pattern_lock);
+                (void)pattern_variation_set_probability(
+                    &s_variations, (uint8_t)msg.value);
+                portEXIT_CRITICAL(&s_pattern_lock);
+                break;
+            case CONTROL_VARIATION_SEED:
+                portENTER_CRITICAL(&s_pattern_lock);
+                pattern_variation_set_seed(&s_variations,
+                                           (uint32_t)msg.value);
+                portEXIT_CRITICAL(&s_pattern_lock);
+                break;
             }
         }
 
@@ -1567,9 +1672,20 @@ static void audio_task(void *arg)
             while (click_index < due_count &&
                    due[click_index].sample_time <= block_start + i) {
                 if (due[click_index].type == EVENT_METRONOME) {
-                    metronome_trigger(&metronome,
-                                      due[click_index].value != 0);
+                    bool downbeat = due[click_index].value != 0;
+                    metronome_trigger(&metronome, downbeat);
                     ++click_count;
+                    if (downbeat) {
+                        uint8_t target;
+                        portENTER_CRITICAL(&s_pattern_lock);
+                        target = pattern_variation_decide_downbeat(
+                            &s_variations);
+                        portEXIT_CRITICAL(&s_pattern_lock);
+                        if (target != PATTERN_VARIATION_NONE) {
+                            variation_switch_target = target;
+                            variation_switch_due = true;
+                        }
+                    }
                 }
                 ++click_index;
             }
@@ -1851,6 +1967,13 @@ static void build_state(drift_state_t *state)
     state->delay_mod_rate_millihz = stats.delay_state.mod_rate_millihz;
     state->delay_samples = stats.delay_state.delay_samples;
     state->delay_flags = stats.delay_state.flags;
+    state->variation_active = stats.variation_active;
+    state->variation_requested = stats.variation_requested;
+    state->variation_mode = stats.variation_mode;
+    state->variation_probability = stats.variation_probability;
+    state->variation_seed = stats.variation_seed;
+    state->variation_draws = stats.variation_draws;
+    state->variation_switches = stats.variation_switches;
 }
 
 static bool protocol_submit(const drift_command_t *command)
@@ -2114,6 +2237,14 @@ static bool protocol_submit(const drift_command_t *command)
         return queue_control(CONTROL_DELAY_MOD_DEPTH, command->value);
     case DRIFT_PARAM_DELAY_MOD_RATE_MILLIHZ:
         return queue_control(CONTROL_DELAY_MOD_RATE, command->value);
+    case DRIFT_PARAM_VARIATION_SELECT:
+        return queue_control(CONTROL_VARIATION_SELECT, command->value);
+    case DRIFT_PARAM_VARIATION_MODE:
+        return queue_control(CONTROL_VARIATION_MODE, command->value);
+    case DRIFT_PARAM_VARIATION_PROBABILITY:
+        return queue_control(CONTROL_VARIATION_PROBABILITY, command->value);
+    case DRIFT_PARAM_VARIATION_SEED:
+        return queue_control(CONTROL_VARIATION_SEED, command->value);
     default:
         return false;
     }

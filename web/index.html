@@ -55,6 +55,8 @@ button.primary { border-color: #3b7f70; background: #173b34; color: #c9fff1; }
 button.accent { border-color: #7256a4; background: #2a2140; color: #e9dcff; }
 button.danger { border-color: #7b3b3b; background: #351b1b; color: #ffdada; }
 button.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.pending { border-color: var(--accent-2); box-shadow: inset 0 0 0 2px var(--accent-2); }
+#variationButtons button { min-width: 44px; font-weight: 700; }
 .grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr); gap: 18px; }
 .panel {
   background: linear-gradient(180deg, #171c21, #111519);
@@ -133,6 +135,26 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       <div class="transport">
         <button id="play" disabled>Play</button>
         <button id="stop" disabled>Stop</button>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Pattern variation</label>
+          <output id="variationStatus">A active</output>
+        </div>
+        <div id="variationButtons" class="inline"></div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Mode
+            <select id="variationMode" disabled>
+              <option value="0" selected>Manual</option>
+              <option value="1">Probability</option>
+            </select>
+          </label>
+          <label class="toggle">Switch chance <input id="variationProbability" type="number" min="0" max="100" step="1" value="25" disabled></label>
+          <label class="toggle">Seed <input id="variationSeed" type="number" min="0" max="4294967295" step="1" value="0" disabled></label>
+          <button id="variationSeedRandomize" disabled>Randomize seed</button>
+        </div>
+        <p class="hint">A/B/C/D store independent copies of all eight sequencer lanes, both Texture lanes and all four Percussion lanes. While playing, a manual selection waits for the next bar; while stopped it applies immediately. Probability mode chooses bounded, seeded A/B/C/D changes at bar downbeats. Lane edits always affect the active variation.</p>
       </div>
 
       <div class="control">
@@ -812,7 +834,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 11;
+  const VERSION = 12;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 576;
@@ -915,6 +937,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     DELAY_WET: 0x0608,
     DELAY_MOD_DEPTH_MS: 0x0609,
     DELAY_MOD_RATE_MILLIHZ: 0x060a,
+    VARIATION_SELECT: 0x0700,
+    VARIATION_MODE: 0x0701,
+    VARIATION_PROBABILITY: 0x0702,
+    VARIATION_SEED: 0x0703,
   });
 
   const FLAGS = Object.freeze({
@@ -1029,6 +1055,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ACTIVE: 0x01,
   });
   const DELAY_STATE_BASE = 512;
+  const VARIATION_STATE_BASE = 552;
+  const VARIATION_COUNT = 4;
+  const VARIATION_NONE = 0xff;
+  const VARIATION_MODE = Object.freeze({
+    MANUAL: 0,
+    PROBABILITY: 1,
+  });
   const DIVISION_NAMES = Object.freeze([
     "1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32",
   ]);
@@ -1376,6 +1409,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     writeU16(view, DELAY_STATE_BASE + 18, state.delayModRateMillihz ?? 120);
     writeU16(view, DELAY_STATE_BASE + 20, state.delaySamples ?? 0);
     view.setUint8(DELAY_STATE_BASE + 22, state.delayFlags ?? 0);
+    view.setUint8(VARIATION_STATE_BASE, state.variationActive ?? 0);
+    view.setUint8(VARIATION_STATE_BASE + 1, state.variationRequested ?? VARIATION_NONE);
+    view.setUint8(VARIATION_STATE_BASE + 2, state.variationMode ?? VARIATION_MODE.MANUAL);
+    view.setUint8(VARIATION_STATE_BASE + 3, state.variationProbability ?? 25);
+    view.setUint32(VARIATION_STATE_BASE + 4, state.variationSeed ?? 0, true);
+    view.setUint32(VARIATION_STATE_BASE + 8, state.variationDraws ?? 0, true);
+    view.setUint32(VARIATION_STATE_BASE + 12, state.variationSwitches ?? 0, true);
     return new Uint8Array(buffer);
   }
 
@@ -1560,6 +1600,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       delayModRateMillihz: view.getUint16(DELAY_STATE_BASE + 18, true),
       delaySamples: view.getUint16(DELAY_STATE_BASE + 20, true),
       delayFlags: view.getUint8(DELAY_STATE_BASE + 22),
+      variationActive: view.getUint8(VARIATION_STATE_BASE),
+      variationRequested: view.getUint8(VARIATION_STATE_BASE + 1),
+      variationMode: view.getUint8(VARIATION_STATE_BASE + 2),
+      variationProbability: view.getUint8(VARIATION_STATE_BASE + 3),
+      variationSeed: view.getUint32(VARIATION_STATE_BASE + 4, true),
+      variationDraws: view.getUint32(VARIATION_STATE_BASE + 8, true),
+      variationSwitches: view.getUint32(VARIATION_STATE_BASE + 12, true),
     };
   }
 
@@ -2385,6 +2432,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     PERCUSSION_PARAM_STRIDE,
     DELAY_MODE,
     DELAY_FLAGS,
+    VARIATION_STATE_BASE,
+    VARIATION_COUNT,
+    VARIATION_NONE,
+    VARIATION_MODE,
     DIVISION_NAMES,
     DIRECTION_NAMES,
   });
@@ -2404,6 +2455,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     disconnect: document.getElementById("disconnect"),
     play: document.getElementById("play"),
     stop: document.getElementById("stop"),
+    variationStatus: document.getElementById("variationStatus"),
+    variationButtons: document.getElementById("variationButtons"),
+    variationMode: document.getElementById("variationMode"),
+    variationProbability: document.getElementById("variationProbability"),
+    variationSeed: document.getElementById("variationSeed"),
+    variationSeedRandomize: document.getElementById("variationSeedRandomize"),
     lanePosition: document.getElementById("lanePosition"),
     laneEnabled: document.getElementById("laneEnabled"),
     laneLength: document.getElementById("laneLength"),
@@ -2615,6 +2672,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     Array.from({ length: Core.PERCUSSION_MAX_STEPS }, () => emptyPercussionStep()));
   let selectedPercussionLane = 0;
   let selectedPercussionStep = 0;
+  const variationButtons = [];
+  let lastVariation = -1;
   const parameterTimers = new Map();
   let clientState = null;
   let bendTimer = null;
@@ -2787,6 +2846,40 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     buildPercussionLaneControls();
   }
 
+  function buildVariationButtons() {
+    ui.variationButtons.replaceChildren();
+    variationButtons.length = 0;
+    for (let index = 0; index < Core.VARIATION_COUNT; index += 1) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.variation = String(index);
+      button.textContent = String.fromCharCode(65 + index);
+      button.disabled = true;
+      button.addEventListener("click", () => {
+        sendAction(() => client.setParam(Core.PARAM.VARIATION_SELECT, index));
+      });
+      ui.variationButtons.append(button);
+      variationButtons.push(button);
+    }
+  }
+
+  function renderVariations(state) {
+    const active = Math.max(0, Math.min(Core.VARIATION_COUNT - 1,
+      state.variationActive ?? 0));
+    const requested = state.variationRequested ?? Core.VARIATION_NONE;
+    for (let index = 0; index < variationButtons.length; index += 1) {
+      variationButtons[index].classList.toggle("active", index === active);
+      variationButtons[index].classList.toggle("pending", index === requested);
+    }
+    ui.variationStatus.textContent = requested < Core.VARIATION_COUNT
+      ? `${String.fromCharCode(65 + active)} active, ${String.fromCharCode(65 + requested)} at bar`
+      : `${String.fromCharCode(65 + active)} active`;
+    setIfIdle(ui.variationMode, state.variationMode ?? Core.VARIATION_MODE.MANUAL);
+    setIfIdle(ui.variationProbability, state.variationProbability ?? 25);
+    setIfIdle(ui.variationSeed, state.variationSeed ?? 0);
+  }
+
+  buildVariationButtons();
   buildPercussionControls();
 
   function log(message, kind) {
@@ -2805,6 +2898,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   function setControls(enabled) {
     for (const element of [
       ui.play, ui.stop, ui.tempo, ui.tempoNumber, ui.level, ui.tone, ui.requestState,
+      ui.variationMode, ui.variationProbability, ui.variationSeed,
+      ui.variationSeedRandomize,
       ui.harmonicMode, ui.root, ui.scale, ui.quantize, ui.rangeLow, ui.rangeHigh,
       ui.octave, ui.velocity, ui.glide, ui.allNotes, ui.harmonicLevel, ui.pan,
       ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Ratio, ui.osc2Level,
@@ -2854,6 +2949,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.percStepTone, ui.percStepDirt, ui.percStepClear,
     ]) {
       element.disabled = !enabled;
+    }
+    for (const button of variationButtons) {
+      button.disabled = !enabled;
     }
     for (const button of ui.laneSteps.querySelectorAll("button")) {
       button.disabled = !enabled;
@@ -3687,7 +3785,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.play.classList.toggle("active", Boolean(state.flags & Core.FLAGS.PLAYING));
     ui.stop.classList.toggle("active", !(state.flags & Core.FLAGS.PLAYING));
 
+    const previousVariation = clientState?.variationActive;
     clientState = state;
+    renderVariations(state);
+    if (previousVariation !== undefined &&
+        previousVariation !== (state.variationActive ?? 0)) {
+      requestLane();
+      requestLane2();
+      requestTextureLanes();
+      requestPercussionLanes();
+    }
     const voiceCount = state.harmonicActiveVoices ?? 0;
     const voiceCapacity = state.harmonicCapacity ?? 2;
     ui.noteOut.textContent = state.harmonicNote > 127
@@ -4553,6 +4660,27 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     sendAction(() => client.setParam(Core.PARAM.DELAY_MOD_RATE_MILLIHZ,
       Math.max(0, Math.min(5000,
         Math.round(Number(ui.delayModRate.value) || 0)))));
+  });
+  ui.variationMode.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.VARIATION_MODE,
+      Number(ui.variationMode.value) === Core.VARIATION_MODE.PROBABILITY
+        ? Core.VARIATION_MODE.PROBABILITY
+        : Core.VARIATION_MODE.MANUAL));
+  });
+  ui.variationProbability.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.VARIATION_PROBABILITY,
+      Math.max(0, Math.min(100,
+        Math.round(Number(ui.variationProbability.value) || 0)))));
+  });
+  ui.variationSeed.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.VARIATION_SEED,
+      Math.max(0, Math.min(0xffffffff,
+        Math.round(Number(ui.variationSeed.value) || 0)))));
+  });
+  ui.variationSeedRandomize.addEventListener("click", () => {
+    const seed = Math.floor(Math.random() * 0x100000000);
+    ui.variationSeed.value = String(seed);
+    sendAction(() => client.setParam(Core.PARAM.VARIATION_SEED, seed));
   });
 
   function setTextureLaneSetting(lane, field, value) {

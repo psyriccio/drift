@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 11,
+    schema: 12,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -166,6 +166,13 @@ function sampleState(overrides = {}) {
     delayModRateMillihz: 240,
     delaySamples: 9569,
     delayFlags: Core.DELAY_FLAGS.ACTIVE,
+    variationActive: 2,
+    variationRequested: 3,
+    variationMode: Core.VARIATION_MODE.PROBABILITY,
+    variationProbability: 64,
+    variationSeed: 0x12345678,
+    variationDraws: 99,
+    variationSwitches: 7,
     ...overrides,
   };
 }
@@ -578,6 +585,30 @@ test("delay parameters encode stable ids", async () => {
   assert.equal(Core.DELAY_MODE.MULTITAP, 1);
 });
 
+test("variation parameters encode stable ids", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const entries = [
+    [Core.PARAM.VARIATION_SELECT, 3],
+    [Core.PARAM.VARIATION_MODE, Core.VARIATION_MODE.PROBABILITY],
+    [Core.PARAM.VARIATION_PROBABILITY, 64],
+    [Core.PARAM.VARIATION_SEED, 0x12345678],
+  ];
+  for (const [param, value] of entries) {
+    await client.setParam(param, value);
+    const frame = transport.frames.at(-1);
+    assert.equal(frame.opcode, Core.OP.SET_PARAM);
+    const view = payloadView(frame.payload);
+    assert.equal(view.getUint16(0, true), param);
+    assert.equal(view.getInt32(2, true), value);
+  }
+  assert.equal(Core.PARAM.VARIATION_SELECT, 0x0700);
+  assert.equal(Core.PARAM.VARIATION_SEED, 0x0703);
+  assert.equal(Core.VARIATION_COUNT, 4);
+  assert.equal(Core.VARIATION_MODE.MANUAL, 0);
+  assert.equal(Core.VARIATION_MODE.PROBABILITY, 1);
+});
+
 test("state frames update diagnostics without polling", () => {
   const transport = mockTransport();
   const states = [];
@@ -670,9 +701,16 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].delayModRateMillihz, 240);
   assert.equal(states[0].delaySamples, 9569);
   assert.equal(states[0].delayFlags, Core.DELAY_FLAGS.ACTIVE);
+  assert.equal(states[0].variationActive, 2);
+  assert.equal(states[0].variationRequested, 3);
+  assert.equal(states[0].variationMode, Core.VARIATION_MODE.PROBABILITY);
+  assert.equal(states[0].variationProbability, 64);
+  assert.equal(states[0].variationSeed, 0x12345678);
+  assert.equal(states[0].variationDraws, 99);
+  assert.equal(states[0].variationSwitches, 7);
   assert.equal(Core.STATE_SIZE, 576);
   assert.equal(Core.MAX_PAYLOAD, 576);
-  assert.equal(Core.VERSION, 11);
+  assert.equal(Core.VERSION, 12);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {

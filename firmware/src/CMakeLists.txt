@@ -11,6 +11,7 @@ idf_component_register(
         "audio/i2s_out.c"
         "audio/metronome.c"
         "audio/oscillator.c"
+        "audio/pattern_variation.c"
         "audio/percussion.c"
         "audio/sequencer.c"
         "audio/svf.c"

@@ -5,17 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 11u
+#define DRIFT_PROTOCOL_VERSION 12u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 576u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
 #define DRIFT_STATE_PAYLOAD_SIZE 576u
-#define DRIFT_STATE_SCHEMA 11u
+#define DRIFT_STATE_SCHEMA 12u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 13u
+#define DRIFT_FW_VERSION_MINOR 14u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -49,7 +49,9 @@
 #define DRIFT_LANE_STATE_BASE 320u
 #define DRIFT_LANE_STATE_BYTES 24u
 #define DRIFT_DELAY_STATE_BASE 512u
-#define DRIFT_DELAY_STATE_BYTES 64u
+#define DRIFT_DELAY_STATE_BYTES 40u
+#define DRIFT_VARIATION_STATE_BASE 552u
+#define DRIFT_VARIATION_STATE_BYTES 24u
 
 #define DRIFT_TEXTURE_LANE_COUNT 2u
 #define DRIFT_TEXTURE_STEP_BYTES 6u
@@ -201,6 +203,10 @@ typedef enum {
     DRIFT_PARAM_DELAY_WET = 0x0608,
     DRIFT_PARAM_DELAY_MOD_DEPTH_MS = 0x0609,
     DRIFT_PARAM_DELAY_MOD_RATE_MILLIHZ = 0x060a,
+    DRIFT_PARAM_VARIATION_SELECT = 0x0700,
+    DRIFT_PARAM_VARIATION_MODE = 0x0701,
+    DRIFT_PARAM_VARIATION_PROBABILITY = 0x0702,
+    DRIFT_PARAM_VARIATION_SEED = 0x0703,
 } drift_param_id_t;
 
 typedef enum {
@@ -403,7 +409,15 @@ typedef struct {
     uint16_t delay_mod_rate_millihz;
     uint16_t delay_samples;
     uint8_t delay_flags;
-    uint8_t delay_reserved[41];
+    uint8_t delay_reserved[17];
+    uint8_t variation_active;
+    uint8_t variation_requested;
+    uint8_t variation_mode;
+    uint8_t variation_probability;
+    uint32_t variation_seed;
+    uint32_t variation_draws;
+    uint32_t variation_switches;
+    uint8_t variation_reserved[8];
 } drift_state_t;
 
 typedef struct {

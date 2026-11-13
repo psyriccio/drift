@@ -12,7 +12,9 @@ independent noise colours, resonant filter paths, dust/crackle, slow random
 movement and two scheduler lanes, a four-voice Percussion engine with Pulse/Kick,
 Noise/Snare, Metal/Hat and Modal/Ping models and four more scheduler lanes,
 Euclidean masks, event probability, bounded velocity variation, ratchets, swing and
-signed microtiming across all eight lanes, a shared stereo delay with independent
+signed microtiming across all eight lanes, four independent A/B/C/D pattern
+variations with bar-aligned manual and seeded probabilistic switching, a shared
+stereo delay with independent
 Harmonic, Texture and Percussion sends, ping-pong and multi-tap modes, filtered
 feedback and interpolated time modulation,
 BLE-MIDI channels 1, 2 and 10, Serial and Bluetooth control, live diagnostics, a diagnostic stereo tone, and
@@ -166,6 +168,27 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   the next scheduled tick reads the new pattern. The scheduler never rewinds the
   transport phase or discards queued note-off protection.
 
+## Pattern variations
+
+- Four independent A/B/C/D banks each store all eight sequencer patterns,
+  including chords, lengths, divisions, directions, probability, velocity
+  variation, ratchets, swing, microtiming, Euclidean masks and seeds, plus both
+  Texture step patterns and all four Percussion step patterns. Engine parameters,
+  macros and FX settings are shared scene state, so selecting a variation never
+  changes the unrelated sound design.
+- While the transport is stopped, a variation selection applies within one audio
+  block. While playing, a manual selection is queued and applied at the next bar
+  downbeat. The switch clears future old-variation sequencer events, releases
+  Harmonic, Texture and Percussion notes, restarts the new patterns at the bar and
+  then resumes scheduling, so notes and queued events cannot survive into the new
+  variation.
+- Probability mode evaluates once per bar. A seeded, bounded choice selects a
+  different variation with the configured chance. The same seed and decision count
+  reproduce the same sequence, while chance 0 disables automatic switching.
+- The browser exposes A/B/C/D, manual or probability mode, chance, seed and seed
+  randomisation. A queued switch is shown beside the currently active variation;
+  after the bar, lane editors reload from the newly active bank.
+
 ### Harmonic profiling
 
 Steady-state measurements on the ESP32-C3 at 44.1 kHz with 128-frame blocks,
@@ -287,7 +310,8 @@ reported against the 2902 us block period:
   line write, keeping extreme settings bounded.
 - Browser editing exposes all three sends, time, taps, mode, feedback, damping,
   wet mix, modulation depth and modulation rate with the same controls over Serial
-  and Bluetooth. STATE includes a 64-byte delay block for diagnostics.
+  and Bluetooth. STATE includes a delay diagnostics block followed by the pattern
+  variation block.
 
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
@@ -380,7 +404,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.13.0 uses protocol version 11. The maximum payload is 576 bytes. Frames use little-endian fields:
+Firmware 0.14.0 uses protocol version 12. The maximum payload is 576 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -428,9 +452,10 @@ user scale mask (`0x0222`), register low (`0x0223`) and register high (`0x0224`)
 `0x0400..0x040f` for Texture level, width, FX send, colour, filter mode, routing,
 cutoff, resonance, decorrelation, dust density, dust level, AM depth, AM rate,
 gate, burst and burst length, `0x0500..0x053a` for the four Percussion
-voices, and `0x0600..0x060a` for delay Harmonic send, Texture send, Percussion
+voices, `0x0600..0x060a` for delay Harmonic send, Texture send, Percussion
 send, time in ms, taps, mode, feedback, damping, wet mix, modulation depth in ms
-and modulation rate in millihz. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+and modulation rate in millihz, and `0x0700..0x0703` for variation select,
+variation mode, variation switch probability and variation seed. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
 through 6, and the second Harmonic lane uses slot 7. Lane fields are enabled
 (`0`), length (`1`), division (`2`), direction (`3`), probability (`4`),
@@ -446,7 +471,7 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 576-byte schema-11 STATE payload contains transport,
+every supported control link. The 576-byte schema-12 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
@@ -455,9 +480,11 @@ Texture lane timing/step state, four 20-byte Percussion voice parameter blocks,
 four Percussion lane timing/step state blocks, eight 24-byte lane-rhythm
 blocks containing probability, velocity variation, ratchets, swing, signed
 microtiming, Euclidean enable and mask, seed, enable, length, division,
-direction and current step, and a 64-byte delay block containing the three sends,
+direction and current step, a 40-byte delay block containing the three sends,
 time, taps, mode, feedback, damping, wet mix, modulation depth/rate, current
-sample offset, activity flag and reserved bytes.
+sample offset, activity flag and reserved bytes, plus a 24-byte variation block at
+offset 552 containing active and requested variation, mode, switch probability,
+seed, decision count, switch count and reserved bytes.
 
 Bluetooth GATT UUIDs:
 
@@ -542,8 +569,10 @@ The tests cover:
 - delay storage budget, single-tap timing, ping-pong and multi-tap stereo
   routing, feedback filtering, modulated time continuity, independent layer
   sends and extreme-feedback decay bounds;
-- texture and percussion protocol step chunks, lane settings, delay parameter
-  ranges and schema-11 state encoding;
+- complete A/B/C/D variation copies, manual and seeded probabilistic bar-boundary
+  switching, queued-event cleanup, independent edits and bounded repeatable choices;
+- texture and percussion protocol step chunks, lane settings, delay and variation
+  parameter ranges and schema-12 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.

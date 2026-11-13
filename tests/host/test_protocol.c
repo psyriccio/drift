@@ -348,6 +348,39 @@ static void test_harmonic_params(void)
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) ==
           DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        57u, DRIFT_PARAM_VARIATION_SELECT, 3, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.value == 3);
+    len = drift_protocol_encode_set_param(
+        58u, DRIFT_PARAM_VARIATION_SELECT, 4, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        59u, DRIFT_PARAM_VARIATION_MODE, 1, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    len = drift_protocol_encode_set_param(
+        60u, DRIFT_PARAM_VARIATION_MODE, 2, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        61u, DRIFT_PARAM_VARIATION_PROBABILITY, 100, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    len = drift_protocol_encode_set_param(
+        62u, DRIFT_PARAM_VARIATION_PROBABILITY, 101, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        63u, DRIFT_PARAM_VARIATION_SEED, 0x7fffffff, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
 }
 
 static void test_state_roundtrip(void)
@@ -501,6 +534,14 @@ static void test_state_roundtrip(void)
         .delay_samples = 9569u,
         .delay_flags = 0x01u,
         .delay_reserved = {1u, 2u, 3u},
+        .variation_active = 2u,
+        .variation_requested = 3u,
+        .variation_mode = 1u,
+        .variation_probability = 64u,
+        .variation_seed = 0x12345678u,
+        .variation_draws = 99u,
+        .variation_switches = 7u,
+        .variation_reserved = {4u, 5u, 6u},
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -685,10 +726,18 @@ static void test_state_roundtrip(void)
     CHECK(decoded.delay_flags == state.delay_flags);
     CHECK(decoded.delay_reserved[0] == state.delay_reserved[0]);
     CHECK(decoded.delay_reserved[2] == state.delay_reserved[2]);
+    CHECK(decoded.variation_active == state.variation_active);
+    CHECK(decoded.variation_requested == state.variation_requested);
+    CHECK(decoded.variation_mode == state.variation_mode);
+    CHECK(decoded.variation_probability == state.variation_probability);
+    CHECK(decoded.variation_seed == state.variation_seed);
+    CHECK(decoded.variation_draws == state.variation_draws);
+    CHECK(decoded.variation_switches == state.variation_switches);
+    CHECK(decoded.variation_reserved[0] == state.variation_reserved[0]);
     CHECK(DRIFT_STATE_PAYLOAD_SIZE == 576u);
     CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 576u);
-    CHECK(DRIFT_STATE_SCHEMA == 11u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 11u);
+    CHECK(DRIFT_STATE_SCHEMA == 12u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 12u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
