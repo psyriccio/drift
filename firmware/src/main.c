@@ -19,6 +19,7 @@
 
 #include "audio/audio_clock.h"
 #include "audio/audio_config.h"
+#include "audio/delay.h"
 #include "audio/event_queue.h"
 #include "audio/harmonic_field.h"
 #include "audio/harmonic_performer.h"
@@ -118,6 +119,17 @@ typedef enum {
     CONTROL_PERCUSSION_TRIGGER,
     CONTROL_PERCUSSION_RELEASE_LANE,
     CONTROL_PERCUSSION_ALL_OFF,
+    CONTROL_DELAY_HARMONIC_SEND,
+    CONTROL_DELAY_TEXTURE_SEND,
+    CONTROL_DELAY_PERCUSSION_SEND,
+    CONTROL_DELAY_TIME,
+    CONTROL_DELAY_TAPS,
+    CONTROL_DELAY_MODE,
+    CONTROL_DELAY_FEEDBACK,
+    CONTROL_DELAY_DAMPING,
+    CONTROL_DELAY_WET,
+    CONTROL_DELAY_MOD_DEPTH,
+    CONTROL_DELAY_MOD_RATE,
 } control_type_t;
 
 typedef struct {
@@ -158,6 +170,19 @@ typedef struct {
     uint8_t lane_direction;
     uint8_t lane_step;
     uint8_t lane_notes;
+    uint8_t lane_probability[SEQUENCER_LANE_COUNT];
+    uint8_t lane_velocity_variation[SEQUENCER_LANE_COUNT];
+    uint8_t lane_ratchet[SEQUENCER_LANE_COUNT];
+    uint8_t lane_swing[SEQUENCER_LANE_COUNT];
+    int16_t lane_microtiming[SEQUENCER_LANE_COUNT];
+    uint8_t lane_euclidean_enabled[SEQUENCER_LANE_COUNT];
+    uint8_t lane_state_enabled[SEQUENCER_LANE_COUNT];
+    uint8_t lane_state_length[SEQUENCER_LANE_COUNT];
+    uint8_t lane_state_division[SEQUENCER_LANE_COUNT];
+    uint8_t lane_state_direction[SEQUENCER_LANE_COUNT];
+    uint8_t lane_state_step[SEQUENCER_LANE_COUNT];
+    uint32_t lane_seed[SEQUENCER_LANE_COUNT];
+    uint64_t lane_euclidean_mask[SEQUENCER_LANE_COUNT];
     texture_state_t texture_state;
     uint8_t texture_lane_enabled[TEXTURE_LANE_COUNT];
     uint8_t texture_lane_length[TEXTURE_LANE_COUNT];
@@ -172,6 +197,7 @@ typedef struct {
     uint8_t percussion_lane_direction[PERCUSSION_LANE_COUNT];
     uint8_t percussion_lane_step[PERCUSSION_LANE_COUNT];
     uint8_t percussion_lane_flags[PERCUSSION_LANE_COUNT];
+    delay_state_t delay_state;
 } audio_stats_t;
 
 static QueueHandle_t s_control_queue;
@@ -263,7 +289,7 @@ static bool lane_param_decode(uint16_t param, uint8_t *lane, uint8_t *field)
     uint8_t index = (uint8_t)(offset / DRIFT_LANE_PARAM_STRIDE);
     uint8_t setting = (uint8_t)(offset % DRIFT_LANE_PARAM_STRIDE);
     if (index >= SEQUENCER_LANE_COUNT ||
-        setting > DRIFT_LANE_PARAM_DIRECTION) {
+        setting > DRIFT_LANE_PARAM_SEED) {
         return false;
     }
     *lane = index;
@@ -287,8 +313,31 @@ static bool lane_param_apply(uint16_t param, int32_t value)
         applied = sequencer_pattern_set_length(pattern, (uint8_t)value);
     } else if (field == DRIFT_LANE_PARAM_DIVISION) {
         applied = sequencer_pattern_set_division(pattern, (uint8_t)value);
-    } else {
+    } else if (field == DRIFT_LANE_PARAM_DIRECTION) {
         applied = sequencer_pattern_set_direction(pattern, (uint8_t)value);
+    } else if (field == DRIFT_LANE_PARAM_PROBABILITY) {
+        applied = sequencer_pattern_set_probability(pattern, (uint8_t)value);
+    } else if (field == DRIFT_LANE_PARAM_VELOCITY_VARIATION) {
+        applied = sequencer_pattern_set_velocity_variation(
+            pattern, (uint8_t)value);
+    } else if (field == DRIFT_LANE_PARAM_RATCHET) {
+        applied = sequencer_pattern_set_ratchet(pattern, (uint8_t)value);
+    } else if (field == DRIFT_LANE_PARAM_SWING) {
+        applied = sequencer_pattern_set_swing(pattern, (uint8_t)value);
+    } else if (field == DRIFT_LANE_PARAM_MICROTIMING) {
+        applied = sequencer_pattern_set_microtiming(pattern, (int16_t)value);
+    } else if (field == DRIFT_LANE_PARAM_EUCLID_ENABLED) {
+        pattern->euclidean_enabled = value != 0;
+    } else if (field == DRIFT_LANE_PARAM_EUCLID_MASK_LO) {
+        pattern->euclidean_mask =
+            (pattern->euclidean_mask & 0xffffffff00000000ull) |
+            (uint32_t)value;
+    } else if (field == DRIFT_LANE_PARAM_EUCLID_MASK_HI) {
+        pattern->euclidean_mask =
+            (pattern->euclidean_mask & 0x00000000ffffffffull) |
+            ((uint64_t)(uint32_t)value << 32);
+    } else {
+        sequencer_pattern_set_seed(pattern, (uint32_t)value);
     }
     if (applied) {
         ++s_pattern_version;
@@ -550,7 +599,7 @@ static void lane_clear(uint8_t lane)
     sequencer_pattern_clear(&s_patterns[lane]);
     ++s_pattern_version;
     portEXIT_CRITICAL(&s_pattern_lock);
-    (void)queue_control(CONTROL_SEQ_RELEASE, 0);
+    (void)queue_control_voice(CONTROL_SEQ_RELEASE, lane == 7u ? 1u : 0u, 0);
 }
 
 #define HARMONIC_VOICE_LOOP(performer)                                     \
@@ -568,12 +617,14 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
                           harmonic_performer_t *performer,
                           harmonic_field_t *field,
                           const sequencer_lane_t *lane,
+                          const sequencer_lane_t *lane2,
                           const texture_engine_t *texture,
                           const sequencer_lane_t *texture_lanes,
                           const texture_pattern_t *texture_patterns,
                           const percussion_engine_t *percussion,
                           const sequencer_lane_t *percussion_lanes,
                           const percussion_pattern_t *percussion_patterns,
+                          const delay_engine_t *delay,
                           const transport_t *transport,
                           const event_queue_t *events)
 {
@@ -613,6 +664,34 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     s_stats.lane_step = sequencer_lane_step(lane);
     s_stats.lane_notes = sequencer_step_note_count(
         &lane->pattern.steps[s_stats.lane_step % SEQUENCER_MAX_STEPS]);
+    const sequencer_lane_t *all_lanes[SEQUENCER_LANE_COUNT] = {
+        lane,
+        &texture_lanes[0],
+        &texture_lanes[1],
+        &percussion_lanes[0],
+        &percussion_lanes[1],
+        &percussion_lanes[2],
+        &percussion_lanes[3],
+        lane2,
+    };
+    for (uint8_t i = 0u; i < SEQUENCER_LANE_COUNT; ++i) {
+        const sequencer_lane_t *source = all_lanes[i];
+        s_stats.lane_probability[i] = source->pattern.probability;
+        s_stats.lane_velocity_variation[i] =
+            source->pattern.velocity_variation;
+        s_stats.lane_ratchet[i] = source->pattern.ratchet_count;
+        s_stats.lane_swing[i] = source->pattern.swing;
+        s_stats.lane_microtiming[i] = source->pattern.microtiming_samples;
+        s_stats.lane_euclidean_enabled[i] =
+            source->pattern.euclidean_enabled ? 1u : 0u;
+        s_stats.lane_state_enabled[i] = source->pattern.enabled ? 1u : 0u;
+        s_stats.lane_state_length[i] = source->pattern.length;
+        s_stats.lane_state_division[i] = source->pattern.division;
+        s_stats.lane_state_direction[i] = source->pattern.direction;
+        s_stats.lane_state_step[i] = sequencer_lane_step(source);
+        s_stats.lane_seed[i] = source->pattern.seed;
+        s_stats.lane_euclidean_mask[i] = source->pattern.euclidean_mask;
+    }
     texture_engine_get_state(texture, &s_stats.texture_state);
     for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
         const sequencer_lane_t *texture_lane = &texture_lanes[i];
@@ -658,6 +737,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     if (performer->sustain) {
         s_stats.harmonic_flags |= DRIFT_HARMONIC_FLAG_SUSTAIN;
     }
+    delay_engine_get_state(delay, &s_stats.delay_state);
     portEXIT_CRITICAL(&s_stats_lock);
 }
 
@@ -670,10 +750,10 @@ static audio_stats_t stats_snapshot(void)
     return copy;
 }
 
-static int16_t mix_five(int32_t a, int32_t b, int32_t c, int32_t d,
-                        int32_t e)
+static int16_t mix_six(int32_t a, int32_t b, int32_t c, int32_t d,
+                       int32_t e, int32_t f)
 {
-    int32_t mixed = a + b + c + d + e;
+    int32_t mixed = a + b + c + d + e + f;
     if (mixed > 32767) {
         return 32767;
     }
@@ -690,6 +770,7 @@ static void audio_task(void *arg)
     static int16_t harmonic_block[DRIFT_BLOCK_SAMPLES];
     static int16_t texture_block[DRIFT_BLOCK_SAMPLES];
     static int16_t percussion_block[DRIFT_BLOCK_SAMPLES];
+    static int16_t percussion_fx_block[DRIFT_BLOCK_SAMPLES];
 
     const tone_config_t tone_config = {
         .sample_rate_hz = DRIFT_SAMPLE_RATE,
@@ -713,11 +794,16 @@ static void audio_task(void *arg)
 
     sequencer_lane_t lane;
     sequencer_lane_init(&lane, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
+    sequencer_lane_set_index(&lane, 0u);
+    sequencer_lane_t lane2;
+    sequencer_lane_init(&lane2, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
+    sequencer_lane_set_index(&lane2, 7u);
     sequencer_lane_t texture_lanes[TEXTURE_LANE_COUNT];
     texture_pattern_t texture_patterns[TEXTURE_LANE_COUNT];
     for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
         sequencer_lane_init(&texture_lanes[i], DRIFT_SAMPLE_RATE,
                             TRANSPORT_DEFAULT_BPM);
+        sequencer_lane_set_index(&texture_lanes[i], (uint8_t)(1u + i));
         texture_pattern_init(&texture_patterns[i]);
     }
     texture_engine_t texture;
@@ -727,10 +813,15 @@ static void audio_task(void *arg)
     for (uint8_t i = 0u; i < PERCUSSION_LANE_COUNT; ++i) {
         sequencer_lane_init(&percussion_lanes[i], DRIFT_SAMPLE_RATE,
                             TRANSPORT_DEFAULT_BPM);
+        sequencer_lane_set_index(&percussion_lanes[i], (uint8_t)(3u + i));
         percussion_pattern_init(&percussion_patterns[i]);
     }
     static percussion_engine_t percussion;
     percussion_engine_init(&percussion, DRIFT_SAMPLE_RATE);
+    static delay_engine_t delay;
+    delay_engine_init(&delay, DRIFT_SAMPLE_RATE);
+    uint16_t percussion_fx_send[PERCUSSION_VOICE_COUNT] = {0};
+    static int16_t delay_block[DRIFT_BLOCK_SAMPLES];
     uint32_t lane_version = 0xffffffffu;
 
     transport_t transport;
@@ -765,7 +856,22 @@ static void audio_task(void *arg)
             if (!pattern.enabled) {
                 event_queue_remove_type_target_from(
                     &s_events, EVENT_SEQ_TICK, 0u, block_start);
+                event_queue_remove_type_target_from(
+                    &s_events, EVENT_SEQ_RATCHET, 0u, block_start);
                 sequencer_lane_release(&lane, &harmonic);
+            }
+            sequencer_pattern_t pattern2;
+            portENTER_CRITICAL(&s_pattern_lock);
+            pattern2 = s_patterns[7];
+            portEXIT_CRITICAL(&s_pattern_lock);
+            sequencer_lane_set_pattern(&lane2, &pattern2, block_start,
+                                       transport_running(&transport));
+            if (!pattern2.enabled) {
+                event_queue_remove_type_target_from(
+                    &s_events, EVENT_SEQ_TICK, 7u, block_start);
+                event_queue_remove_type_target_from(
+                    &s_events, EVENT_SEQ_RATCHET, 7u, block_start);
+                sequencer_lane_release(&lane2, &harmonic);
             }
             for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
                 portENTER_CRITICAL(&s_pattern_lock);
@@ -780,6 +886,9 @@ static void audio_task(void *arg)
                 if (!texture_setting.enabled) {
                     event_queue_remove_type_target_from(
                         &s_events, EVENT_SEQ_TICK, (uint16_t)(1u + i),
+                        block_start);
+                    event_queue_remove_type_target_from(
+                        &s_events, EVENT_SEQ_RATCHET, (uint16_t)(1u + i),
                         block_start);
                     texture_engine_lane_release(&texture, i);
                 }
@@ -798,6 +907,9 @@ static void audio_task(void *arg)
                     event_queue_remove_type_target_from(
                         &s_events, EVENT_SEQ_TICK, (uint16_t)(3u + i),
                         block_start);
+                    event_queue_remove_type_target_from(
+                        &s_events, EVENT_SEQ_RATCHET, (uint16_t)(3u + i),
+                        block_start);
                 }
             }
             lane_version = pattern_version;
@@ -810,6 +922,9 @@ static void audio_task(void *arg)
                 transport_start(&transport, &s_events, block_start);
                 if (lane.pattern.enabled && !lane.running) {
                     sequencer_lane_start(&lane, block_start);
+                }
+                if (lane2.pattern.enabled && !lane2.running) {
+                    sequencer_lane_start(&lane2, block_start);
                 }
                 for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
                     if (texture_lanes[i].pattern.enabled &&
@@ -830,11 +945,22 @@ static void audio_task(void *arg)
                 sequencer_lane_stop(&lane);
                 event_queue_remove_type_target_from(
                     &s_events, EVENT_SEQ_TICK, 0u, block_start);
+                event_queue_remove_type_target_from(
+                    &s_events, EVENT_SEQ_RATCHET, 0u, block_start);
                 sequencer_lane_release(&lane, &harmonic);
+                sequencer_lane_stop(&lane2);
+                event_queue_remove_type_target_from(
+                    &s_events, EVENT_SEQ_TICK, 7u, block_start);
+                event_queue_remove_type_target_from(
+                    &s_events, EVENT_SEQ_RATCHET, 7u, block_start);
+                sequencer_lane_release(&lane2, &harmonic);
                 for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
                     sequencer_lane_stop(&texture_lanes[i]);
                     event_queue_remove_type_target_from(
                         &s_events, EVENT_SEQ_TICK, (uint16_t)(1u + i),
+                        block_start);
+                    event_queue_remove_type_target_from(
+                        &s_events, EVENT_SEQ_RATCHET, (uint16_t)(1u + i),
                         block_start);
                     texture_engine_lane_release(&texture, i);
                 }
@@ -842,6 +968,9 @@ static void audio_task(void *arg)
                     sequencer_lane_stop(&percussion_lanes[i]);
                     event_queue_remove_type_target_from(
                         &s_events, EVENT_SEQ_TICK, (uint16_t)(3u + i),
+                        block_start);
+                    event_queue_remove_type_target_from(
+                        &s_events, EVENT_SEQ_RATCHET, (uint16_t)(3u + i),
                         block_start);
                 }
                 texture_engine_all_notes_off(&texture);
@@ -853,6 +982,7 @@ static void audio_task(void *arg)
                 transport_set_bpm(&transport, &s_events, (uint32_t)msg.value,
                                   block_start);
                 sequencer_lane_set_bpm(&lane, (uint32_t)msg.value);
+                sequencer_lane_set_bpm(&lane2, (uint32_t)msg.value);
                 for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
                     sequencer_lane_set_bpm(&texture_lanes[i],
                                            (uint32_t)msg.value);
@@ -908,6 +1038,7 @@ static void audio_task(void *arg)
             case CONTROL_ALL_NOTES_OFF:
                 harmonic_performer_all_notes_off(&harmonic);
                 sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
                 texture_engine_all_notes_off(&texture);
                 percussion_engine_all_notes_off(&percussion);
                 clear_note_map(note_map);
@@ -1039,6 +1170,7 @@ static void audio_task(void *arg)
             case CONTROL_HARMONIC_MODE:
                 harmonic_performer_set_mode(&harmonic, (uint8_t)msg.value);
                 sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
                 break;
             case CONTROL_GLIDE:
                 harmonic_performer_set_glide_ms(&harmonic,
@@ -1058,18 +1190,21 @@ static void audio_task(void *arg)
                 harmonic_field_set_root(&field, (uint8_t)msg.value);
                 harmonic_performer_all_notes_off(&harmonic);
                 sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
                 clear_note_map(note_map);
                 break;
             case CONTROL_SCALE:
                 harmonic_field_set_scale(&field, (uint8_t)msg.value);
                 harmonic_performer_all_notes_off(&harmonic);
                 sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
                 clear_note_map(note_map);
                 break;
             case CONTROL_QUANTIZE:
                 harmonic_field_set_quantize(&field, msg.value != 0);
                 harmonic_performer_all_notes_off(&harmonic);
                 sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
                 clear_note_map(note_map);
                 break;
             case CONTROL_USER_SCALE:
@@ -1077,6 +1212,7 @@ static void audio_task(void *arg)
                                                 (uint16_t)msg.value);
                 harmonic_performer_all_notes_off(&harmonic);
                 sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
                 clear_note_map(note_map);
                 break;
             case CONTROL_RANGE_LOW:
@@ -1084,6 +1220,7 @@ static void audio_task(void *arg)
                                          harmonic_field_high(&field));
                 harmonic_performer_all_notes_off(&harmonic);
                 sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
                 clear_note_map(note_map);
                 break;
             case CONTROL_RANGE_HIGH:
@@ -1091,10 +1228,15 @@ static void audio_task(void *arg)
                                          (uint8_t)msg.value);
                 harmonic_performer_all_notes_off(&harmonic);
                 sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
                 clear_note_map(note_map);
                 break;
             case CONTROL_SEQ_RELEASE:
-                sequencer_lane_release(&lane, &harmonic);
+                if (msg.voice != 0u) {
+                    sequencer_lane_release(&lane2, &harmonic);
+                } else {
+                    sequencer_lane_release(&lane, &harmonic);
+                }
                 break;
             case CONTROL_TEXTURE_LEVEL:
                 texture_engine_set_level_q15(&texture, msg.value);
@@ -1104,6 +1246,7 @@ static void audio_task(void *arg)
                 break;
             case CONTROL_TEXTURE_FX_SEND:
                 texture_engine_set_fx_send_q15(&texture, msg.value);
+                delay_engine_set_texture_send_q15(&delay, msg.value);
                 break;
             case CONTROL_TEXTURE_COLOR:
                 texture_engine_set_color(&texture, (uint8_t)msg.value);
@@ -1181,10 +1324,25 @@ static void audio_task(void *arg)
                 percussion_engine_set_pan_q15(&percussion, msg.voice,
                                               msg.value);
                 break;
-            case CONTROL_PERCUSSION_FX_SEND:
+            case CONTROL_PERCUSSION_FX_SEND: {
+                uint16_t send = (uint16_t)(msg.value < 0 ? 0
+                                                         : msg.value > 32767
+                                                               ? 32767
+                                                               : msg.value);
                 percussion_engine_set_fx_send_q15(&percussion, msg.voice,
-                                                  msg.value);
+                                                  send);
+                if (msg.voice < PERCUSSION_VOICE_COUNT) {
+                    percussion_fx_send[msg.voice] = send;
+                    uint16_t maximum = 0u;
+                    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+                        if (percussion_fx_send[i] > maximum) {
+                            maximum = percussion_fx_send[i];
+                        }
+                    }
+                    delay_engine_set_percussion_send_q15(&delay, maximum);
+                }
                 break;
+            }
             case CONTROL_PERCUSSION_MODEL:
                 percussion_engine_set_model(&percussion, msg.voice,
                                             (uint8_t)msg.value);
@@ -1213,6 +1371,50 @@ static void audio_task(void *arg)
             case CONTROL_PERCUSSION_ALL_OFF:
                 percussion_engine_all_notes_off(&percussion);
                 break;
+            case CONTROL_DELAY_HARMONIC_SEND:
+                delay_engine_set_harmonic_send_q15(&delay, msg.value);
+                break;
+            case CONTROL_DELAY_TEXTURE_SEND:
+                delay_engine_set_texture_send_q15(&delay, msg.value);
+                texture_engine_set_fx_send_q15(&texture, msg.value);
+                break;
+            case CONTROL_DELAY_PERCUSSION_SEND: {
+                uint16_t send = (uint16_t)(msg.value < 0 ? 0
+                                                         : msg.value > 32767
+                                                               ? 32767
+                                                               : msg.value);
+                delay_engine_set_percussion_send_q15(&delay, send);
+                for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+                    percussion_engine_set_fx_send_q15(&percussion, i, send);
+                    percussion_fx_send[i] = send;
+                }
+                break;
+            }
+            case CONTROL_DELAY_TIME:
+                delay_engine_set_time_ms(&delay, (uint32_t)msg.value);
+                break;
+            case CONTROL_DELAY_TAPS:
+                delay_engine_set_taps(&delay, (uint8_t)msg.value);
+                break;
+            case CONTROL_DELAY_MODE:
+                delay_engine_set_mode(&delay, (uint8_t)msg.value);
+                break;
+            case CONTROL_DELAY_FEEDBACK:
+                delay_engine_set_feedback_q15(&delay, msg.value);
+                break;
+            case CONTROL_DELAY_DAMPING:
+                delay_engine_set_damping_q15(&delay, msg.value);
+                break;
+            case CONTROL_DELAY_WET:
+                delay_engine_set_wet_q15(&delay, msg.value);
+                break;
+            case CONTROL_DELAY_MOD_DEPTH:
+                delay_engine_set_mod_depth_ms(&delay, (uint32_t)msg.value);
+                break;
+            case CONTROL_DELAY_MOD_RATE:
+                delay_engine_set_mod_rate_millihz(&delay,
+                                                  (uint32_t)msg.value);
+                break;
             }
         }
 
@@ -1220,6 +1422,7 @@ static void audio_task(void *arg)
             block_start + DRIFT_BLOCK_FRAMES * DRIFT_SCHEDULER_LOOKAHEAD_BLOCKS;
         transport_plan(&transport, &s_events, horizon);
         sequencer_lane_plan(&lane, 0u, &s_events, horizon);
+        sequencer_lane_plan(&lane2, 7u, &s_events, horizon);
         for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
             sequencer_lane_plan(&texture_lanes[i], (uint8_t)(1u + i),
                                 &s_events, horizon);
@@ -1232,7 +1435,7 @@ static void audio_task(void *arg)
         int64_t started_us = esp_timer_get_time();
         tone_render(&tone, block, DRIFT_BLOCK_FRAMES);
 
-        drift_event_t due[32];
+        static drift_event_t due[96];
         size_t due_count = event_queue_pop_due(
             &s_events, block_start + DRIFT_BLOCK_FRAMES, due,
             sizeof(due) / sizeof(due[0]));
@@ -1243,34 +1446,85 @@ static void audio_task(void *arg)
             uint64_t now = block_start + rendered;
             while (event_index < due_count &&
                    due[event_index].sample_time <= now) {
-                if (due[event_index].type == EVENT_SEQ_TICK) {
+                if (due[event_index].type == EVENT_SEQ_TICK ||
+                    due[event_index].type == EVENT_SEQ_RATCHET) {
+                    bool ratchet =
+                        due[event_index].type == EVENT_SEQ_RATCHET;
                     if (due[event_index].target == 0u) {
-                        sequencer_lane_trigger(&lane, &harmonic, &field);
+                        if (ratchet) {
+                            sequencer_lane_ratchet(&lane, &harmonic, &field);
+                        } else {
+                            sequencer_lane_trigger(&lane, &harmonic, &field);
+                        }
+                    } else if (due[event_index].target == 7u) {
+                        if (ratchet) {
+                            sequencer_lane_ratchet(&lane2, &harmonic, &field);
+                        } else {
+                            sequencer_lane_trigger(&lane2, &harmonic, &field);
+                        }
                     } else if (due[event_index].target >= 1u &&
                                due[event_index].target <=
                                    TEXTURE_LANE_COUNT) {
                         uint8_t texture_lane =
                             (uint8_t)(due[event_index].target - 1u);
-                        uint8_t step = sequencer_lane_next_step(
-                            &texture_lanes[texture_lane]);
-                        if (step != SEQUENCER_INVALID_STEP) {
-                            texture_engine_lane_step(
-                                &texture, texture_lane,
-                                &texture_patterns[texture_lane]
-                                     .steps[step % TEXTURE_MAX_STEPS]);
+                        sequencer_hit_t hit;
+                        bool fired = false;
+                        if (ratchet) {
+                            fired = sequencer_lane_repeat(
+                                &texture_lanes[texture_lane], &hit);
+                        } else {
+                            uint8_t next = sequencer_lane_peek_step(
+                                &texture_lanes[texture_lane]);
+                            if (next != SEQUENCER_INVALID_STEP) {
+                                uint8_t base_velocity =
+                                    texture_patterns[texture_lane]
+                                        .steps[next % TEXTURE_MAX_STEPS]
+                                        .velocity;
+                                fired = sequencer_lane_take(
+                                            &texture_lanes[texture_lane],
+                                            base_velocity, &hit) &&
+                                        hit.active;
+                            }
+                        }
+                        if (fired) {
+                            texture_step_t step =
+                                texture_patterns[texture_lane]
+                                    .steps[hit.step % TEXTURE_MAX_STEPS];
+                            step.velocity = hit.velocity;
+                            texture_engine_lane_step(&texture, texture_lane,
+                                                     &step);
                         }
                     } else if (due[event_index].target >= 3u &&
                                due[event_index].target <
                                    3u + PERCUSSION_LANE_COUNT) {
                         uint8_t percussion_lane =
                             (uint8_t)(due[event_index].target - 3u);
-                        uint8_t step = sequencer_lane_next_step(
-                            &percussion_lanes[percussion_lane]);
-                        if (step != SEQUENCER_INVALID_STEP) {
+                        sequencer_hit_t hit;
+                        bool fired = false;
+                        if (ratchet) {
+                            fired = sequencer_lane_repeat(
+                                &percussion_lanes[percussion_lane], &hit);
+                        } else {
+                            uint8_t next = sequencer_lane_peek_step(
+                                &percussion_lanes[percussion_lane]);
+                            if (next != SEQUENCER_INVALID_STEP) {
+                                uint8_t base_velocity =
+                                    percussion_patterns[percussion_lane]
+                                        .steps[next % PERCUSSION_MAX_STEPS]
+                                        .velocity;
+                                fired = sequencer_lane_take(
+                                            &percussion_lanes[percussion_lane],
+                                            base_velocity, &hit) &&
+                                        hit.active;
+                            }
+                        }
+                        if (fired) {
+                            percussion_step_t step =
+                                percussion_patterns[percussion_lane]
+                                    .steps[hit.step % PERCUSSION_MAX_STEPS];
+                            step.velocity = hit.velocity;
                             percussion_engine_lane_step(
-                                &percussion, percussion_lane,
-                                &percussion_patterns[percussion_lane]
-                                     .steps[step % PERCUSSION_MAX_STEPS]);
+                                &percussion, percussion_lane, &step);
                         }
                     }
                 }
@@ -1278,7 +1532,8 @@ static void audio_task(void *arg)
             }
             uint64_t next_event = block_start + DRIFT_BLOCK_FRAMES;
             for (size_t i = event_index; i < due_count; ++i) {
-                if (due[i].type == EVENT_SEQ_TICK &&
+                if ((due[i].type == EVENT_SEQ_TICK ||
+                     due[i].type == EVENT_SEQ_RATCHET) &&
                     due[i].sample_time < next_event) {
                     next_event = due[i].sample_time;
                     break;
@@ -1297,11 +1552,15 @@ static void audio_task(void *arg)
             texture_engine_render(&texture,
                                   texture_block + rendered * 2u,
                                   end - rendered);
-            percussion_engine_render(&percussion,
-                                     percussion_block + rendered * 2u,
-                                     end - rendered);
+            percussion_engine_render_with_fx(
+                &percussion, percussion_block + rendered * 2u,
+                percussion_fx_block + rendered * 2u, end - rendered);
             rendered = end;
         }
+
+        delay_engine_process(&delay, harmonic_block, texture_block,
+                             percussion_fx_block, delay_block,
+                             DRIFT_BLOCK_FRAMES);
 
         size_t click_index = 0u;
         for (size_t i = 0u; i < DRIFT_BLOCK_FRAMES; ++i) {
@@ -1316,13 +1575,14 @@ static void audio_task(void *arg)
             }
             int32_t click = metronome_next(&metronome);
             block[i * 2u] =
-                mix_five(block[i * 2u], harmonic_block[i * 2u],
-                         texture_block[i * 2u], percussion_block[i * 2u],
-                         click);
+                mix_six(block[i * 2u], harmonic_block[i * 2u],
+                        texture_block[i * 2u], percussion_block[i * 2u],
+                        click, delay_block[i * 2u]);
             block[i * 2u + 1u] =
-                mix_five(block[i * 2u + 1u], harmonic_block[i * 2u + 1u],
-                         texture_block[i * 2u + 1u],
-                         percussion_block[i * 2u + 1u], click);
+                mix_six(block[i * 2u + 1u], harmonic_block[i * 2u + 1u],
+                        texture_block[i * 2u + 1u],
+                        percussion_block[i * 2u + 1u], click,
+                        delay_block[i * 2u + 1u]);
         }
         uint32_t render_us = (uint32_t)(esp_timer_get_time() - started_us);
 
@@ -1344,9 +1604,9 @@ static void audio_task(void *arg)
             publish_stats(audio_clock_frames(&clock), render_us_total, blocks,
                           render_us_max, deadline_misses, click_count,
                           metronome_level_q15, tone_enabled, &harmonic,
-                          &field, &lane, &texture, texture_lanes,
+                          &field, &lane, &lane2, &texture, texture_lanes,
                           texture_patterns, &percussion, percussion_lanes,
-                          percussion_patterns, &transport, &s_events);
+                          percussion_patterns, &delay, &transport, &s_events);
         }
     }
 }
@@ -1560,6 +1820,37 @@ static void build_state(drift_state_t *state)
         state->percussion_lane_step[i] = stats.percussion_lane_step[i];
         state->percussion_lane_flags[i] = stats.percussion_lane_flags[i];
     }
+    for (uint8_t i = 0u; i < SEQUENCER_LANE_COUNT; ++i) {
+        state->lane_probability[i] = stats.lane_probability[i];
+        state->lane_velocity_variation[i] =
+            stats.lane_velocity_variation[i];
+        state->lane_ratchet[i] = stats.lane_ratchet[i];
+        state->lane_swing[i] = stats.lane_swing[i];
+        state->lane_microtiming[i] = stats.lane_microtiming[i];
+        state->lane_euclidean_enabled[i] = stats.lane_euclidean_enabled[i];
+        state->lane_state_enabled[i] = stats.lane_state_enabled[i];
+        state->lane_state_length[i] = stats.lane_state_length[i];
+        state->lane_state_division[i] = stats.lane_state_division[i];
+        state->lane_state_direction[i] = stats.lane_state_direction[i];
+        state->lane_state_step[i] = stats.lane_state_step[i];
+        state->lane_seed[i] = stats.lane_seed[i];
+        state->lane_euclidean_mask[i] = stats.lane_euclidean_mask[i];
+    }
+    state->delay_harmonic_send_q15 =
+        stats.delay_state.harmonic_send_q15;
+    state->delay_texture_send_q15 = stats.delay_state.texture_send_q15;
+    state->delay_percussion_send_q15 =
+        stats.delay_state.percussion_send_q15;
+    state->delay_time_ms = stats.delay_state.time_ms;
+    state->delay_taps = stats.delay_state.taps;
+    state->delay_mode = stats.delay_state.mode;
+    state->delay_feedback_q15 = stats.delay_state.feedback_q15;
+    state->delay_damping_q15 = stats.delay_state.damping_q15;
+    state->delay_wet_q15 = stats.delay_state.wet_q15;
+    state->delay_mod_depth_ms = stats.delay_state.mod_depth_ms;
+    state->delay_mod_rate_millihz = stats.delay_state.mod_rate_millihz;
+    state->delay_samples = stats.delay_state.delay_samples;
+    state->delay_flags = stats.delay_state.flags;
 }
 
 static bool protocol_submit(const drift_command_t *command)
@@ -1801,6 +2092,28 @@ static bool protocol_submit(const drift_command_t *command)
         return queue_control(CONTROL_TEXTURE_BURST, command->value);
     case DRIFT_PARAM_TEXTURE_BURST_MS:
         return queue_control(CONTROL_TEXTURE_BURST_MS, command->value);
+    case DRIFT_PARAM_DELAY_HARMONIC_SEND:
+        return queue_control(CONTROL_DELAY_HARMONIC_SEND, command->value);
+    case DRIFT_PARAM_DELAY_TEXTURE_SEND:
+        return queue_control(CONTROL_DELAY_TEXTURE_SEND, command->value);
+    case DRIFT_PARAM_DELAY_PERCUSSION_SEND:
+        return queue_control(CONTROL_DELAY_PERCUSSION_SEND, command->value);
+    case DRIFT_PARAM_DELAY_TIME_MS:
+        return queue_control(CONTROL_DELAY_TIME, command->value);
+    case DRIFT_PARAM_DELAY_TAPS:
+        return queue_control(CONTROL_DELAY_TAPS, command->value);
+    case DRIFT_PARAM_DELAY_MODE:
+        return queue_control(CONTROL_DELAY_MODE, command->value);
+    case DRIFT_PARAM_DELAY_FEEDBACK:
+        return queue_control(CONTROL_DELAY_FEEDBACK, command->value);
+    case DRIFT_PARAM_DELAY_DAMPING:
+        return queue_control(CONTROL_DELAY_DAMPING, command->value);
+    case DRIFT_PARAM_DELAY_WET:
+        return queue_control(CONTROL_DELAY_WET, command->value);
+    case DRIFT_PARAM_DELAY_MOD_DEPTH_MS:
+        return queue_control(CONTROL_DELAY_MOD_DEPTH, command->value);
+    case DRIFT_PARAM_DELAY_MOD_RATE_MILLIHZ:
+        return queue_control(CONTROL_DELAY_MOD_RATE, command->value);
     default:
         return false;
     }
@@ -2167,6 +2480,33 @@ static void print_status(void)
            (unsigned)stats.harmonic.pitch_drift_cents,
            (unsigned)stats.harmonic.filter_drift_cents,
            (unsigned)stats.harmonic.drift_rate_millihz);
+    printf("delay: mode=%s taps=%u time=%ums feedback=%u%% damping=%u%% "
+           "wet=%u%% sends=%u/%u/%u mod=%ums/%umHz samples=%u\r\n",
+           stats.delay_state.mode == 1u ? "multi-tap" : "ping-pong",
+           (unsigned)stats.delay_state.taps,
+           (unsigned)stats.delay_state.time_ms,
+           (unsigned)(((uint32_t)stats.delay_state.feedback_q15 * 100u +
+                       16383u) /
+                      30000u),
+           (unsigned)(((uint32_t)stats.delay_state.damping_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.delay_state.wet_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.delay_state.harmonic_send_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.delay_state.texture_send_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.delay_state.percussion_send_q15 *
+                           100u +
+                       16383u) /
+                      32767u),
+           (unsigned)stats.delay_state.mod_depth_ms,
+           (unsigned)stats.delay_state.mod_rate_millihz,
+           (unsigned)stats.delay_state.delay_samples);
     printf("transport: %s bpm=%u beat=%llu clicks=%u pending=%u "
            "dropped=%u coalesced=%u level=%u tone=%s\r\n",
            stats.transport_running ? "playing" : "stopped",
@@ -2376,7 +2716,7 @@ static void serial_task(void *arg)
                   "glide <0..5000> | tempo <30..300> | level <0..100> | "
                   "tone <on|off> | status\r\n");
     console_write("browser link: BLE DRIFT-C3, BLE-MIDI ch 1/2/10, or Web Serial "
-                  "binary v9\r\n");
+                  "binary v11\r\n");
 
     for (;;) {
         uint8_t byte;
@@ -2484,9 +2824,9 @@ void app_main(void)
                     configMAX_PRIORITIES - 1, &s_audio_task) != pdPASS ||
         xTaskCreate(diag_task, "diag", 3072, NULL, tskIDLE_PRIORITY,
                     &s_diag_task) != pdPASS ||
-        xTaskCreate(serial_task, "serial", 4096, NULL, 2, &s_serial_task) !=
+        xTaskCreate(serial_task, "serial", 8192, NULL, 2, &s_serial_task) !=
             pdPASS ||
-        xTaskCreate(link_task, "link", 3072, NULL, 1, &s_link_task) !=
+        xTaskCreate(link_task, "link", 8192, NULL, 1, &s_link_task) !=
             pdPASS) {
         ESP_LOGE(TAG, "failed to create tasks");
     }

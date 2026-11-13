@@ -3,7 +3,7 @@
 DRIFT is an ESP32-C3 + PCM5102A instrument for ambient, noise, drone and IDM.
 The current firmware provides a sample-accurate transport, an audible metronome,
 two independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
-Drone modes, an editable sample-offset Harmonic sequencer lane, a root/scale
+Drone modes, two editable sample-offset Harmonic sequencer lanes, a root/scale
 harmonic field with optional MIDI quantization and user-scale editing, exact ratio
 intervals, detune and dissonance, long envelopes,
 band-limited saw/square waves, a resonant multimode filter, filter envelope, drift
@@ -11,6 +11,10 @@ and optional sync/fold/drive, a synthesized stereo Texture engine with two
 independent noise colours, resonant filter paths, dust/crackle, slow random
 movement and two scheduler lanes, a four-voice Percussion engine with Pulse/Kick,
 Noise/Snare, Metal/Hat and Modal/Ping models and four more scheduler lanes,
+Euclidean masks, event probability, bounded velocity variation, ratchets, swing and
+signed microtiming across all eight lanes, a shared stereo delay with independent
+Harmonic, Texture and Percussion sends, ping-pong and multi-tap modes, filtered
+feedback and interpolated time modulation,
 BLE-MIDI channels 1, 2 and 10, Serial and Bluetooth control, live diagnostics, a diagnostic stereo tone, and
 offline tone/drone/texture/percussion renderers built from the same DSP source as
 the firmware. The dependency-free
@@ -68,6 +72,10 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   offset by splitting the Harmonic render. Pattern data is read when the tick
   fires, so note, chord, length and direction edits take effect on the next step
   boundary without moving the global audio-clock phase.
+- Ratchet subdivisions and signed microtiming are separate internal events with
+  absolute sample timestamps. They never expand or rewrite the authored base
+  steps, so independent lengths, divisions, directions and polyrhythms keep their
+  original phase.
 
 ## Harmonic performance
 
@@ -121,11 +129,22 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 
 ## Harmonic sequencer
 
-- Lane 0 is the first Harmonic lane; the representation is an eight-lane array so
-  Texture and Percussion lanes use the same pattern and scheduler model.
+- Lane 0 and lane 7 are the two Harmonic lanes; the representation is an
+  eight-lane array so Texture and Percussion lanes use the same pattern and
+  scheduler model. Both Harmonic lanes share the voice allocator but keep
+  independent patterns, lengths, divisions and directions.
 - A pattern has 1 to 64 steps, a rational tempo division (1/1, 1/2, 1/4, 1/8,
   1/8T, 1/16, 1/16T or 1/32), forward, reverse or ping-pong direction, and an
   enable switch.
+- Every lane also has an event probability from 0 to 100%, a bounded velocity
+  variation from 0 to 127, 1 to 8 ratchets per step, swing from 0 to 100%, signed
+  microtiming from -1000 to +1000 samples, and a 64-bit Euclidean mask. The mask
+  is generated from editable steps, pulses and rotation and gates base steps
+  without changing stored step data.
+- Probability and velocity variation use a deterministic per-lane stream derived
+  from the editable 32-bit seed and lane index. Restarting a lane from the same
+  seed reproduces the same decisions, and edits in one lane do not reshuffle
+  another.
 - Each step holds a rest or a chord of up to four MIDI notes and one velocity.
   Notes are sorted and deduplicated. A step lasts until the next boundary; rests
   release the previous chord, so envelope release tails overlap naturally.
@@ -136,8 +155,13 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 - Drone steps replace the previous latched set at each boundary. Mono steps use the
   existing last-note priority. Stop and lane disable release all lane-owned notes.
 - Browser editing supports step selection, four-note chord editing, velocity,
-  audition, clear step, clear lane and length/division/direction controls. Lane
-  chunks are 16 steps and use the same binary contract as Serial.
+  audition, clear step, clear lane and length/division/direction controls. A
+  second Harmonic lane editor covers slot 7 with the same controls. Lane chunks
+  are 16 steps and use the same binary contract as Serial.
+- A shared Rhythm lane editor exposes probability, velocity variation, ratchets,
+  swing, signed microtiming, seed, Euclidean enable and a steps/pulses/rotate
+  mask generator for any of the eight lanes. Changes are committed on the next
+  render block and audition on the next scheduled step.
 - Live pattern edits are committed to the audio task at the next render block;
   the next scheduled tick reads the new pattern. The scheduler never rewinds the
   transport phase or discards queued note-off protection.
@@ -147,7 +171,7 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 Steady-state measurements on the ESP32-C3 at 44.1 kHz with 128-frame blocks,
 reported against the 2902 us block period:
 
-- idle: 4.0% CPU, 117 us average, 212 us maximum;
+- idle: 5.1% CPU, 149 us average, 688 us maximum;
 - one Mono voice: 20.6% CPU, 598 us average, 784 us maximum;
 - two-voice Poly chord: 34.8% CPU, 1009 us average, 1191 us maximum;
 - two voices with notes 96 and 100, saw/square, maximum resonance, filter envelope,
@@ -163,7 +187,14 @@ reported against the 2902 us block period:
   underruns and deadline misses;
 - all four Percussion lanes at 1/32 and 300 BPM, all four models, alternating
   velocity, tune, decay and dirt step values: 25.7% CPU, 747 us average,
-  2412 us maximum, with zero underruns and deadline misses.
+  2412 us maximum, with zero underruns and deadline misses;
+- all four Percussion lanes with probability 88, ratchet 2, swing 20 and
+  +50-sample microtiming: 40.9% CPU, 1187 us average, 2433 us maximum, with zero
+  underruns and deadline misses;
+- an active 279 ms delay with 30,000-Q15 feedback and all three sends driven,
+  without dense sequencing: 8.8% CPU alone and zero underruns or deadline misses.
+  A combined four-lane ratchet plus maximum-feedback delay run produced 1-2
+  deadline misses; ticket 18 will fix the full mixed-scene quality limit.
 
 ## Texture engine
 
@@ -193,7 +224,7 @@ reported against the 2902 us block period:
   slow AM and level/width/FX send. Lane chunks are 16 steps over Serial and BLE.
 - When the layer is silent (zero level, or no gate/burst/dust activity), the
   render path writes zero and skips the noise/filter work; the current firmware
-  idle profile with all engines present is 5.6%.
+  idle profile with all engines present is 5.1%.
 - No samples, granular engine, convolution or audio input are used.
 
 ## Percussion engine
@@ -232,8 +263,31 @@ reported against the 2902 us block period:
 - The default MIDI channel-10 map is 36 Pulse, 38 Noise, 42 Metal and 45 Modal;
   every note number is editable. Note On triggers the matching one-shot, Note Off
   is ignored, and All Notes Off/All Sound Off release all voices over 5 ms.
-- FX send is stored for the shared spatial processor added by the FX tickets.
+- FX send routes each Percussion voice into the shared stereo delay.
 - When all voices are silent, the render path writes zero and skips DSP work.
+
+## Stereo delay
+
+- One shared stereo delay receives independent Harmonic, Texture and Percussion
+  sends. Harmonic send is a dedicated parameter; the existing Texture FX send and
+  Percussion voice FX sends feed the same processor, so those controls remain
+  authoritative for their layers.
+- The delay line is a statically assigned 24,608-byte buffer (12,304 signed
+  16-bit samples), giving a 279 ms maximum tap at 44.1 kHz. Nothing is allocated
+  in the audio path.
+- Ping-pong mode alternates repeats between left and right with smoothed panning.
+  Multi-tap mode spreads 1-4 taps across the delay time with alternating stereo
+  placement. Feedback passes through a one-pole damping filter, DC blocker and
+  bounded soft saturation.
+- Delay time, feedback, damping, wet mix and send gains are one-pole smoothed.
+  Fractional tap reads are linearly interpolated, and an optional triangle LFO
+  moves the read offset continuously, so time changes and modulation glide
+  without abrupt read-offset jumps.
+- Feedback is capped at 0.915 Q15, and the feedback path saturates before the
+  line write, keeping extreme settings bounded.
+- Browser editing exposes all three sends, time, taps, mode, feedback, damping,
+  wet mix, modulation depth and modulation rate with the same controls over Serial
+  and Bluetooth. STATE includes a 64-byte delay block for diagnostics.
 
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
@@ -301,13 +355,16 @@ required.
 
 The page provides English transport, tempo, metronome-level, tone, Harmonic note
 pads, Poly/Mono/Drone mode, glide, root/scale selection, chromatic or quantized
-input, register bounds, user-scale degree editing, octave, velocity, a 64-step
-Harmonic sequencer with four-note chords, two Texture lanes with gate/burst/filter/
+input, register bounds, user-scale degree editing, octave, velocity, two 64-step
+Harmonic sequencer lanes with four-note chords, two Texture lanes with gate/burst/filter/
 sample-and-hold steps, Texture colour, filter, cutoff/resonance, decorrelation,
 dust, slow AM, level/width/FX-send controls, four Percussion voices with model,
 tune, decay, tone, dirt, inharmonicity, choke group, level, pan, FX send, note
 mapping and audition, four Percussion lanes with gate/accent/velocity and
-per-step offsets, oscillator balance and waveform,
+per-step offsets, a shared stereo Delay panel with layer sends, time, taps,
+ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
+a Rhythm lane editor with Euclidean, probability, velocity,
+ratchet, swing, microtiming and seed controls, oscillator balance and waveform,
 semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
 mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
 drift, attack/release, level, pan, pitch bend and diagnostics over both transports.
@@ -323,7 +380,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.11.0 uses protocol version 9. The maximum payload is 320 bytes. Frames use little-endian fields:
+Firmware 0.13.0 uses protocol version 11. The maximum payload is 576 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -370,12 +427,18 @@ user scale mask (`0x0222`), register low (`0x0223`) and register high (`0x0224`)
 `0x0300..0x0303` for lane 0 enabled, length, division and direction, and
 `0x0400..0x040f` for Texture level, width, FX send, colour, filter mode, routing,
 cutoff, resonance, decorrelation, dust density, dust level, AM depth, AM rate,
-gate, burst and burst length, and `0x0500..0x053a` for the four Percussion
-voices. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+gate, burst and burst length, `0x0500..0x053a` for the four Percussion
+voices, and `0x0600..0x060a` for delay Harmonic send, Texture send, Percussion
+send, time in ms, taps, mode, feedback, damping, wet mix, modulation depth in ms
+and modulation rate in millihz. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
-through 6. Percussion voice fields are tune (`0`), decay (`1`), tone (`2`), dirt
-(`3`), level (`4`), pan (`5`), FX send (`6`), model (`7`), MIDI note (`8`),
-choke group (`9`) and inharmonicity (`10`), with the voice base at
+through 6, and the second Harmonic lane uses slot 7. Lane fields are enabled
+(`0`), length (`1`), division (`2`), direction (`3`), probability (`4`),
+velocity variation (`5`), ratchets (`6`), swing (`7`), signed microtiming
+samples (`8`), Euclidean enable (`9`), Euclidean mask low (`10`), Euclidean mask
+high (`11`) and seed (`12`). Percussion voice fields are tune (`0`), decay (`1`),
+tone (`2`), dirt (`3`), level (`4`), pan (`5`), FX send (`6`), model (`7`), MIDI
+note (`8`), choke group (`9`) and inharmonicity (`10`), with the voice base at
 `0x0500 + voice * 0x10`. Models are Pulse (`0`), Noise (`1`), Metal (`2`) and
 Modal (`3`). Choke groups are Off (`0`), Group 1 (`1`) and Group 2 (`2`).
 
@@ -383,13 +446,18 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 320-byte schema-9 STATE payload contains transport,
+every supported control link. The 576-byte schema-11 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
 register bounds and 12-bit user mask), lane 0 state, Texture parameters and both
-Texture lane timing/step state, four 20-byte Percussion voice parameter blocks and
-four Percussion lane timing/step state blocks.
+Texture lane timing/step state, four 20-byte Percussion voice parameter blocks,
+four Percussion lane timing/step state blocks, eight 24-byte lane-rhythm
+blocks containing probability, velocity variation, ratchets, swing, signed
+microtiming, Euclidean enable and mask, seed, enable, length, division,
+direction and current step, and a 64-byte delay block containing the three sends,
+time, taps, mode, feedback, damping, wet mix, modulation depth/rate, current
+sample offset, activity flag and reserved bytes.
 
 Bluetooth GATT UUIDs:
 
@@ -427,7 +495,7 @@ are ignored.
 ## Host verification
 
 The host harness compiles the same tone generator, Harmonic voice and performer,
-harmonic field, sequencer, Texture and Percussion engines, resonant filter, event queue, beat
+harmonic field, sequencer, Texture and Percussion engines, stereo delay, resonant filter, event queue, beat
 clock, transport, metronome, audio clock, BLE-MIDI parser and control protocol
 used by the firmware.
 
@@ -459,14 +527,23 @@ The tests cover:
 - BLE-MIDI note, running-status, pitch-bend, sustain, CC71/CC74 and panic parsing;
 - every sequencer lane length, forward/reverse/ping-pong order, direction changes,
   chord allocation, field-quantized chord deduplication and rest release;
+- Euclidean mask density and rotation, probability bounds, bounded velocity
+  variation, seeded repeatability, ratchet sample offsets, swing, signed
+  microtiming and eight independently divided/directed lanes;
 - 10,000 non-integer 1/16T steps at 137 BPM with bounded rounding error;
+- 5,000 1/16T ratchet steps with signed microtiming and stable sample offsets;
+- eight 300 BPM 1/32 lanes at eight ratchets with no queue drops or timing collapse;
 - sample-offset sequencer ticks, live pattern replacement and disable/enable;
 - Texture white/pink/brown noise bounds and DC behaviour, stereo decorrelation,
   gate/burst release, lane-step gate/filter/S&H effects and common lane timing;
 - all four percussion models, per-model tuning, modal inharmonicity, velocity
   level/brightness response, choke groups, click-free dense retriggering, note
   mapping, one-shot release and output bounds;
-- texture and percussion protocol step chunks, lane settings and schema-9 state encoding;
+- delay storage budget, single-tap timing, ping-pong and multi-tap stereo
+  routing, feedback filtering, modulated time continuity, independent layer
+  sends and extreme-feedback decay bounds;
+- texture and percussion protocol step chunks, lane settings, delay parameter
+  ranges and schema-11 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.

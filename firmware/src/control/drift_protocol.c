@@ -228,10 +228,11 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
                                DRIFT_LANE_COUNT * DRIFT_LANE_PARAM_STRIDE) {
             uint16_t offset = (uint16_t)(param - DRIFT_LANE_PARAM_BASE);
             uint16_t field = offset % DRIFT_LANE_PARAM_STRIDE;
-            if (field > DRIFT_LANE_PARAM_DIRECTION) {
+            if (field > DRIFT_LANE_PARAM_SEED) {
                 return DRIFT_RESULT_UNSUPPORTED;
             }
-            if (field == DRIFT_LANE_PARAM_ENABLED) {
+            if (field == DRIFT_LANE_PARAM_ENABLED ||
+                field == DRIFT_LANE_PARAM_EUCLID_ENABLED) {
                 if (value < 0 || value > 1) {
                     return DRIFT_RESULT_RANGE;
                 }
@@ -243,8 +244,30 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
                 if (value < 0 || value > 7) {
                     return DRIFT_RESULT_RANGE;
                 }
-            } else if (value < 0 || value > 2) {
-                return DRIFT_RESULT_RANGE;
+            } else if (field == DRIFT_LANE_PARAM_DIRECTION) {
+                if (value < 0 || value > 2) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_LANE_PARAM_PROBABILITY) {
+                if (value < 0 || value > 100) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_LANE_PARAM_VELOCITY_VARIATION) {
+                if (value < 0 || value > 127) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_LANE_PARAM_RATCHET) {
+                if (value < 1 || value > 8) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_LANE_PARAM_SWING) {
+                if (value < 0 || value > 100) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_LANE_PARAM_MICROTIMING) {
+                if (value < -1000 || value > 1000) {
+                    return DRIFT_RESULT_RANGE;
+                }
             }
         } else if (param == DRIFT_PARAM_METRONOME_LEVEL ||
                    param == DRIFT_PARAM_HARMONIC_LEVEL ||
@@ -395,6 +418,38 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             }
         } else if (param == DRIFT_PARAM_TEXTURE_BURST_MS) {
             if (value < 10 || value > 2000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_DELAY_HARMONIC_SEND ||
+                   param == DRIFT_PARAM_DELAY_TEXTURE_SEND ||
+                   param == DRIFT_PARAM_DELAY_PERCUSSION_SEND ||
+                   param == DRIFT_PARAM_DELAY_DAMPING ||
+                   param == DRIFT_PARAM_DELAY_WET) {
+            if (value < 0 || value > 32767) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_DELAY_TIME_MS) {
+            if (value < 1 || value > 279) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_DELAY_TAPS) {
+            if (value < 1 || value > 4) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_DELAY_MODE) {
+            if (value < 0 || value > 1) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_DELAY_FEEDBACK) {
+            if (value < 0 || value > 30000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_DELAY_MOD_DEPTH_MS) {
+            if (value < 0 || value > 20) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_DELAY_MOD_RATE_MILLIHZ) {
+            if (value < 0 || value > 5000) {
                 return DRIFT_RESULT_RANGE;
             }
         } else if (param >= DRIFT_PERCUSSION_PARAM_BASE &&
@@ -1109,6 +1164,42 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     for (uint8_t i = 0u; i < 8u; ++i) {
         out[312u + i] = state->percussion_reserved[i];
     }
+    for (uint8_t i = 0u; i < DRIFT_LANE_COUNT; ++i) {
+        uint16_t base =
+            (uint16_t)(DRIFT_LANE_STATE_BASE + i * DRIFT_LANE_STATE_BYTES);
+        out[base] = state->lane_probability[i];
+        out[base + 1u] = state->lane_velocity_variation[i];
+        out[base + 2u] = state->lane_ratchet[i];
+        out[base + 3u] = state->lane_swing[i];
+        put_u16(out + base + 4u, (uint16_t)state->lane_microtiming[i]);
+        out[base + 6u] = state->lane_euclidean_enabled[i];
+        out[base + 7u] = state->lane_state_enabled[i];
+        out[base + 8u] = state->lane_state_length[i];
+        out[base + 9u] = state->lane_state_division[i];
+        out[base + 10u] = state->lane_state_direction[i];
+        out[base + 11u] = state->lane_state_step[i];
+        put_u32(out + base + 12u, state->lane_seed[i]);
+        put_u64(out + base + 16u, state->lane_euclidean_mask[i]);
+    }
+    put_u16(out + DRIFT_DELAY_STATE_BASE, state->delay_harmonic_send_q15);
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 2u,
+            state->delay_texture_send_q15);
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 4u,
+            state->delay_percussion_send_q15);
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 6u, state->delay_time_ms);
+    out[DRIFT_DELAY_STATE_BASE + 8u] = state->delay_taps;
+    out[DRIFT_DELAY_STATE_BASE + 9u] = state->delay_mode;
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 10u, state->delay_feedback_q15);
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 12u, state->delay_damping_q15);
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 14u, state->delay_wet_q15);
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 16u, state->delay_mod_depth_ms);
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 18u,
+            state->delay_mod_rate_millihz);
+    put_u16(out + DRIFT_DELAY_STATE_BASE + 20u, state->delay_samples);
+    out[DRIFT_DELAY_STATE_BASE + 22u] = state->delay_flags;
+    for (uint8_t i = 0u; i < 41u; ++i) {
+        out[DRIFT_DELAY_STATE_BASE + 23u + i] = state->delay_reserved[i];
+    }
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -1258,6 +1349,49 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     }
     for (uint8_t i = 0u; i < 8u; ++i) {
         state->percussion_reserved[i] = payload[312u + i];
+    }
+    for (uint8_t i = 0u; i < DRIFT_LANE_COUNT; ++i) {
+        uint16_t base =
+            (uint16_t)(DRIFT_LANE_STATE_BASE + i * DRIFT_LANE_STATE_BYTES);
+        state->lane_probability[i] = payload[base];
+        state->lane_velocity_variation[i] = payload[base + 1u];
+        state->lane_ratchet[i] = payload[base + 2u];
+        state->lane_swing[i] = payload[base + 3u];
+        state->lane_microtiming[i] = (int16_t)get_u16(payload + base + 4u);
+        state->lane_euclidean_enabled[i] = payload[base + 6u];
+        state->lane_state_enabled[i] = payload[base + 7u];
+        state->lane_state_length[i] = payload[base + 8u];
+        state->lane_state_division[i] = payload[base + 9u];
+        state->lane_state_direction[i] = payload[base + 10u];
+        state->lane_state_step[i] = payload[base + 11u];
+        state->lane_seed[i] = get_u32(payload + base + 12u);
+        state->lane_euclidean_mask[i] = get_u64(payload + base + 16u);
+    }
+    state->delay_harmonic_send_q15 =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE);
+    state->delay_texture_send_q15 =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE + 2u);
+    state->delay_percussion_send_q15 =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE + 4u);
+    state->delay_time_ms = get_u16(payload + DRIFT_DELAY_STATE_BASE + 6u);
+    state->delay_taps = payload[DRIFT_DELAY_STATE_BASE + 8u];
+    state->delay_mode = payload[DRIFT_DELAY_STATE_BASE + 9u];
+    state->delay_feedback_q15 =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE + 10u);
+    state->delay_damping_q15 =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE + 12u);
+    state->delay_wet_q15 =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE + 14u);
+    state->delay_mod_depth_ms =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE + 16u);
+    state->delay_mod_rate_millihz =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE + 18u);
+    state->delay_samples =
+        get_u16(payload + DRIFT_DELAY_STATE_BASE + 20u);
+    state->delay_flags = payload[DRIFT_DELAY_STATE_BASE + 22u];
+    for (uint8_t i = 0u; i < 41u; ++i) {
+        state->delay_reserved[i] =
+            payload[DRIFT_DELAY_STATE_BASE + 23u + i];
     }
     return true;
 }

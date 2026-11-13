@@ -762,27 +762,44 @@ static int32_t voice_sample(percussion_voice_t *voice)
     }
 }
 
-void percussion_engine_render(percussion_engine_t *engine, int16_t *stereo_out,
-                              size_t frames)
+void percussion_engine_render_with_fx(percussion_engine_t *engine,
+                                      int16_t *stereo_out, int16_t *fx_out,
+                                      size_t frames)
 {
     if (!engine || !stereo_out) {
         return;
     }
     bool active = false;
+    uint16_t maximum_send = 0u;
     for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
         if (engine->voices[i].amp_q31 > 0 ||
             engine->voices[i].amp_ramp_remaining > 0) {
             active = true;
-            break;
+        }
+        if (engine->voices[i].params.fx_send_q15 > maximum_send) {
+            maximum_send = engine->voices[i].params.fx_send_q15;
         }
     }
     if (!active) {
         memset(stereo_out, 0, frames * 2u * sizeof(stereo_out[0]));
+        if (fx_out) {
+            memset(fx_out, 0, frames * 2u * sizeof(fx_out[0]));
+        }
         return;
+    }
+    int32_t send_gain[PERCUSSION_VOICE_COUNT] = {0};
+    if (fx_out && maximum_send > 0u) {
+        for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+            send_gain[i] =
+                ((int32_t)engine->voices[i].params.fx_send_q15 * 32767) /
+                (int32_t)maximum_send;
+        }
     }
     for (size_t frame = 0u; frame < frames; ++frame) {
         int32_t left_total = 0;
         int32_t right_total = 0;
+        int32_t fx_left_total = 0;
+        int32_t fx_right_total = 0;
         for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
             percussion_voice_t *voice = &engine->voices[i];
             if (voice->amp_q31 <= 0 && voice->amp_ramp_remaining <= 0) {
@@ -800,15 +817,33 @@ void percussion_engine_render(percussion_engine_t *engine, int16_t *stereo_out,
             if (right_gain < 0) {
                 right_gain = 0;
             }
-            left_total += (sample * left_gain) >> 15;
-            right_total += (sample * right_gain) >> 15;
+            int32_t left = (sample * left_gain) >> 15;
+            int32_t right = (sample * right_gain) >> 15;
+            left_total += left;
+            right_total += right;
+            if (fx_out && maximum_send > 0u) {
+                fx_left_total += (left * send_gain[i]) >> 15;
+                fx_right_total += (right * send_gain[i]) >> 15;
+            }
             advance_voice(voice);
         }
         stereo_out[frame * 2u] =
             (int16_t)clamp_i32(left_total, -32768, 32767);
         stereo_out[frame * 2u + 1u] =
             (int16_t)clamp_i32(right_total, -32768, 32767);
+        if (fx_out) {
+            fx_out[frame * 2u] =
+                (int16_t)clamp_i32(fx_left_total, -32768, 32767);
+            fx_out[frame * 2u + 1u] =
+                (int16_t)clamp_i32(fx_right_total, -32768, 32767);
+        }
     }
+}
+
+void percussion_engine_render(percussion_engine_t *engine, int16_t *stereo_out,
+                              size_t frames)
+{
+    percussion_engine_render_with_fx(engine, stereo_out, NULL, frames);
 }
 
 void percussion_engine_get_state(const percussion_engine_t *engine,

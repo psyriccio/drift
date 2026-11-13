@@ -372,6 +372,45 @@ static void test_models_and_notes(void)
     CHECK((state.voices[3].flags & PERCUSSION_FLAG_ACTIVE) != 0u);
 }
 
+static void test_fx_send_bus(void)
+{
+    enum { FRAMES = DRIFT_SAMPLE_RATE / 10u };
+    static int16_t dry[FRAMES * 2u];
+    static int16_t fx[FRAMES * 2u];
+    percussion_engine_t engine;
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_level_q15(&engine, i, 0);
+    }
+    percussion_engine_set_level_q15(&engine, 0u, 32767);
+    percussion_engine_set_fx_send_q15(&engine, 0u, 0);
+    percussion_engine_trigger(&engine, 0u, 110u, 55u, 220u, 20u, 10u);
+    percussion_engine_render_with_fx(&engine, dry, fx, FRAMES);
+    CHECK(peak_abs(dry, FRAMES * 2u) > 3000);
+    CHECK(peak_abs(fx, FRAMES * 2u) == 0);
+
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_level_q15(&engine, i, 0);
+    }
+    percussion_engine_set_level_q15(&engine, 0u, 32767);
+    percussion_engine_set_fx_send_q15(&engine, 0u, 32767);
+    percussion_engine_trigger(&engine, 0u, 110u, 55u, 220u, 20u, 10u);
+    percussion_engine_render_with_fx(&engine, dry, fx, FRAMES);
+    CHECK(peak_abs(fx, FRAMES * 2u) > 3000);
+
+    percussion_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_level_q15(&engine, i, 0);
+    }
+    percussion_engine_set_level_q15(&engine, 1u, 32767);
+    percussion_engine_set_fx_send_q15(&engine, 1u, 0);
+    percussion_engine_trigger(&engine, 1u, 110u, 1800u, 180u, 80u, 30u);
+    percussion_engine_render_with_fx(&engine, dry, fx, FRAMES);
+    CHECK(peak_abs(dry, FRAMES * 2u) > 3000);
+    CHECK(peak_abs(fx, FRAMES * 2u) == 0);
+}
+
 static void test_all_notes_off(void)
 {
     static int16_t buffer[DRIFT_SAMPLE_RATE / 10u * 2u];
@@ -400,6 +439,7 @@ int main(void)
     test_modal_tuning();
     test_choke_groups();
     test_models_and_notes();
+    test_fx_send_bus();
     test_all_notes_off();
     if (failures) {
         fprintf(stderr, "%d percussion checks failed\n", failures);

@@ -46,7 +46,7 @@ static void clock_set_division(sequencer_lane_t *lane, uint8_t division)
 }
 
 static bool clock_next(sequencer_lane_t *lane, uint64_t horizon_sample,
-                       uint64_t *tick_sample)
+                       uint64_t *tick_sample, uint64_t *interval_samples)
 {
     if (lane->increment == 0u || lane->threshold == 0u) {
         return false;
@@ -65,6 +65,15 @@ static bool clock_next(sequencer_lane_t *lane, uint64_t horizon_sample,
     lane->sample_position = next_sample;
     if (tick_sample) {
         *tick_sample = next_sample;
+    }
+    if (interval_samples) {
+        uint64_t next_remaining = lane->threshold - lane->phase;
+        uint64_t next_interval =
+            (next_remaining + lane->increment - 1u) / lane->increment;
+        if (next_interval == 0u) {
+            next_interval = 1u;
+        }
+        *interval_samples = next_interval;
     }
     return true;
 }
@@ -164,6 +173,10 @@ void sequencer_pattern_init(sequencer_pattern_t *pattern)
     pattern->length = 16u;
     pattern->division = SEQUENCER_DIVISION_1_16;
     pattern->direction = SEQUENCER_DIRECTION_FORWARD;
+    pattern->probability = 100u;
+    pattern->ratchet_count = 1u;
+    pattern->euclidean_mask = UINT64_MAX;
+    pattern->seed = SEQUENCER_DEFAULT_SEED;
     pattern->enabled = true;
     for (uint8_t i = 0u; i < SEQUENCER_MAX_STEPS; ++i) {
         sequencer_step_clear(&pattern->steps[i]);
@@ -209,6 +222,99 @@ bool sequencer_pattern_set_direction(sequencer_pattern_t *pattern,
     }
     pattern->direction = direction;
     return true;
+}
+
+bool sequencer_pattern_set_probability(sequencer_pattern_t *pattern,
+                                       uint8_t probability)
+{
+    if (!pattern || probability > 100u) {
+        return false;
+    }
+    pattern->probability = probability;
+    return true;
+}
+
+bool sequencer_pattern_set_velocity_variation(sequencer_pattern_t *pattern,
+                                              uint8_t variation)
+{
+    if (!pattern || variation > 127u) {
+        return false;
+    }
+    pattern->velocity_variation = variation;
+    return true;
+}
+
+bool sequencer_pattern_set_ratchet(sequencer_pattern_t *pattern,
+                                   uint8_t ratchet_count)
+{
+    if (!pattern || ratchet_count < 1u ||
+        ratchet_count > SEQUENCER_RATCHET_MAX) {
+        return false;
+    }
+    pattern->ratchet_count = ratchet_count;
+    return true;
+}
+
+bool sequencer_pattern_set_swing(sequencer_pattern_t *pattern, uint8_t swing)
+{
+    if (!pattern || swing > 100u) {
+        return false;
+    }
+    pattern->swing = swing;
+    return true;
+}
+
+bool sequencer_pattern_set_microtiming(sequencer_pattern_t *pattern,
+                                       int16_t samples)
+{
+    if (!pattern || samples < -SEQUENCER_MICROTIMING_LIMIT ||
+        samples > SEQUENCER_MICROTIMING_LIMIT) {
+        return false;
+    }
+    pattern->microtiming_samples = samples;
+    return true;
+}
+
+void sequencer_pattern_set_seed(sequencer_pattern_t *pattern, uint32_t seed)
+{
+    if (pattern) {
+        pattern->seed = seed;
+    }
+}
+
+uint64_t sequencer_pattern_euclidean_mask(uint8_t steps, uint8_t pulses,
+                                         uint8_t rotation)
+{
+    steps = clamp_u8(steps, 1u, SEQUENCER_MAX_STEPS);
+    pulses = clamp_u8(pulses, 0u, steps);
+    rotation = (uint8_t)(rotation % steps);
+    uint64_t mask = 0u;
+    for (uint8_t index = 0u; index < steps; ++index) {
+        if (((uint32_t)index * pulses) % steps < pulses) {
+            uint8_t position = (uint8_t)((index + rotation) % steps);
+            mask |= 1ull << position;
+        }
+    }
+    return mask;
+}
+
+void sequencer_pattern_set_euclidean(sequencer_pattern_t *pattern,
+                                     uint64_t mask, bool enabled)
+{
+    if (!pattern) {
+        return;
+    }
+    pattern->euclidean_mask = mask;
+    pattern->euclidean_enabled = enabled;
+}
+
+bool sequencer_pattern_step_active(const sequencer_pattern_t *pattern,
+                                   uint8_t step_index)
+{
+    if (!pattern || !pattern->euclidean_enabled) {
+        return true;
+    }
+    return (pattern->euclidean_mask & (1ull << (step_index % 64u))) != 0u;
 }
 
 bool sequencer_pattern_set_step(sequencer_pattern_t *pattern, uint8_t index,
@@ -275,6 +381,51 @@ uint8_t sequencer_pattern_next_step(const sequencer_pattern_t *pattern,
     return (uint8_t)((current + 1u) % length);
 }
 
+static uint32_t random_word(const sequencer_lane_t *lane, uint32_t stream)
+{
+    uint32_t value = lane->pattern.seed;
+    value ^= ((uint32_t)lane->lane_index + 1u) * 0x9e3779b9u;
+    value ^= lane->event_index * 0x85ebca6bu;
+    value ^= stream * 0xc2b2ae35u;
+    value ^= value >> 16;
+    value *= 0x7feb352du;
+    value ^= value >> 15;
+    value *= 0x846ca68bu;
+    value ^= value >> 16;
+    return value;
+}
+
+static bool probability_hit(const sequencer_lane_t *lane)
+{
+    uint8_t probability = lane->pattern.probability;
+    if (probability >= 100u) {
+        return true;
+    }
+    if (probability == 0u) {
+        return false;
+    }
+    return random_word(lane, 1u) % 100u < probability;
+}
+
+static uint8_t varied_velocity(const sequencer_lane_t *lane,
+                               uint8_t base_velocity)
+{
+    uint8_t variation = lane->pattern.velocity_variation;
+    if (variation == 0u) {
+        return base_velocity;
+    }
+    uint32_t span = (uint32_t)variation * 2u + 1u;
+    int32_t offset = (int32_t)(random_word(lane, 2u) % span) - variation;
+    int32_t velocity = (int32_t)base_velocity + offset;
+    if (velocity < 1) {
+        velocity = 1;
+    }
+    if (velocity > 127) {
+        velocity = 127;
+    }
+    return (uint8_t)velocity;
+}
+
 void sequencer_lane_init(sequencer_lane_t *lane, uint32_t sample_rate_hz,
                          uint32_t bpm)
 {
@@ -289,6 +440,13 @@ void sequencer_lane_init(sequencer_lane_t *lane, uint32_t sample_rate_hz,
     lane->cursor = 0u;
     lane->pingpong_direction = 1;
     clock_set_division(lane, lane->pattern.division);
+}
+
+void sequencer_lane_set_index(sequencer_lane_t *lane, uint8_t lane_index)
+{
+    if (lane) {
+        lane->lane_index = lane_index;
+    }
 }
 
 void sequencer_lane_set_bpm(sequencer_lane_t *lane, uint32_t bpm)
@@ -337,6 +495,11 @@ void sequencer_lane_start(sequencer_lane_t *lane, uint64_t at_sample)
     lane->phase = lane->threshold;
     lane->sample_position = at_sample;
     lane->planned_until = at_sample;
+    lane->start_sample = at_sample;
+    lane->event_index = 0u;
+    lane->planned_tick = 0u;
+    lane->event_velocity = 0u;
+    lane->event_active = false;
 }
 
 void sequencer_lane_stop(sequencer_lane_t *lane)
@@ -354,14 +517,55 @@ void sequencer_lane_plan(sequencer_lane_t *lane, uint8_t lane_index,
         return;
     }
     uint64_t tick_sample = 0u;
-    while (clock_next(lane, horizon_sample, &tick_sample)) {
+    uint64_t interval = 0u;
+    uint64_t planning_horizon = horizon_sample;
+    if (lane->pattern.microtiming_samples < 0) {
+        planning_horizon +=
+            (uint64_t)(-(int64_t)lane->pattern.microtiming_samples);
+    }
+    while (clock_next(lane, planning_horizon, &tick_sample, &interval)) {
+        int64_t shift = lane->pattern.microtiming_samples;
+        if ((lane->planned_tick & 1u) != 0u) {
+            shift += (int64_t)((interval * lane->pattern.swing) / 300u);
+        }
+        int64_t minimum_shift = -(int64_t)(interval / 4u);
+        int64_t maximum_shift = (int64_t)(interval / 2u);
+        if (shift < minimum_shift) {
+            shift = minimum_shift;
+        }
+        if (shift > maximum_shift) {
+            shift = maximum_shift;
+        }
+        int64_t event_sample = (int64_t)tick_sample + shift;
+        if (event_sample < (int64_t)lane->start_sample) {
+            event_sample = (int64_t)lane->start_sample;
+        }
         drift_event_t event = {
-            .sample_time = tick_sample,
+            .sample_time = (uint64_t)event_sample,
             .value = 0,
             .type = EVENT_SEQ_TICK,
             .target = lane_index,
         };
         event_queue_post(events, &event);
+
+        uint8_t ratchet_count = lane->pattern.ratchet_count;
+        if (ratchet_count < 1u) {
+            ratchet_count = 1u;
+        }
+        if (ratchet_count > SEQUENCER_RATCHET_MAX) {
+            ratchet_count = SEQUENCER_RATCHET_MAX;
+        }
+        for (uint8_t ratchet = 1u; ratchet < ratchet_count; ++ratchet) {
+            drift_event_t ratchet_event = {
+                .sample_time =
+                    (uint64_t)event_sample + (interval * ratchet) / ratchet_count,
+                .value = ratchet,
+                .type = EVENT_SEQ_RATCHET,
+                .target = lane_index,
+            };
+            event_queue_post(events, &ratchet_event);
+        }
+        ++lane->planned_tick;
         lane->planned_until = tick_sample;
     }
     lane->planned_until = horizon_sample;
@@ -381,6 +585,59 @@ uint8_t sequencer_lane_next_step(sequencer_lane_t *lane)
     lane->cursor = sequencer_pattern_next_step(
         &lane->pattern, step, &lane->pingpong_direction);
     return step;
+}
+
+uint8_t sequencer_lane_peek_step(const sequencer_lane_t *lane)
+{
+    if (!lane || !lane->running) {
+        return SEQUENCER_INVALID_STEP;
+    }
+    uint8_t length = clamp_u8(lane->pattern.length, 1u, SEQUENCER_MAX_STEPS);
+    uint8_t step = lane->cursor;
+    if (step >= length) {
+        step = 0u;
+    }
+    return step;
+}
+
+bool sequencer_lane_take(sequencer_lane_t *lane, uint8_t base_velocity,
+                         sequencer_hit_t *hit)
+{
+    if (!lane || !lane->running) {
+        return false;
+    }
+    uint8_t step = sequencer_lane_next_step(lane);
+    if (step == SEQUENCER_INVALID_STEP) {
+        return false;
+    }
+    ++lane->event_index;
+    bool active = sequencer_pattern_step_active(&lane->pattern, step) &&
+                  probability_hit(lane);
+    uint8_t velocity = base_velocity;
+    if (active) {
+        velocity = varied_velocity(lane, base_velocity);
+    }
+    lane->event_active = active;
+    lane->event_velocity = velocity;
+    if (hit) {
+        hit->step = step;
+        hit->velocity = velocity;
+        hit->active = active;
+    }
+    return true;
+}
+
+bool sequencer_lane_repeat(const sequencer_lane_t *lane, sequencer_hit_t *hit)
+{
+    if (!lane || !lane->running || !lane->event_active) {
+        return false;
+    }
+    if (hit) {
+        hit->step = lane->current_step;
+        hit->velocity = lane->event_velocity;
+        hit->active = true;
+    }
+    return true;
 }
 
 void sequencer_lane_forget_notes(sequencer_lane_t *lane)
@@ -408,10 +665,11 @@ void sequencer_lane_release(sequencer_lane_t *lane,
     sequencer_lane_forget_notes(lane);
 }
 
-void sequencer_lane_apply_step(sequencer_lane_t *lane,
-                               const sequencer_step_t *step,
-                               harmonic_performer_t *performer,
-                               const harmonic_field_t *field)
+static void apply_step_velocity(sequencer_lane_t *lane,
+                                const sequencer_step_t *step,
+                                uint8_t velocity,
+                                harmonic_performer_t *performer,
+                                const harmonic_field_t *field)
 {
     if (!lane || !step || !performer || !field) {
         return;
@@ -441,7 +699,7 @@ void sequencer_lane_apply_step(sequencer_lane_t *lane,
         return;
     }
     for (uint8_t i = 0u; i < selected_count; ++i) {
-        harmonic_performer_note_on(performer, selected[i], step->velocity);
+        harmonic_performer_note_on(performer, selected[i], velocity);
     }
     if (harmonic_performer_mode(performer) == HARMONIC_MODE_DRONE) {
         sequencer_lane_forget_notes(lane);
@@ -453,6 +711,17 @@ void sequencer_lane_apply_step(sequencer_lane_t *lane,
     lane->sounding_count = selected_count;
 }
 
+void sequencer_lane_apply_step(sequencer_lane_t *lane,
+                               const sequencer_step_t *step,
+                               harmonic_performer_t *performer,
+                               const harmonic_field_t *field)
+{
+    if (!step) {
+        return;
+    }
+    apply_step_velocity(lane, step, step->velocity, performer, field);
+}
+
 void sequencer_lane_trigger(sequencer_lane_t *lane,
                             harmonic_performer_t *performer,
                             const harmonic_field_t *field)
@@ -460,12 +729,32 @@ void sequencer_lane_trigger(sequencer_lane_t *lane,
     if (!lane || !performer || !field) {
         return;
     }
-    uint8_t index = sequencer_lane_next_step(lane);
-    if (index == SEQUENCER_INVALID_STEP) {
+    uint8_t next = sequencer_lane_peek_step(lane);
+    if (next == SEQUENCER_INVALID_STEP) {
         return;
     }
-    sequencer_lane_apply_step(lane, &lane->pattern.steps[index], performer,
-                              field);
+    sequencer_hit_t hit;
+    if (!sequencer_lane_take(lane, lane->pattern.steps[next].velocity, &hit) ||
+        !hit.active) {
+        return;
+    }
+    apply_step_velocity(lane, &lane->pattern.steps[hit.step], hit.velocity,
+                        performer, field);
+}
+
+void sequencer_lane_ratchet(sequencer_lane_t *lane,
+                            harmonic_performer_t *performer,
+                            const harmonic_field_t *field)
+{
+    if (!lane || !performer || !field) {
+        return;
+    }
+    sequencer_hit_t hit;
+    if (!sequencer_lane_repeat(lane, &hit)) {
+        return;
+    }
+    apply_step_velocity(lane, &lane->pattern.steps[hit.step], hit.velocity,
+                        performer, field);
 }
 
 uint8_t sequencer_lane_step(const sequencer_lane_t *lane)

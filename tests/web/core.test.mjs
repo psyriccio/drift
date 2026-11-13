@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 8,
+    schema: 11,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -140,6 +140,32 @@ function sampleState(overrides = {}) {
     percussionLaneStep: [2, 1, 0, 3],
     percussionLaneFlags: [Core.PERCUSSION_STEP.GATE,
       Core.PERCUSSION_STEP.ACCENT, 0, Core.PERCUSSION_STEP.GATE],
+    laneProbability: [100, 90, 80, 70, 60, 50, 40, 30],
+    laneVelocityVariation: [0, 5, 10, 15, 20, 25, 30, 35],
+    laneRatchet: [1, 2, 3, 4, 5, 6, 7, 8],
+    laneSwing: [0, 10, 20, 30, 40, 50, 60, 70],
+    laneMicrotiming: [0, -10, 20, -30, 40, -50, 60, -70],
+    laneEuclideanEnabled: [0, 1, 0, 1, 0, 1, 0, 1],
+    laneStateEnabled: [1, 0, 1, 0, 1, 0, 1, 0],
+    laneStateLength: [16, 8, 32, 4, 12, 24, 48, 64],
+    laneStateDivision: [5, 3, 6, 2, 7, 1, 4, 0],
+    laneStateDirection: [0, 1, 2, 0, 1, 2, 0, 1],
+    laneStateStep: [0, 1, 2, 3, 4, 5, 6, 7],
+    laneSeed: [1, 2, 3, 4, 5, 6, 7, 0x89abcdef],
+    laneEuclideanMask: [1n, 2n, 3n, 4n, 5n, 6n, 7n, 0xfedcba9876543210n],
+    delayHarmonicSend: 12345,
+    delayTextureSend: 23456,
+    delayPercussionSend: 3456,
+    delayTimeMs: 217,
+    delayTaps: 3,
+    delayMode: 1,
+    delayFeedback: 21000,
+    delayDamping: 9000,
+    delayWet: 18000,
+    delayModDepthMs: 7,
+    delayModRateMillihz: 240,
+    delaySamples: 9569,
+    delayFlags: Core.DELAY_FLAGS.ACTIVE,
     ...overrides,
   };
 }
@@ -345,6 +371,57 @@ test("lane chunks encode steps and settings", async () => {
   assert.equal(Core.directionName(1), "Reverse");
 });
 
+test("rhythm lane parameters and euclidean masks encode", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const lane = Core.LANE_HARMONIC_SECOND;
+
+  await client.setLaneSetting(lane, Core.LANE.PROBABILITY, 55);
+  const probability = payloadView(transport.frames[0].payload);
+  assert.equal(probability.getUint16(0, true),
+    Core.laneParam(lane, Core.LANE.PROBABILITY));
+  assert.equal(probability.getInt32(2, true), 55);
+
+  await client.setLaneSetting(lane, Core.LANE.RATCHET, 4);
+  const ratchet = payloadView(transport.frames[1].payload);
+  assert.equal(ratchet.getUint16(0, true),
+    Core.laneParam(lane, Core.LANE.RATCHET));
+  assert.equal(ratchet.getInt32(2, true), 4);
+
+  await client.setLaneSetting(lane, Core.LANE.SWING, 40);
+  await client.setLaneSetting(lane, Core.LANE.MICROTIMING, -250);
+  const microtiming = payloadView(transport.frames[3].payload);
+  assert.equal(microtiming.getUint16(0, true),
+    Core.laneParam(lane, Core.LANE.MICROTIMING));
+  assert.equal(microtiming.getInt32(2, true), -250);
+
+  const mask = Core.euclideanMask(16, 5, 3);
+  let bitCount = 0n;
+  for (let value = mask; value > 0n; value >>= 1n) {
+    bitCount += value & 1n;
+  }
+  assert.equal(bitCount, 5n);
+  assert.equal(Core.euclideanMask(8, 8, 0), 0xffn);
+  assert.equal(Core.euclideanMask(16, 0, 0), 0n);
+
+  const low = Number(mask & 0xffffffffn) | 0;
+  const high = Number((mask >> 32n) & 0xffffffffn) | 0;
+  await client.setLaneSetting(lane, Core.LANE.EUCLID_MASK_LO, low);
+  await client.setLaneSetting(lane, Core.LANE.EUCLID_MASK_HI, high);
+  const maskLow = payloadView(transport.frames.at(-2).payload);
+  const maskHigh = payloadView(transport.frames.at(-1).payload);
+  assert.equal(maskLow.getUint16(0, true),
+    Core.laneParam(lane, Core.LANE.EUCLID_MASK_LO));
+  assert.equal(maskHigh.getUint16(0, true),
+    Core.laneParam(lane, Core.LANE.EUCLID_MASK_HI));
+  const rebuilt = (BigInt(maskHigh.getUint32(2, true)) << 32n) |
+    BigInt(maskLow.getUint32(2, true));
+  assert.equal(rebuilt, mask);
+
+  assert.throws(() => Core.laneParam(8, Core.LANE.SEED), /lane must be/);
+  assert.throws(() => Core.laneParam(0, 13), /lane field must be/);
+});
+
 test("texture lanes encode steps and settings", async () => {
   const transport = mockTransport();
   const client = new Core.DriftClient(transport);
@@ -471,6 +548,36 @@ test("percussion lanes encode steps, notes and settings", async () => {
   assert.throws(() => Core.encodePercussionStep({ flags: 0x04 }), /0\.\.3/);
 });
 
+test("delay parameters encode stable ids", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const entries = [
+    [Core.PARAM.DELAY_HARMONIC_SEND, 32767],
+    [Core.PARAM.DELAY_TEXTURE_SEND, 12000],
+    [Core.PARAM.DELAY_PERCUSSION_SEND, 9000],
+    [Core.PARAM.DELAY_TIME_MS, 217],
+    [Core.PARAM.DELAY_TAPS, 3],
+    [Core.PARAM.DELAY_MODE, Core.DELAY_MODE.MULTITAP],
+    [Core.PARAM.DELAY_FEEDBACK, 21000],
+    [Core.PARAM.DELAY_DAMPING, 17000],
+    [Core.PARAM.DELAY_WET, 18000],
+    [Core.PARAM.DELAY_MOD_DEPTH_MS, 7],
+    [Core.PARAM.DELAY_MOD_RATE_MILLIHZ, 240],
+  ];
+  for (const [param, value] of entries) {
+    await client.setParam(param, value);
+    const frame = transport.frames.at(-1);
+    assert.equal(frame.opcode, Core.OP.SET_PARAM);
+    const view = payloadView(frame.payload);
+    assert.equal(view.getUint16(0, true), param);
+    assert.equal(view.getInt32(2, true), value);
+  }
+  assert.equal(Core.PARAM.DELAY_HARMONIC_SEND, 0x0600);
+  assert.equal(Core.PARAM.DELAY_MOD_RATE_MILLIHZ, 0x060a);
+  assert.equal(Core.DELAY_MODE.PINGPONG, 0);
+  assert.equal(Core.DELAY_MODE.MULTITAP, 1);
+});
+
 test("state frames update diagnostics without polling", () => {
   const transport = mockTransport();
   const states = [];
@@ -540,6 +647,32 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].percussionInharmonicity[3], 32);
   assert.deepEqual(Array.from(states[0].percussionLaneLength), [16, 8, 16, 4]);
   assert.deepEqual(Array.from(states[0].percussionLaneStep), [2, 1, 0, 3]);
+  assert.deepEqual(Array.from(states[0].laneProbability),
+    [100, 90, 80, 70, 60, 50, 40, 30]);
+  assert.deepEqual(Array.from(states[0].laneRatchet),
+    [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(Array.from(states[0].laneMicrotiming),
+    [0, -10, 20, -30, 40, -50, 60, -70]);
+  assert.deepEqual(Array.from(states[0].laneStateLength),
+    [16, 8, 32, 4, 12, 24, 48, 64]);
+  assert.equal(states[0].laneSeed[7], 0x89abcdef);
+  assert.equal(states[0].laneEuclideanMask[7], 0xfedcba9876543210n);
+  assert.equal(states[0].delayHarmonicSend, 12345);
+  assert.equal(states[0].delayTextureSend, 23456);
+  assert.equal(states[0].delayPercussionSend, 3456);
+  assert.equal(states[0].delayTimeMs, 217);
+  assert.equal(states[0].delayTaps, 3);
+  assert.equal(states[0].delayMode, Core.DELAY_MODE.MULTITAP);
+  assert.equal(states[0].delayFeedback, 21000);
+  assert.equal(states[0].delayDamping, 9000);
+  assert.equal(states[0].delayWet, 18000);
+  assert.equal(states[0].delayModDepthMs, 7);
+  assert.equal(states[0].delayModRateMillihz, 240);
+  assert.equal(states[0].delaySamples, 9569);
+  assert.equal(states[0].delayFlags, Core.DELAY_FLAGS.ACTIVE);
+  assert.equal(Core.STATE_SIZE, 576);
+  assert.equal(Core.MAX_PAYLOAD, 576);
+  assert.equal(Core.VERSION, 11);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {
@@ -598,6 +731,8 @@ test("diagnostics formatting reports health and faults", () => {
   assert.equal(byLabel.get("Colour").value, "Brown");
   assert.equal(byLabel.get("Filter").value, "BP parallel");
   assert.equal(byLabel.get("Texture lane 1").value, "on, 4/16");
+  assert.equal(byLabel.get("Taps").value, "3");
+  assert.equal(byLabel.get("Wet mix").value, "55%");
   assert.equal(byLabel.get("Underruns").value, "2");
   assert.equal(byLabel.get("Underruns").bad, true);
   assert.equal(byLabel.get("Queue overflows").value, "1");

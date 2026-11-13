@@ -13,6 +13,7 @@ static uint8_t event_priority(event_type_t type)
     case EVENT_NOTE_ON:
     case EVENT_METRONOME:
     case EVENT_SEQ_TICK:
+    case EVENT_SEQ_RATCHET:
         return 2u;
     case EVENT_CONTROL:
     default:

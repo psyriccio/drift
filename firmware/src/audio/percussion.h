@@ -157,5 +157,8 @@ void percussion_engine_all_notes_off(percussion_engine_t *engine);
 
 void percussion_engine_render(percussion_engine_t *engine, int16_t *stereo_out,
                               size_t frames);
+void percussion_engine_render_with_fx(percussion_engine_t *engine,
+                                      int16_t *stereo_out, int16_t *fx_out,
+                                      size_t frames);
 void percussion_engine_get_state(const percussion_engine_t *engine,
                                  percussion_state_t *state);

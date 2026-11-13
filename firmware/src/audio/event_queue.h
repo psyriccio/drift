@@ -14,6 +14,7 @@ typedef enum {
     EVENT_TRANSPORT = 4,
     EVENT_PANIC = 5,
     EVENT_SEQ_TICK = 6,
+    EVENT_SEQ_RATCHET = 7,
 } event_type_t;
 
 typedef struct {

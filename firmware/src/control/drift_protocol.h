@@ -5,17 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 9u
+#define DRIFT_PROTOCOL_VERSION 11u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
-#define DRIFT_PROTOCOL_MAX_PAYLOAD 320u
+#define DRIFT_PROTOCOL_MAX_PAYLOAD 576u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
-#define DRIFT_STATE_PAYLOAD_SIZE 320u
-#define DRIFT_STATE_SCHEMA 9u
+#define DRIFT_STATE_PAYLOAD_SIZE 576u
+#define DRIFT_STATE_SCHEMA 11u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 11u
+#define DRIFT_FW_VERSION_MINOR 13u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -37,6 +37,19 @@
 #define DRIFT_LANE_PARAM_LENGTH 1u
 #define DRIFT_LANE_PARAM_DIVISION 2u
 #define DRIFT_LANE_PARAM_DIRECTION 3u
+#define DRIFT_LANE_PARAM_PROBABILITY 4u
+#define DRIFT_LANE_PARAM_VELOCITY_VARIATION 5u
+#define DRIFT_LANE_PARAM_RATCHET 6u
+#define DRIFT_LANE_PARAM_SWING 7u
+#define DRIFT_LANE_PARAM_MICROTIMING 8u
+#define DRIFT_LANE_PARAM_EUCLID_ENABLED 9u
+#define DRIFT_LANE_PARAM_EUCLID_MASK_LO 10u
+#define DRIFT_LANE_PARAM_EUCLID_MASK_HI 11u
+#define DRIFT_LANE_PARAM_SEED 12u
+#define DRIFT_LANE_STATE_BASE 320u
+#define DRIFT_LANE_STATE_BYTES 24u
+#define DRIFT_DELAY_STATE_BASE 512u
+#define DRIFT_DELAY_STATE_BYTES 64u
 
 #define DRIFT_TEXTURE_LANE_COUNT 2u
 #define DRIFT_TEXTURE_STEP_BYTES 6u
@@ -177,6 +190,17 @@ typedef enum {
     DRIFT_PARAM_TEXTURE_GATE = 0x040d,
     DRIFT_PARAM_TEXTURE_BURST = 0x040e,
     DRIFT_PARAM_TEXTURE_BURST_MS = 0x040f,
+    DRIFT_PARAM_DELAY_HARMONIC_SEND = 0x0600,
+    DRIFT_PARAM_DELAY_TEXTURE_SEND = 0x0601,
+    DRIFT_PARAM_DELAY_PERCUSSION_SEND = 0x0602,
+    DRIFT_PARAM_DELAY_TIME_MS = 0x0603,
+    DRIFT_PARAM_DELAY_TAPS = 0x0604,
+    DRIFT_PARAM_DELAY_MODE = 0x0605,
+    DRIFT_PARAM_DELAY_FEEDBACK = 0x0606,
+    DRIFT_PARAM_DELAY_DAMPING = 0x0607,
+    DRIFT_PARAM_DELAY_WET = 0x0608,
+    DRIFT_PARAM_DELAY_MOD_DEPTH_MS = 0x0609,
+    DRIFT_PARAM_DELAY_MOD_RATE_MILLIHZ = 0x060a,
 } drift_param_id_t;
 
 typedef enum {
@@ -353,6 +377,33 @@ typedef struct {
     uint8_t percussion_lane_step[4];
     uint8_t percussion_lane_flags[4];
     uint8_t percussion_reserved[8];
+    uint8_t lane_probability[8];
+    uint8_t lane_velocity_variation[8];
+    uint8_t lane_ratchet[8];
+    uint8_t lane_swing[8];
+    int16_t lane_microtiming[8];
+    uint8_t lane_euclidean_enabled[8];
+    uint8_t lane_state_enabled[8];
+    uint8_t lane_state_length[8];
+    uint8_t lane_state_division[8];
+    uint8_t lane_state_direction[8];
+    uint8_t lane_state_step[8];
+    uint32_t lane_seed[8];
+    uint64_t lane_euclidean_mask[8];
+    uint16_t delay_harmonic_send_q15;
+    uint16_t delay_texture_send_q15;
+    uint16_t delay_percussion_send_q15;
+    uint16_t delay_time_ms;
+    uint8_t delay_taps;
+    uint8_t delay_mode;
+    uint16_t delay_feedback_q15;
+    uint16_t delay_damping_q15;
+    uint16_t delay_wet_q15;
+    uint16_t delay_mod_depth_ms;
+    uint16_t delay_mod_rate_millihz;
+    uint16_t delay_samples;
+    uint8_t delay_flags;
+    uint8_t delay_reserved[41];
 } drift_state_t;
 
 typedef struct {

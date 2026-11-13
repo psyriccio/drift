@@ -12,6 +12,7 @@ set(DRIFT_CONTROL_DIR "${DRIFT_FIRMWARE_DIR}/src/control")
 add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/audio_clock.c"
     "${DRIFT_AUDIO_DIR}/beat_clock.c"
+    "${DRIFT_AUDIO_DIR}/delay.c"
     "${DRIFT_AUDIO_DIR}/event_queue.c"
     "${DRIFT_AUDIO_DIR}/harmonic_field.c"
     "${DRIFT_AUDIO_DIR}/harmonic_performer.c"
@@ -99,6 +100,14 @@ else()
     target_compile_options(drift_texture_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 
+add_executable(drift_delay_tests test_delay.c)
+target_link_libraries(drift_delay_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_delay_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_delay_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
 add_executable(drift_percussion_tests test_percussion.c)
 target_link_libraries(drift_percussion_tests PRIVATE drift_audio)
 if(MSVC)
@@ -180,3 +189,4 @@ add_test(NAME resonant_filter COMMAND drift_filter_tests)
 add_test(NAME ble_midi COMMAND drift_midi_tests)
 add_test(NAME texture_engine COMMAND drift_texture_tests)
 add_test(NAME percussion_engine COMMAND drift_percussion_tests)
+add_test(NAME delay_engine COMMAND drift_delay_tests)
