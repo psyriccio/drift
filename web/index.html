@@ -495,6 +495,39 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
+          <label>Reverb</label>
+          <output id="reverbActivity">idle</output>
+        </div>
+        <div class="inline">
+          <label class="toggle">Harmonic send <input id="reverbHarmonicSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
+          <label class="toggle">Texture send <input id="reverbTextureSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
+          <label class="toggle">Percussion send <input id="reverbPercussionSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Size <input id="reverbSize" type="number" min="0" max="100" step="1" value="60" disabled></label>
+          <label class="toggle">Damping <input id="reverbDamping" type="number" min="0" max="100" step="1" value="43" disabled></label>
+          <label class="toggle">Wet mix <input id="reverbWet" type="number" min="0" max="100" step="1" value="37" disabled></label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Mod depth <input id="reverbModDepth" type="number" min="0" max="10" step="1" value="3" disabled></label>
+          <label class="toggle">Mod rate <input id="reverbModRate" type="number" min="0" max="1000" step="10" value="80" disabled></label>
+        </div>
+        <p class="hint">A four-line half-rate feedback network turns the mono send sum into a long, modulated stereo tail. Size sets the feedback and decay length; damping darkens each pass and modulation moves the lines continuously without clicks.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Master</label>
+          <output id="masterActivity">idle</output>
+        </div>
+        <div class="inline">
+          <label class="toggle">Master volume <input id="masterVolume" type="number" min="0" max="100" step="1" value="100" disabled></label>
+        </div>
+        <p class="hint">Every layer, metronome click, delay and reverb passes through a protected master stage. Soft saturation and a fixed ceiling near -1 dBFS keep extreme sums bounded.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
           <label>Rhythm lane</label>
           <output id="rhythmLaneLabel">Lane 1</output>
         </div>
@@ -834,11 +867,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 12;
+  const VERSION = 13;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
-  const MAX_PAYLOAD = 576;
-  const STATE_SIZE = 576;
+  const MAX_PAYLOAD = 640;
+  const STATE_SIZE = 640;
   const SAMPLE_RATE = 44100;
 
   const OP = Object.freeze({
@@ -941,6 +974,15 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     VARIATION_MODE: 0x0701,
     VARIATION_PROBABILITY: 0x0702,
     VARIATION_SEED: 0x0703,
+    REVERB_HARMONIC_SEND: 0x0800,
+    REVERB_TEXTURE_SEND: 0x0801,
+    REVERB_PERCUSSION_SEND: 0x0802,
+    REVERB_SIZE: 0x0803,
+    REVERB_DAMPING: 0x0804,
+    REVERB_MOD_DEPTH_MS: 0x0805,
+    REVERB_MOD_RATE_MILLIHZ: 0x0806,
+    REVERB_WET: 0x0807,
+    MASTER_VOLUME: 0x0900,
   });
 
   const FLAGS = Object.freeze({
@@ -1056,6 +1098,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   });
   const DELAY_STATE_BASE = 512;
   const VARIATION_STATE_BASE = 552;
+  const REVERB_STATE_BASE = 576;
+  const MASTER_STATE_BASE = 616;
+  const REVERB_FLAGS = Object.freeze({
+    ACTIVE: 0x01,
+  });
+  const MASTER_FLAGS = Object.freeze({
+    ACTIVE: 0x01,
+  });
   const VARIATION_COUNT = 4;
   const VARIATION_NONE = 0xff;
   const VARIATION_MODE = Object.freeze({
@@ -1416,6 +1466,21 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     view.setUint32(VARIATION_STATE_BASE + 4, state.variationSeed ?? 0, true);
     view.setUint32(VARIATION_STATE_BASE + 8, state.variationDraws ?? 0, true);
     view.setUint32(VARIATION_STATE_BASE + 12, state.variationSwitches ?? 0, true);
+    writeU16(view, REVERB_STATE_BASE, state.reverbHarmonicSend ?? 0);
+    writeU16(view, REVERB_STATE_BASE + 2, state.reverbTextureSend ?? 0);
+    writeU16(view, REVERB_STATE_BASE + 4, state.reverbPercussionSend ?? 0);
+    writeU16(view, REVERB_STATE_BASE + 6, state.reverbSize ?? 60);
+    writeU16(view, REVERB_STATE_BASE + 8, state.reverbDamping ?? 14000);
+    writeU16(view, REVERB_STATE_BASE + 10, state.reverbModDepthMs ?? 3);
+    writeU16(view, REVERB_STATE_BASE + 12, state.reverbModRateMillihz ?? 80);
+    writeU16(view, REVERB_STATE_BASE + 14, state.reverbWet ?? 12000);
+    writeU16(view, REVERB_STATE_BASE + 16, state.reverbFeedback ?? 22600);
+    writeU16(view, REVERB_STATE_BASE + 18, state.reverbLineSamples ?? 12288);
+    view.setUint8(REVERB_STATE_BASE + 20, state.reverbFlags ?? 0);
+    writeU16(view, MASTER_STATE_BASE, state.masterVolume ?? 32767);
+    writeU16(view, MASTER_STATE_BASE + 2, state.masterPeak ?? 0);
+    writeU16(view, MASTER_STATE_BASE + 4, state.masterSaturated ?? 0);
+    view.setUint8(MASTER_STATE_BASE + 6, state.masterFlags ?? 0);
     return new Uint8Array(buffer);
   }
 
@@ -1607,6 +1672,21 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       variationSeed: view.getUint32(VARIATION_STATE_BASE + 4, true),
       variationDraws: view.getUint32(VARIATION_STATE_BASE + 8, true),
       variationSwitches: view.getUint32(VARIATION_STATE_BASE + 12, true),
+      reverbHarmonicSend: view.getUint16(REVERB_STATE_BASE, true),
+      reverbTextureSend: view.getUint16(REVERB_STATE_BASE + 2, true),
+      reverbPercussionSend: view.getUint16(REVERB_STATE_BASE + 4, true),
+      reverbSize: view.getUint16(REVERB_STATE_BASE + 6, true),
+      reverbDamping: view.getUint16(REVERB_STATE_BASE + 8, true),
+      reverbModDepthMs: view.getUint16(REVERB_STATE_BASE + 10, true),
+      reverbModRateMillihz: view.getUint16(REVERB_STATE_BASE + 12, true),
+      reverbWet: view.getUint16(REVERB_STATE_BASE + 14, true),
+      reverbFeedback: view.getUint16(REVERB_STATE_BASE + 16, true),
+      reverbLineSamples: view.getUint16(REVERB_STATE_BASE + 18, true),
+      reverbFlags: view.getUint8(REVERB_STATE_BASE + 20),
+      masterVolume: view.getUint16(MASTER_STATE_BASE, true),
+      masterPeak: view.getUint16(MASTER_STATE_BASE + 2, true),
+      masterSaturated: view.getUint16(MASTER_STATE_BASE + 4, true),
+      masterFlags: view.getUint8(MASTER_STATE_BASE + 6),
     };
   }
 
@@ -2330,6 +2410,28 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         ],
       },
       {
+        title: "Reverb",
+        rows: [
+          { label: "Size", value: `${state.reverbSize}%` },
+          { label: "Feedback", value: `${Math.round((state.reverbFeedback / 31000) * 100)}%` },
+          { label: "Damping", value: `${Math.round((state.reverbDamping / 32767) * 100)}%` },
+          { label: "Sends", value: `H ${levelPercent(state.reverbHarmonicSend)}% / T ${levelPercent(state.reverbTextureSend)}% / P ${levelPercent(state.reverbPercussionSend)}%` },
+          { label: "Wet", value: `${levelPercent(state.reverbWet)}%` },
+          { label: "Modulation", value: `${state.reverbModDepthMs} ms / ${(state.reverbModRateMillihz / 1000).toFixed(3)} Hz` },
+          { label: "Lines", value: `${state.reverbLineSamples} samples` },
+          { label: "Activity", value: state.reverbFlags & REVERB_FLAGS.ACTIVE ? "Active" : "Idle" },
+        ],
+      },
+      {
+        title: "Master",
+        rows: [
+          { label: "Volume", value: `${levelPercent(state.masterVolume)}%` },
+          { label: "Peak", value: String(state.masterPeak) },
+          { label: "Saturated samples", value: String(state.masterSaturated) },
+          { label: "Activity", value: state.masterFlags & MASTER_FLAGS.ACTIVE ? "Active" : "Idle" },
+        ],
+      },
+      {
         title: "Audio clock",
         rows: [
           { label: "Running for", value: clock },
@@ -2432,6 +2534,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     PERCUSSION_PARAM_STRIDE,
     DELAY_MODE,
     DELAY_FLAGS,
+    REVERB_FLAGS,
+    MASTER_FLAGS,
+    REVERB_STATE_BASE,
+    MASTER_STATE_BASE,
     VARIATION_STATE_BASE,
     VARIATION_COUNT,
     VARIATION_NONE,
@@ -2531,6 +2637,17 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     delayWet: document.getElementById("delayWet"),
     delayModDepth: document.getElementById("delayModDepth"),
     delayModRate: document.getElementById("delayModRate"),
+    reverbActivity: document.getElementById("reverbActivity"),
+    reverbHarmonicSend: document.getElementById("reverbHarmonicSend"),
+    reverbTextureSend: document.getElementById("reverbTextureSend"),
+    reverbPercussionSend: document.getElementById("reverbPercussionSend"),
+    reverbSize: document.getElementById("reverbSize"),
+    reverbDamping: document.getElementById("reverbDamping"),
+    reverbModDepth: document.getElementById("reverbModDepth"),
+    reverbModRate: document.getElementById("reverbModRate"),
+    reverbWet: document.getElementById("reverbWet"),
+    masterActivity: document.getElementById("masterActivity"),
+    masterVolume: document.getElementById("masterVolume"),
     texLane1Position: document.getElementById("texLane1Position"),
     texLane1Enabled: document.getElementById("texLane1Enabled"),
     texLane1Length: document.getElementById("texLane1Length"),
@@ -2926,6 +3043,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.delayHarmonicSend, ui.delayTextureSend, ui.delayPercussionSend,
       ui.delayTime, ui.delayTaps, ui.delayMode, ui.delayFeedback,
       ui.delayDamping, ui.delayWet, ui.delayModDepth, ui.delayModRate,
+      ui.reverbHarmonicSend, ui.reverbTextureSend, ui.reverbPercussionSend,
+      ui.reverbSize, ui.reverbDamping, ui.reverbModDepth, ui.reverbModRate,
+      ui.reverbWet, ui.masterVolume,
       ui.texLane1Enabled, ui.texLane1Length, ui.texLane1Division,
       ui.texLane1Direction, ui.texLane1Clear,
       ui.texLane2Enabled, ui.texLane2Length, ui.texLane2Division,
@@ -3990,6 +4110,34 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.delayActivity.textContent = delayActive
       ? `${state.delayMode === Core.DELAY_MODE.MULTITAP ? "multi" : "ping"}, ${state.delayTimeMs} ms`
       : "idle";
+    setIfIdle(ui.reverbHarmonicSend,
+      Core.levelPercent(state.reverbHarmonicSend ?? 0));
+    setIfIdle(ui.reverbTextureSend,
+      Core.levelPercent(state.reverbTextureSend ?? 0));
+    setIfIdle(ui.reverbPercussionSend,
+      Core.levelPercent(state.reverbPercussionSend ?? 0));
+    setIfIdle(ui.reverbSize, state.reverbSize ?? 60);
+    setIfIdle(ui.reverbDamping,
+      Math.round(((state.reverbDamping ?? 14000) / 32767) * 100));
+    setIfIdle(ui.reverbModDepth, state.reverbModDepthMs ?? 3);
+    setIfIdle(ui.reverbModRate, state.reverbModRateMillihz ?? 80);
+    setIfIdle(ui.reverbWet,
+      Math.round(((state.reverbWet ?? 12000) / 32767) * 100));
+    const reverbActive = Boolean((state.reverbFlags ?? 0) &
+      Core.REVERB_FLAGS.ACTIVE) ||
+      (state.reverbHarmonicSend ?? 0) > 0 ||
+      (state.reverbTextureSend ?? 0) > 0 ||
+      (state.reverbPercussionSend ?? 0) > 0;
+    ui.reverbActivity.textContent = reverbActive
+      ? `${state.reverbSize}%, ${Math.round(((state.reverbFeedback ?? 22600) / 31000) * 100)}% fb`
+      : "idle";
+    setIfIdle(ui.masterVolume,
+      Core.levelPercent(state.masterVolume ?? 32767));
+    ui.masterActivity.textContent = (state.masterSaturated ?? 0) > 0
+      ? `${state.masterSaturated} saturated`
+      : (state.masterPeak ?? 0) > 0
+        ? `peak ${state.masterPeak}`
+        : "idle";
     const lane2LengthBefore = stepLength2();
     const lane2Slot = Core.LANE_HARMONIC_SECOND;
     if (document.activeElement !== ui.lane2Enabled) {
@@ -4660,6 +4808,46 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     sendAction(() => client.setParam(Core.PARAM.DELAY_MOD_RATE_MILLIHZ,
       Math.max(0, Math.min(5000,
         Math.round(Number(ui.delayModRate.value) || 0)))));
+  });
+  ui.reverbHarmonicSend.addEventListener("change", () => {
+    sendParam(Core.PARAM.REVERB_HARMONIC_SEND,
+      texturePercentQ15(ui.reverbHarmonicSend.value), "reverbHarmonicSend");
+  });
+  ui.reverbTextureSend.addEventListener("change", () => {
+    sendParam(Core.PARAM.REVERB_TEXTURE_SEND,
+      texturePercentQ15(ui.reverbTextureSend.value), "reverbTextureSend");
+  });
+  ui.reverbPercussionSend.addEventListener("change", () => {
+    sendParam(Core.PARAM.REVERB_PERCUSSION_SEND,
+      texturePercentQ15(ui.reverbPercussionSend.value),
+      "reverbPercussionSend");
+  });
+  ui.reverbSize.addEventListener("change", () => {
+    sendParam(Core.PARAM.REVERB_SIZE,
+      Math.max(0, Math.min(100, Math.round(Number(ui.reverbSize.value) || 0))),
+      "reverbSize");
+  });
+  ui.reverbDamping.addEventListener("change", () => {
+    sendParam(Core.PARAM.REVERB_DAMPING,
+      texturePercentQ15(ui.reverbDamping.value), "reverbDamping");
+  });
+  ui.reverbModDepth.addEventListener("change", () => {
+    sendParam(Core.PARAM.REVERB_MOD_DEPTH_MS,
+      Math.max(0, Math.min(10,
+        Math.round(Number(ui.reverbModDepth.value) || 0))), "reverbModDepth");
+  });
+  ui.reverbModRate.addEventListener("change", () => {
+    sendParam(Core.PARAM.REVERB_MOD_RATE_MILLIHZ,
+      Math.max(0, Math.min(1000,
+        Math.round(Number(ui.reverbModRate.value) || 0))), "reverbModRate");
+  });
+  ui.reverbWet.addEventListener("change", () => {
+    sendParam(Core.PARAM.REVERB_WET,
+      texturePercentQ15(ui.reverbWet.value), "reverbWet");
+  });
+  ui.masterVolume.addEventListener("change", () => {
+    sendParam(Core.PARAM.MASTER_VOLUME,
+      texturePercentQ15(ui.masterVolume.value), "masterVolume");
   });
   ui.variationMode.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.VARIATION_MODE,

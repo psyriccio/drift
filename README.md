@@ -16,8 +16,10 @@ signed microtiming across all eight lanes, four independent A/B/C/D pattern
 variations with bar-aligned manual and seeded probabilistic switching, a shared
 stereo delay with independent
 Harmonic, Texture and Percussion sends, ping-pong and multi-tap modes, filtered
-feedback and interpolated time modulation,
-BLE-MIDI channels 1, 2 and 10, Serial and Bluetooth control, live diagnostics, a diagnostic stereo tone, and
+feedback and interpolated time modulation, a four-line half-rate FDN reverb with
+damping and modulated stereo tails, a protected master stage with soft saturation,
+Master Volume and a fixed ceiling, BLE-MIDI channels 1, 2 and 10, Serial and
+Bluetooth control, live diagnostics, a diagnostic stereo tone, and
 offline tone/drone/texture/percussion renderers built from the same DSP source as
 the firmware. The dependency-free
 browser application in `web/index.html` exposes the same controls and diagnostics
@@ -313,6 +315,40 @@ reported against the 2902 us block period:
   and Bluetooth. STATE includes a delay diagnostics block followed by the pattern
   variation block.
 
+## FDN reverb
+
+- A four-line feedback delay network runs at 22.05 kHz. Harmonic, Texture and
+  Percussion feed independent Q15 send levels into a mono send sum, which is
+  low-pass filtered and decimated before the half-rate network. The wet output is
+  interpolated back to 44.1 kHz stereo.
+- The network uses exactly 12,288 signed 16-bit samples (24,576 bytes) split into
+  four lines with a read margin for modulation. Together with the 24,608-byte
+  delay line the static FX budget is 49,184 bytes. Both engines live in static
+  storage in the audio task; nothing is allocated in the audio path.
+- A normalized four-by-four Hadamard matrix diffuses the lines. Each feedback path
+  has a one-pole damping filter, a Q16 DC blocker and bounded soft saturation. The
+  size control maps to feedback from 0.305 to 0.946 Q15, hard-capped below
+  instability.
+- Size, damping, per-layer sends, wet mix, modulation depth (0-10 ms) and
+  modulation rate (0-1000 mHz) are smoothed. Line reads and the wet upsample use
+  linear interpolation, so modulation and parameter changes stay click-free.
+- Short signals decay to silence; the engine reports an idle flag and skips work
+  when its sends and lines are quiet.
+- Browser editing exposes the three sends, size, damping, wet mix, modulation
+  depth and rate over Serial and Bluetooth. STATE includes a reverb block at
+  offset 576.
+
+## Master output
+
+- Dry Harmonic, Texture and Percussion, the metronome click, delay wet and reverb
+  wet are summed into a static int32 stereo buffer and passed through the master
+  stage. No layer bypasses protection.
+- Master Volume is Q15 and smoothed. Below a knee at 28000 the stage is linear;
+  above it a monotonic rational compressor approaches a fixed ceiling of 29203
+  (approximately -1 dBFS) but never exceeds it.
+- STATE reports the current volume, the peak of the last processed block, the
+  number of saturated samples in that block and an activity flag.
+
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
 The optional stages are bypassed by their enable flags, so the no-effect path does
@@ -387,7 +423,8 @@ tune, decay, tone, dirt, inharmonicity, choke group, level, pan, FX send, note
 mapping and audition, four Percussion lanes with gate/accent/velocity and
 per-step offsets, a shared stereo Delay panel with layer sends, time, taps,
 ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
-a Rhythm lane editor with Euclidean, probability, velocity,
+a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
+a Master volume control, a Rhythm lane editor with Euclidean, probability, velocity,
 ratchet, swing, microtiming and seed controls, oscillator balance and waveform,
 semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
 mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
@@ -404,7 +441,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.14.0 uses protocol version 12. The maximum payload is 576 bytes. Frames use little-endian fields:
+Firmware 0.15.0 uses protocol version 13. The maximum payload is 640 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -454,8 +491,11 @@ cutoff, resonance, decorrelation, dust density, dust level, AM depth, AM rate,
 gate, burst and burst length, `0x0500..0x053a` for the four Percussion
 voices, `0x0600..0x060a` for delay Harmonic send, Texture send, Percussion
 send, time in ms, taps, mode, feedback, damping, wet mix, modulation depth in ms
-and modulation rate in millihz, and `0x0700..0x0703` for variation select,
-variation mode, variation switch probability and variation seed. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+and modulation rate in millihz, `0x0700..0x0703` for variation select,
+variation mode, variation switch probability and variation seed,
+`0x0800..0x0807` for reverb Harmonic, Texture and Percussion sends, size,
+damping, modulation depth in ms, modulation rate in millihz and wet mix, and
+`0x0900` for Master Volume Q15. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
 through 6, and the second Harmonic lane uses slot 7. Lane fields are enabled
 (`0`), length (`1`), division (`2`), direction (`3`), probability (`4`),
@@ -471,7 +511,7 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 576-byte schema-12 STATE payload contains transport,
+every supported control link. The 640-byte schema-13 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
@@ -484,7 +524,11 @@ direction and current step, a 40-byte delay block containing the three sends,
 time, taps, mode, feedback, damping, wet mix, modulation depth/rate, current
 sample offset, activity flag and reserved bytes, plus a 24-byte variation block at
 offset 552 containing active and requested variation, mode, switch probability,
-seed, decision count, switch count and reserved bytes.
+seed, decision count, switch count and reserved bytes, a 40-byte reverb block at
+offset 576 containing the three sends, size, damping, modulation depth/rate, wet
+mix, effective feedback, total line samples, activity flag and reserved bytes,
+and a 24-byte master block at offset 616 containing volume Q15, last-block peak,
+last-block saturated sample count, activity flag and reserved bytes.
 
 Bluetooth GATT UUIDs:
 
@@ -522,7 +566,7 @@ are ignored.
 ## Host verification
 
 The host harness compiles the same tone generator, Harmonic voice and performer,
-harmonic field, sequencer, Texture and Percussion engines, stereo delay, resonant filter, event queue, beat
+harmonic field, sequencer, Texture and Percussion engines, stereo delay, FDN reverb, master stage, resonant filter, event queue, beat
 clock, transport, metronome, audio clock, BLE-MIDI parser and control protocol
 used by the firmware.
 
@@ -569,10 +613,16 @@ The tests cover:
 - delay storage budget, single-tap timing, ping-pong and multi-tap stereo
   routing, feedback filtering, modulated time continuity, independent layer
   sends and extreme-feedback decay bounds;
+- reverb 24,576-byte storage budget, decaying stereo impulse tail, damping
+  brightness/energy change, modulation continuity, extreme-feedback and DC
+  bounds, DC decay, silence/idle output and parameter clamps;
+- master ceiling under extreme sums, monotonic compression, volume scaling,
+  volume-zero behaviour, smoothed volume changes, saturation counting and state
+  reporting;
 - complete A/B/C/D variation copies, manual and seeded probabilistic bar-boundary
   switching, queued-event cleanup, independent edits and bounded repeatable choices;
-- texture and percussion protocol step chunks, lane settings, delay and variation
-  parameter ranges and schema-12 state encoding;
+- texture and percussion protocol step chunks, lane settings, delay, reverb and
+  master parameter ranges and schema-13 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.

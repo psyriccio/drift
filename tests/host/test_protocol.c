@@ -542,6 +542,23 @@ static void test_state_roundtrip(void)
         .variation_draws = 99u,
         .variation_switches = 7u,
         .variation_reserved = {4u, 5u, 6u},
+        .reverb_harmonic_send_q15 = 11000u,
+        .reverb_texture_send_q15 = 12000u,
+        .reverb_percussion_send_q15 = 9000u,
+        .reverb_size = 72u,
+        .reverb_damping_q15 = 15000u,
+        .reverb_mod_depth_ms = 4u,
+        .reverb_mod_rate_millihz = 125u,
+        .reverb_wet_q15 = 17000u,
+        .reverb_feedback_q15 = 25120u,
+        .reverb_line_samples = 12288u,
+        .reverb_flags = DRIFT_REVERB_FLAG_ACTIVE,
+        .reverb_reserved = {1u, 2u, 3u},
+        .master_volume_q15 = 30000u,
+        .master_peak = 21000u,
+        .master_saturated = 33u,
+        .master_flags = DRIFT_MASTER_FLAG_ACTIVE,
+        .master_reserved = {7u, 8u, 9u},
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -734,10 +751,29 @@ static void test_state_roundtrip(void)
     CHECK(decoded.variation_draws == state.variation_draws);
     CHECK(decoded.variation_switches == state.variation_switches);
     CHECK(decoded.variation_reserved[0] == state.variation_reserved[0]);
-    CHECK(DRIFT_STATE_PAYLOAD_SIZE == 576u);
-    CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 576u);
-    CHECK(DRIFT_STATE_SCHEMA == 12u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 12u);
+    CHECK(decoded.reverb_harmonic_send_q15 ==
+          state.reverb_harmonic_send_q15);
+    CHECK(decoded.reverb_texture_send_q15 == state.reverb_texture_send_q15);
+    CHECK(decoded.reverb_percussion_send_q15 ==
+          state.reverb_percussion_send_q15);
+    CHECK(decoded.reverb_size == state.reverb_size);
+    CHECK(decoded.reverb_damping_q15 == state.reverb_damping_q15);
+    CHECK(decoded.reverb_mod_depth_ms == state.reverb_mod_depth_ms);
+    CHECK(decoded.reverb_mod_rate_millihz == state.reverb_mod_rate_millihz);
+    CHECK(decoded.reverb_wet_q15 == state.reverb_wet_q15);
+    CHECK(decoded.reverb_feedback_q15 == state.reverb_feedback_q15);
+    CHECK(decoded.reverb_line_samples == state.reverb_line_samples);
+    CHECK(decoded.reverb_flags == state.reverb_flags);
+    CHECK(decoded.reverb_reserved[0] == state.reverb_reserved[0]);
+    CHECK(decoded.master_volume_q15 == state.master_volume_q15);
+    CHECK(decoded.master_peak == state.master_peak);
+    CHECK(decoded.master_saturated == state.master_saturated);
+    CHECK(decoded.master_flags == state.master_flags);
+    CHECK(decoded.master_reserved[2] == state.master_reserved[2]);
+    CHECK(DRIFT_STATE_PAYLOAD_SIZE == 640u);
+    CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 640u);
+    CHECK(DRIFT_STATE_SCHEMA == 13u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 13u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
@@ -1211,6 +1247,59 @@ static void test_delay_params(void)
     CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
 }
 
+static void test_reverb_master_params(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+
+    struct {
+        uint16_t param;
+        int32_t value;
+    } const valid[] = {
+        {DRIFT_PARAM_REVERB_HARMONIC_SEND, 32767},
+        {DRIFT_PARAM_REVERB_TEXTURE_SEND, 12000},
+        {DRIFT_PARAM_REVERB_PERCUSSION_SEND, 9000},
+        {DRIFT_PARAM_REVERB_SIZE, 100},
+        {DRIFT_PARAM_REVERB_DAMPING, 32767},
+        {DRIFT_PARAM_REVERB_MOD_DEPTH_MS, 10},
+        {DRIFT_PARAM_REVERB_MOD_RATE_MILLIHZ, 1000},
+        {DRIFT_PARAM_REVERB_WET, 32767},
+        {DRIFT_PARAM_MASTER_VOLUME, 32767},
+    };
+    for (size_t i = 0u; i < sizeof(valid) / sizeof(valid[0]); ++i) {
+        size_t len = drift_protocol_encode_set_param(
+            (uint8_t)(100u + i), valid[i].param, valid[i].value, buffer,
+            sizeof(buffer));
+        CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+        CHECK(drift_protocol_decode_command(&frame, &command) ==
+              DRIFT_RESULT_OK);
+        CHECK(command.param == valid[i].param);
+        CHECK(command.value == valid[i].value);
+    }
+
+    struct {
+        uint16_t param;
+        int32_t value;
+    } const invalid[] = {
+        {DRIFT_PARAM_REVERB_HARMONIC_SEND, 32768},
+        {DRIFT_PARAM_REVERB_SIZE, 101},
+        {DRIFT_PARAM_REVERB_DAMPING, -1},
+        {DRIFT_PARAM_REVERB_MOD_DEPTH_MS, 11},
+        {DRIFT_PARAM_REVERB_MOD_RATE_MILLIHZ, 1001},
+        {DRIFT_PARAM_REVERB_WET, -1},
+        {DRIFT_PARAM_MASTER_VOLUME, 32768},
+    };
+    for (size_t i = 0u; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        size_t len = drift_protocol_encode_set_param(
+            (uint8_t)(120u + i), invalid[i].param, invalid[i].value, buffer,
+            sizeof(buffer));
+        CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+        CHECK(drift_protocol_decode_command(&frame, &command) ==
+              DRIFT_RESULT_RANGE);
+    }
+}
+
 static void test_hello_and_ack(void)
 {
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
@@ -1265,6 +1354,7 @@ int main(void)
     test_texture_commands();
     test_percussion_commands();
     test_delay_params();
+    test_reverb_master_params();
     test_hello_and_ack();
     test_state_chunk();
 

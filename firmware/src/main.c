@@ -25,9 +25,11 @@
 #include "audio/harmonic_performer.h"
 #include "audio/harmonic_voice.h"
 #include "audio/i2s_out.h"
+#include "audio/master.h"
 #include "audio/metronome.h"
 #include "audio/pattern_variation.h"
 #include "audio/percussion.h"
+#include "audio/reverb.h"
 #include "audio/sequencer.h"
 #include "audio/texture.h"
 #include "audio/tone.h"
@@ -135,6 +137,15 @@ typedef enum {
     CONTROL_VARIATION_MODE,
     CONTROL_VARIATION_PROBABILITY,
     CONTROL_VARIATION_SEED,
+    CONTROL_REVERB_HARMONIC_SEND,
+    CONTROL_REVERB_TEXTURE_SEND,
+    CONTROL_REVERB_PERCUSSION_SEND,
+    CONTROL_REVERB_SIZE,
+    CONTROL_REVERB_DAMPING,
+    CONTROL_REVERB_MOD_DEPTH,
+    CONTROL_REVERB_MOD_RATE,
+    CONTROL_REVERB_WET,
+    CONTROL_MASTER_VOLUME,
 } control_type_t;
 
 typedef struct {
@@ -203,6 +214,8 @@ typedef struct {
     uint8_t percussion_lane_step[PERCUSSION_LANE_COUNT];
     uint8_t percussion_lane_flags[PERCUSSION_LANE_COUNT];
     delay_state_t delay_state;
+    reverb_state_t reverb_state;
+    master_state_t master_state;
     uint8_t variation_active;
     uint8_t variation_requested;
     uint8_t variation_mode;
@@ -636,6 +649,8 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
                           const sequencer_lane_t *percussion_lanes,
                           const percussion_pattern_t *percussion_patterns,
                           const delay_engine_t *delay,
+                          const reverb_engine_t *reverb,
+                          const master_engine_t *master,
                           const transport_t *transport,
                           const event_queue_t *events)
 {
@@ -765,6 +780,8 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
         s_stats.harmonic_flags |= DRIFT_HARMONIC_FLAG_SUSTAIN;
     }
     delay_engine_get_state(delay, &s_stats.delay_state);
+    reverb_engine_get_state(reverb, &s_stats.reverb_state);
+    master_engine_get_state(master, &s_stats.master_state);
     portEXIT_CRITICAL(&s_stats_lock);
 }
 
@@ -775,19 +792,6 @@ static audio_stats_t stats_snapshot(void)
     copy = s_stats;
     portEXIT_CRITICAL(&s_stats_lock);
     return copy;
-}
-
-static int16_t mix_six(int32_t a, int32_t b, int32_t c, int32_t d,
-                       int32_t e, int32_t f)
-{
-    int32_t mixed = a + b + c + d + e + f;
-    if (mixed > 32767) {
-        return 32767;
-    }
-    if (mixed < -32768) {
-        return -32768;
-    }
-    return (int16_t)mixed;
 }
 
 static void audio_task(void *arg)
@@ -847,8 +851,14 @@ static void audio_task(void *arg)
     percussion_engine_init(&percussion, DRIFT_SAMPLE_RATE);
     static delay_engine_t delay;
     delay_engine_init(&delay, DRIFT_SAMPLE_RATE);
+    static reverb_engine_t reverb;
+    reverb_engine_init(&reverb, DRIFT_SAMPLE_RATE);
+    static master_engine_t master;
+    master_engine_init(&master);
     uint16_t percussion_fx_send[PERCUSSION_VOICE_COUNT] = {0};
     static int16_t delay_block[DRIFT_BLOCK_SAMPLES];
+    static int16_t reverb_block[DRIFT_BLOCK_SAMPLES];
+    static int32_t mix_block[DRIFT_BLOCK_SAMPLES];
     uint32_t lane_version = 0xffffffffu;
     uint8_t variation_switch_target = PATTERN_VARIATION_NONE;
     bool variation_switch_due = false;
@@ -1491,6 +1501,35 @@ static void audio_task(void *arg)
                 delay_engine_set_mod_rate_millihz(&delay,
                                                   (uint32_t)msg.value);
                 break;
+            case CONTROL_REVERB_HARMONIC_SEND:
+                reverb_engine_set_harmonic_send_q15(&reverb, msg.value);
+                break;
+            case CONTROL_REVERB_TEXTURE_SEND:
+                reverb_engine_set_texture_send_q15(&reverb, msg.value);
+                break;
+            case CONTROL_REVERB_PERCUSSION_SEND:
+                reverb_engine_set_percussion_send_q15(&reverb, msg.value);
+                break;
+            case CONTROL_REVERB_SIZE:
+                reverb_engine_set_size(&reverb, (uint32_t)msg.value);
+                break;
+            case CONTROL_REVERB_DAMPING:
+                reverb_engine_set_damping_q15(&reverb, msg.value);
+                break;
+            case CONTROL_REVERB_MOD_DEPTH:
+                reverb_engine_set_mod_depth_ms(&reverb,
+                                               (uint32_t)msg.value);
+                break;
+            case CONTROL_REVERB_MOD_RATE:
+                reverb_engine_set_mod_rate_millihz(&reverb,
+                                                   (uint32_t)msg.value);
+                break;
+            case CONTROL_REVERB_WET:
+                reverb_engine_set_wet_q15(&reverb, msg.value);
+                break;
+            case CONTROL_MASTER_VOLUME:
+                master_engine_set_volume_q15(&master, msg.value);
+                break;
             case CONTROL_VARIATION_SELECT:
                 if (transport_running(&transport)) {
                     portENTER_CRITICAL(&s_pattern_lock);
@@ -1666,6 +1705,9 @@ static void audio_task(void *arg)
         delay_engine_process(&delay, harmonic_block, texture_block,
                              percussion_fx_block, delay_block,
                              DRIFT_BLOCK_FRAMES);
+        reverb_engine_process(&reverb, harmonic_block, texture_block,
+                              percussion_block, reverb_block,
+                              DRIFT_BLOCK_FRAMES);
 
         size_t click_index = 0u;
         for (size_t i = 0u; i < DRIFT_BLOCK_FRAMES; ++i) {
@@ -1690,16 +1732,17 @@ static void audio_task(void *arg)
                 ++click_index;
             }
             int32_t click = metronome_next(&metronome);
-            block[i * 2u] =
-                mix_six(block[i * 2u], harmonic_block[i * 2u],
-                        texture_block[i * 2u], percussion_block[i * 2u],
-                        click, delay_block[i * 2u]);
-            block[i * 2u + 1u] =
-                mix_six(block[i * 2u + 1u], harmonic_block[i * 2u + 1u],
-                        texture_block[i * 2u + 1u],
-                        percussion_block[i * 2u + 1u], click,
-                        delay_block[i * 2u + 1u]);
+            mix_block[i * 2u] =
+                (int32_t)block[i * 2u] + harmonic_block[i * 2u] +
+                texture_block[i * 2u] + percussion_block[i * 2u] + click +
+                delay_block[i * 2u] + reverb_block[i * 2u];
+            mix_block[i * 2u + 1u] =
+                (int32_t)block[i * 2u + 1u] + harmonic_block[i * 2u + 1u] +
+                texture_block[i * 2u + 1u] +
+                percussion_block[i * 2u + 1u] + click +
+                delay_block[i * 2u + 1u] + reverb_block[i * 2u + 1u];
         }
+        master_engine_process(&master, mix_block, block, DRIFT_BLOCK_FRAMES);
         uint32_t render_us = (uint32_t)(esp_timer_get_time() - started_us);
 
         esp_err_t err = i2s_out_write(block, DRIFT_BLOCK_FRAMES);
@@ -1722,7 +1765,8 @@ static void audio_task(void *arg)
                           metronome_level_q15, tone_enabled, &harmonic,
                           &field, &lane, &lane2, &texture, texture_lanes,
                           texture_patterns, &percussion, percussion_lanes,
-                          percussion_patterns, &delay, &transport, &s_events);
+                          percussion_patterns, &delay, &reverb, &master,
+                          &transport, &s_events);
         }
     }
 }
@@ -1974,6 +2018,23 @@ static void build_state(drift_state_t *state)
     state->variation_seed = stats.variation_seed;
     state->variation_draws = stats.variation_draws;
     state->variation_switches = stats.variation_switches;
+    state->reverb_harmonic_send_q15 =
+        stats.reverb_state.harmonic_send_q15;
+    state->reverb_texture_send_q15 = stats.reverb_state.texture_send_q15;
+    state->reverb_percussion_send_q15 =
+        stats.reverb_state.percussion_send_q15;
+    state->reverb_size = stats.reverb_state.size;
+    state->reverb_damping_q15 = stats.reverb_state.damping_q15;
+    state->reverb_mod_depth_ms = stats.reverb_state.mod_depth_ms;
+    state->reverb_mod_rate_millihz = stats.reverb_state.mod_rate_millihz;
+    state->reverb_wet_q15 = stats.reverb_state.wet_q15;
+    state->reverb_feedback_q15 = stats.reverb_state.feedback_q15;
+    state->reverb_line_samples = stats.reverb_state.line_samples;
+    state->reverb_flags = stats.reverb_state.flags;
+    state->master_volume_q15 = stats.master_state.volume_q15;
+    state->master_peak = stats.master_state.peak;
+    state->master_saturated = stats.master_state.saturated;
+    state->master_flags = stats.master_state.flags;
 }
 
 static bool protocol_submit(const drift_command_t *command)
@@ -2237,6 +2298,24 @@ static bool protocol_submit(const drift_command_t *command)
         return queue_control(CONTROL_DELAY_MOD_DEPTH, command->value);
     case DRIFT_PARAM_DELAY_MOD_RATE_MILLIHZ:
         return queue_control(CONTROL_DELAY_MOD_RATE, command->value);
+    case DRIFT_PARAM_REVERB_HARMONIC_SEND:
+        return queue_control(CONTROL_REVERB_HARMONIC_SEND, command->value);
+    case DRIFT_PARAM_REVERB_TEXTURE_SEND:
+        return queue_control(CONTROL_REVERB_TEXTURE_SEND, command->value);
+    case DRIFT_PARAM_REVERB_PERCUSSION_SEND:
+        return queue_control(CONTROL_REVERB_PERCUSSION_SEND, command->value);
+    case DRIFT_PARAM_REVERB_SIZE:
+        return queue_control(CONTROL_REVERB_SIZE, command->value);
+    case DRIFT_PARAM_REVERB_DAMPING:
+        return queue_control(CONTROL_REVERB_DAMPING, command->value);
+    case DRIFT_PARAM_REVERB_MOD_DEPTH_MS:
+        return queue_control(CONTROL_REVERB_MOD_DEPTH, command->value);
+    case DRIFT_PARAM_REVERB_MOD_RATE_MILLIHZ:
+        return queue_control(CONTROL_REVERB_MOD_RATE, command->value);
+    case DRIFT_PARAM_REVERB_WET:
+        return queue_control(CONTROL_REVERB_WET, command->value);
+    case DRIFT_PARAM_MASTER_VOLUME:
+        return queue_control(CONTROL_MASTER_VOLUME, command->value);
     case DRIFT_PARAM_VARIATION_SELECT:
         return queue_control(CONTROL_VARIATION_SELECT, command->value);
     case DRIFT_PARAM_VARIATION_MODE:
@@ -2638,6 +2717,38 @@ static void print_status(void)
            (unsigned)stats.delay_state.mod_depth_ms,
            (unsigned)stats.delay_state.mod_rate_millihz,
            (unsigned)stats.delay_state.delay_samples);
+    printf("reverb: size=%u feedback=%u%% damping=%u%% wet=%u%% "
+           "sends=%u/%u/%u mod=%ums/%umHz lines=%u active=%u\r\n",
+           (unsigned)stats.reverb_state.size,
+           (unsigned)(((uint32_t)stats.reverb_state.feedback_q15 * 100u +
+                       16383u) /
+                      31000u),
+           (unsigned)(((uint32_t)stats.reverb_state.damping_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.reverb_state.wet_q15 * 100u + 16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.reverb_state.harmonic_send_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.reverb_state.texture_send_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)(((uint32_t)stats.reverb_state.percussion_send_q15 *
+                           100u +
+                       16383u) /
+                      32767u),
+           (unsigned)stats.reverb_state.mod_depth_ms,
+           (unsigned)stats.reverb_state.mod_rate_millihz,
+           (unsigned)stats.reverb_state.line_samples,
+           (unsigned)(stats.reverb_state.flags & REVERB_FLAG_ACTIVE));
+    printf("master: volume=%u%% peak=%u saturated=%u active=%u\r\n",
+           (unsigned)(((uint32_t)stats.master_state.volume_q15 * 100u +
+                       16383u) /
+                      32767u),
+           (unsigned)stats.master_state.peak,
+           (unsigned)stats.master_state.saturated,
+           (unsigned)(stats.master_state.flags & MASTER_FLAG_ACTIVE));
     printf("transport: %s bpm=%u beat=%llu clicks=%u pending=%u "
            "dropped=%u coalesced=%u level=%u tone=%s\r\n",
            stats.transport_running ? "playing" : "stopped",
@@ -2847,7 +2958,7 @@ static void serial_task(void *arg)
                   "glide <0..5000> | tempo <30..300> | level <0..100> | "
                   "tone <on|off> | status\r\n");
     console_write("browser link: BLE DRIFT-C3, BLE-MIDI ch 1/2/10, or Web Serial "
-                  "binary v11\r\n");
+                  "binary v13\r\n");
 
     for (;;) {
         uint8_t byte;

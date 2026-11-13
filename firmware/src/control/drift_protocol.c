@@ -2,6 +2,13 @@
 
 #include <string.h>
 
+_Static_assert(DRIFT_REVERB_STATE_BASE + DRIFT_REVERB_STATE_BYTES ==
+                   DRIFT_MASTER_STATE_BASE,
+               "reverb state must end at the master block");
+_Static_assert(DRIFT_MASTER_STATE_BASE + DRIFT_MASTER_STATE_BYTES ==
+                   DRIFT_STATE_PAYLOAD_SIZE,
+               "master state must end at the payload boundary");
+
 static void put_u16(uint8_t *out, uint16_t value)
 {
     out[0] = (uint8_t)value;
@@ -464,6 +471,27 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             }
         } else if (param == DRIFT_PARAM_DELAY_MOD_RATE_MILLIHZ) {
             if (value < 0 || value > 5000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_REVERB_HARMONIC_SEND ||
+                   param == DRIFT_PARAM_REVERB_TEXTURE_SEND ||
+                   param == DRIFT_PARAM_REVERB_PERCUSSION_SEND ||
+                   param == DRIFT_PARAM_REVERB_DAMPING ||
+                   param == DRIFT_PARAM_REVERB_WET ||
+                   param == DRIFT_PARAM_MASTER_VOLUME) {
+            if (value < 0 || value > 32767) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_REVERB_SIZE) {
+            if (value < 0 || value > 100) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_REVERB_MOD_DEPTH_MS) {
+            if (value < 0 || value > 10) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_REVERB_MOD_RATE_MILLIHZ) {
+            if (value < 0 || value > 1000) {
                 return DRIFT_RESULT_RANGE;
             }
         } else if (param >= DRIFT_PERCUSSION_PARAM_BASE &&
@@ -1226,6 +1254,30 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
         out[DRIFT_VARIATION_STATE_BASE + 16u + i] =
             state->variation_reserved[i];
     }
+    put_u16(out + DRIFT_REVERB_STATE_BASE, state->reverb_harmonic_send_q15);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 2u,
+            state->reverb_texture_send_q15);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 4u,
+            state->reverb_percussion_send_q15);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 6u, state->reverb_size);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 8u, state->reverb_damping_q15);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 10u, state->reverb_mod_depth_ms);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 12u,
+            state->reverb_mod_rate_millihz);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 14u, state->reverb_wet_q15);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 16u, state->reverb_feedback_q15);
+    put_u16(out + DRIFT_REVERB_STATE_BASE + 18u, state->reverb_line_samples);
+    out[DRIFT_REVERB_STATE_BASE + 20u] = state->reverb_flags;
+    for (uint8_t i = 0u; i < 19u; ++i) {
+        out[DRIFT_REVERB_STATE_BASE + 21u + i] = state->reverb_reserved[i];
+    }
+    put_u16(out + DRIFT_MASTER_STATE_BASE, state->master_volume_q15);
+    put_u16(out + DRIFT_MASTER_STATE_BASE + 2u, state->master_peak);
+    put_u16(out + DRIFT_MASTER_STATE_BASE + 4u, state->master_saturated);
+    out[DRIFT_MASTER_STATE_BASE + 6u] = state->master_flags;
+    for (uint8_t i = 0u; i < 17u; ++i) {
+        out[DRIFT_MASTER_STATE_BASE + 7u + i] = state->master_reserved[i];
+    }
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -1432,6 +1484,39 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     for (uint8_t i = 0u; i < 8u; ++i) {
         state->variation_reserved[i] =
             payload[DRIFT_VARIATION_STATE_BASE + 16u + i];
+    }
+    state->reverb_harmonic_send_q15 =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE);
+    state->reverb_texture_send_q15 =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE + 2u);
+    state->reverb_percussion_send_q15 =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE + 4u);
+    state->reverb_size = get_u16(payload + DRIFT_REVERB_STATE_BASE + 6u);
+    state->reverb_damping_q15 =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE + 8u);
+    state->reverb_mod_depth_ms =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE + 10u);
+    state->reverb_mod_rate_millihz =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE + 12u);
+    state->reverb_wet_q15 =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE + 14u);
+    state->reverb_feedback_q15 =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE + 16u);
+    state->reverb_line_samples =
+        get_u16(payload + DRIFT_REVERB_STATE_BASE + 18u);
+    state->reverb_flags = payload[DRIFT_REVERB_STATE_BASE + 20u];
+    for (uint8_t i = 0u; i < 19u; ++i) {
+        state->reverb_reserved[i] =
+            payload[DRIFT_REVERB_STATE_BASE + 21u + i];
+    }
+    state->master_volume_q15 = get_u16(payload + DRIFT_MASTER_STATE_BASE);
+    state->master_peak = get_u16(payload + DRIFT_MASTER_STATE_BASE + 2u);
+    state->master_saturated =
+        get_u16(payload + DRIFT_MASTER_STATE_BASE + 4u);
+    state->master_flags = payload[DRIFT_MASTER_STATE_BASE + 6u];
+    for (uint8_t i = 0u; i < 17u; ++i) {
+        state->master_reserved[i] =
+            payload[DRIFT_MASTER_STATE_BASE + 7u + i];
     }
     return true;
 }

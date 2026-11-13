@@ -21,6 +21,8 @@ add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/oscillator.c"
     "${DRIFT_AUDIO_DIR}/pattern_variation.c"
     "${DRIFT_AUDIO_DIR}/percussion.c"
+    "${DRIFT_AUDIO_DIR}/reverb.c"
+    "${DRIFT_AUDIO_DIR}/master.c"
     "${DRIFT_AUDIO_DIR}/sequencer.c"
     "${DRIFT_AUDIO_DIR}/svf.c"
     "${DRIFT_AUDIO_DIR}/texture.c"
@@ -107,6 +109,22 @@ if(MSVC)
     target_compile_options(drift_delay_tests PRIVATE /W4 /WX)
 else()
     target_compile_options(drift_delay_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_reverb_tests test_reverb.c)
+target_link_libraries(drift_reverb_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_reverb_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_reverb_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_master_tests test_master.c)
+target_link_libraries(drift_master_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_master_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_master_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 
 add_executable(drift_variation_tests test_variation.c)
@@ -200,3 +218,5 @@ add_test(NAME texture_engine COMMAND drift_texture_tests)
 add_test(NAME percussion_engine COMMAND drift_percussion_tests)
 add_test(NAME pattern_variations COMMAND drift_variation_tests)
 add_test(NAME delay_engine COMMAND drift_delay_tests)
+add_test(NAME reverb_engine COMMAND drift_reverb_tests)
+add_test(NAME master_engine COMMAND drift_master_tests)

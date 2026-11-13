@@ -5,17 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 12u
+#define DRIFT_PROTOCOL_VERSION 13u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
-#define DRIFT_PROTOCOL_MAX_PAYLOAD 576u
+#define DRIFT_PROTOCOL_MAX_PAYLOAD 640u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
-#define DRIFT_STATE_PAYLOAD_SIZE 576u
-#define DRIFT_STATE_SCHEMA 12u
+#define DRIFT_STATE_PAYLOAD_SIZE 640u
+#define DRIFT_STATE_SCHEMA 13u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 14u
+#define DRIFT_FW_VERSION_MINOR 15u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -52,6 +52,13 @@
 #define DRIFT_DELAY_STATE_BYTES 40u
 #define DRIFT_VARIATION_STATE_BASE 552u
 #define DRIFT_VARIATION_STATE_BYTES 24u
+#define DRIFT_REVERB_STATE_BASE 576u
+#define DRIFT_REVERB_STATE_BYTES 40u
+#define DRIFT_MASTER_STATE_BASE 616u
+#define DRIFT_MASTER_STATE_BYTES 24u
+
+#define DRIFT_REVERB_FLAG_ACTIVE 0x01u
+#define DRIFT_MASTER_FLAG_ACTIVE 0x01u
 
 #define DRIFT_TEXTURE_LANE_COUNT 2u
 #define DRIFT_TEXTURE_STEP_BYTES 6u
@@ -207,6 +214,15 @@ typedef enum {
     DRIFT_PARAM_VARIATION_MODE = 0x0701,
     DRIFT_PARAM_VARIATION_PROBABILITY = 0x0702,
     DRIFT_PARAM_VARIATION_SEED = 0x0703,
+    DRIFT_PARAM_REVERB_HARMONIC_SEND = 0x0800,
+    DRIFT_PARAM_REVERB_TEXTURE_SEND = 0x0801,
+    DRIFT_PARAM_REVERB_PERCUSSION_SEND = 0x0802,
+    DRIFT_PARAM_REVERB_SIZE = 0x0803,
+    DRIFT_PARAM_REVERB_DAMPING = 0x0804,
+    DRIFT_PARAM_REVERB_MOD_DEPTH_MS = 0x0805,
+    DRIFT_PARAM_REVERB_MOD_RATE_MILLIHZ = 0x0806,
+    DRIFT_PARAM_REVERB_WET = 0x0807,
+    DRIFT_PARAM_MASTER_VOLUME = 0x0900,
 } drift_param_id_t;
 
 typedef enum {
@@ -418,6 +434,23 @@ typedef struct {
     uint32_t variation_draws;
     uint32_t variation_switches;
     uint8_t variation_reserved[8];
+    uint16_t reverb_harmonic_send_q15;
+    uint16_t reverb_texture_send_q15;
+    uint16_t reverb_percussion_send_q15;
+    uint16_t reverb_size;
+    uint16_t reverb_damping_q15;
+    uint16_t reverb_mod_depth_ms;
+    uint16_t reverb_mod_rate_millihz;
+    uint16_t reverb_wet_q15;
+    uint16_t reverb_feedback_q15;
+    uint16_t reverb_line_samples;
+    uint8_t reverb_flags;
+    uint8_t reverb_reserved[19];
+    uint16_t master_volume_q15;
+    uint16_t master_peak;
+    uint16_t master_saturated;
+    uint8_t master_flags;
+    uint8_t master_reserved[17];
 } drift_state_t;
 
 typedef struct {

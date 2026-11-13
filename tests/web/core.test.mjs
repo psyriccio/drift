@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 12,
+    schema: 13,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -173,6 +173,21 @@ function sampleState(overrides = {}) {
     variationSeed: 0x12345678,
     variationDraws: 99,
     variationSwitches: 7,
+    reverbHarmonicSend: 11000,
+    reverbTextureSend: 12000,
+    reverbPercussionSend: 9000,
+    reverbSize: 72,
+    reverbDamping: 15000,
+    reverbModDepthMs: 4,
+    reverbModRateMillihz: 125,
+    reverbWet: 17000,
+    reverbFeedback: 25120,
+    reverbLineSamples: 12288,
+    reverbFlags: Core.REVERB_FLAGS.ACTIVE,
+    masterVolume: 30000,
+    masterPeak: 21000,
+    masterSaturated: 33,
+    masterFlags: Core.MASTER_FLAGS.ACTIVE,
     ...overrides,
   };
 }
@@ -585,6 +600,47 @@ test("delay parameters encode stable ids", async () => {
   assert.equal(Core.DELAY_MODE.MULTITAP, 1);
 });
 
+test("reverb and master parameters encode stable ids", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const entries = [
+    [Core.PARAM.REVERB_HARMONIC_SEND, 32767],
+    [Core.PARAM.REVERB_TEXTURE_SEND, 12000],
+    [Core.PARAM.REVERB_PERCUSSION_SEND, 9000],
+    [Core.PARAM.REVERB_SIZE, 72],
+    [Core.PARAM.REVERB_DAMPING, 15000],
+    [Core.PARAM.REVERB_MOD_DEPTH_MS, 4],
+    [Core.PARAM.REVERB_MOD_RATE_MILLIHZ, 125],
+    [Core.PARAM.REVERB_WET, 17000],
+    [Core.PARAM.MASTER_VOLUME, 30000],
+  ];
+  for (const [param, value] of entries) {
+    await client.setParam(param, value);
+    const frame = transport.frames.at(-1);
+    assert.equal(frame.opcode, Core.OP.SET_PARAM);
+    const view = payloadView(frame.payload);
+    assert.equal(view.getUint16(0, true), param);
+    assert.equal(view.getInt32(2, true), value);
+  }
+  assert.equal(Core.PARAM.REVERB_HARMONIC_SEND, 0x0800);
+  assert.equal(Core.PARAM.REVERB_WET, 0x0807);
+  assert.equal(Core.PARAM.MASTER_VOLUME, 0x0900);
+  assert.equal(Core.REVERB_STATE_BASE, 576);
+  assert.equal(Core.MASTER_STATE_BASE, 616);
+  assert.equal(Core.REVERB_FLAGS.ACTIVE, 1);
+  assert.equal(Core.MASTER_FLAGS.ACTIVE, 1);
+
+  const defaults = Core.decodeState(Core.statePayload({}));
+  assert.equal(defaults.reverbSize, 60);
+  assert.equal(defaults.reverbDamping, 14000);
+  assert.equal(defaults.reverbModDepthMs, 3);
+  assert.equal(defaults.reverbModRateMillihz, 80);
+  assert.equal(defaults.reverbWet, 12000);
+  assert.equal(defaults.reverbFeedback, 22600);
+  assert.equal(defaults.reverbLineSamples, 12288);
+  assert.equal(defaults.masterVolume, 32767);
+});
+
 test("variation parameters encode stable ids", async () => {
   const transport = mockTransport();
   const client = new Core.DriftClient(transport);
@@ -708,9 +764,24 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].variationSeed, 0x12345678);
   assert.equal(states[0].variationDraws, 99);
   assert.equal(states[0].variationSwitches, 7);
-  assert.equal(Core.STATE_SIZE, 576);
-  assert.equal(Core.MAX_PAYLOAD, 576);
-  assert.equal(Core.VERSION, 12);
+  assert.equal(states[0].reverbHarmonicSend, 11000);
+  assert.equal(states[0].reverbTextureSend, 12000);
+  assert.equal(states[0].reverbPercussionSend, 9000);
+  assert.equal(states[0].reverbSize, 72);
+  assert.equal(states[0].reverbDamping, 15000);
+  assert.equal(states[0].reverbModDepthMs, 4);
+  assert.equal(states[0].reverbModRateMillihz, 125);
+  assert.equal(states[0].reverbWet, 17000);
+  assert.equal(states[0].reverbFeedback, 25120);
+  assert.equal(states[0].reverbLineSamples, 12288);
+  assert.equal(states[0].reverbFlags, Core.REVERB_FLAGS.ACTIVE);
+  assert.equal(states[0].masterVolume, 30000);
+  assert.equal(states[0].masterPeak, 21000);
+  assert.equal(states[0].masterSaturated, 33);
+  assert.equal(states[0].masterFlags, Core.MASTER_FLAGS.ACTIVE);
+  assert.equal(Core.STATE_SIZE, 640);
+  assert.equal(Core.MAX_PAYLOAD, 640);
+  assert.equal(Core.VERSION, 13);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {
