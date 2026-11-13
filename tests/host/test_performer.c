@@ -217,6 +217,43 @@ static void test_voice_stealing_is_faded(void)
     CHECK(maximum_delta < 15000);
 }
 
+static void test_voice_limit_releases_excess(void)
+{
+    harmonic_performer_t performer;
+    setup(&performer, HARMONIC_MODE_POLY);
+    CHECK(harmonic_performer_voice_limit(&performer) == 2u);
+    harmonic_performer_set_voice_limit(&performer, 4u);
+    CHECK(harmonic_performer_voice_limit(&performer) == 4u);
+    harmonic_performer_note_on(&performer, 60u, 100u);
+    harmonic_performer_note_on(&performer, 64u, 100u);
+    harmonic_performer_note_on(&performer, 67u, 100u);
+    harmonic_performer_note_on(&performer, 71u, 100u);
+    CHECK(harmonic_performer_active_voices(&performer) == 4u);
+    CHECK(harmonic_performer_gate_voices(&performer) == 4u);
+    render(&performer, DRIFT_SAMPLE_RATE / 100u);
+
+    harmonic_performer_set_voice_limit(&performer, 2u);
+    CHECK(harmonic_performer_voice_limit(&performer) == 2u);
+    CHECK(harmonic_performer_gate_voices(&performer) == 2u);
+    CHECK(harmonic_performer_active_voices(&performer) == 4u);
+    CHECK(has_note(&performer, 60u));
+    CHECK(has_note(&performer, 64u));
+    CHECK(!has_note(&performer, 67u));
+    CHECK(!has_note(&performer, 71u));
+    render(&performer, DRIFT_SAMPLE_RATE / 20u);
+    CHECK(harmonic_performer_active_voices(&performer) == 2u);
+
+    harmonic_performer_note_on(&performer, 72u, 100u);
+    CHECK(harmonic_performer_active_voices(&performer) == 2u);
+    render(&performer, DRIFT_SAMPLE_RATE / 100u);
+    CHECK(has_note(&performer, 72u));
+    harmonic_performer_set_voice_limit(&performer, 4u);
+    harmonic_performer_note_on(&performer, 76u, 100u);
+    CHECK(harmonic_performer_active_voices(&performer) == 3u);
+    harmonic_performer_all_notes_off(&performer);
+    render(&performer, DRIFT_SAMPLE_RATE / 10u);
+}
+
 static void test_sustain_and_panic(void)
 {
     harmonic_performer_t performer;
@@ -251,6 +288,7 @@ int main(void)
     test_mono_glide();
     test_drone_latch_and_retarget();
     test_voice_stealing_is_faded();
+    test_voice_limit_releases_excess();
     test_sustain_and_panic();
 
     if (failures) {

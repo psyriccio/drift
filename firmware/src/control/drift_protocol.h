@@ -5,17 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 15u
+#define DRIFT_PROTOCOL_VERSION 16u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 1024u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
 #define DRIFT_STATE_PAYLOAD_SIZE 1024u
-#define DRIFT_STATE_SCHEMA 15u
+#define DRIFT_STATE_SCHEMA 16u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 17u
+#define DRIFT_FW_VERSION_MINOR 18u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -104,6 +104,7 @@
 #define DRIFT_MOD_DEST_STATE_BASE 808u
 #define DRIFT_MACRO_STATE_BASE 836u
 #define DRIFT_MACRO_STATE_BYTES 8u
+#define DRIFT_QUALITY_STATE_BASE 844u
 #define DRIFT_MOD_STATE_BYTES 384u
 
 #define DRIFT_TEXTURE_LANE_COUNT 2u
@@ -298,6 +299,8 @@ typedef enum {
     DRIFT_PARAM_MACRO_SPACE = 3u,
     DRIFT_PARAM_MACRO_DIRT = 4u,
     DRIFT_PARAM_MACRO_CHAOS = 5u,
+    DRIFT_PARAM_QUALITY_PROFILE = 0x0d00u,
+    DRIFT_PARAM_HARMONIC_VOICE_LIMIT = 0x0d01u,
 } drift_param_id_t;
 
 typedef enum {
@@ -544,7 +547,9 @@ typedef struct {
     int16_t mod_destination_value[14];
     uint8_t macro_value[6];
     uint8_t macro_reserved[2];
-    uint8_t mod_reserved[200];
+    uint8_t quality_profile;
+    uint8_t harmonic_voice_limit;
+    uint8_t mod_reserved[198];
 } drift_state_t;
 
 typedef struct {

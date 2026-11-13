@@ -7,8 +7,8 @@
 #define HARMONIC_STEAL_FADE_MS 8u
 #define HARMONIC_INVALID_NOTE 0xffu
 
-_Static_assert(HARMONIC_PERFORMER_CAPACITY >= 2u,
-               "DRIFT guarantees at least two Harmonic voices");
+_Static_assert(HARMONIC_PERFORMER_CAPACITY >= 4u,
+               "DRIFT supports the four-voice quality ceiling");
 _Static_assert(HARMONIC_PERFORMER_CAPACITY <= 4u,
                "Harmonic capacity above four is not part of the profile");
 
@@ -26,7 +26,7 @@ static int32_t clamp_i32(int32_t value, int32_t low, int32_t high)
 static int32_t find_note_slot(const harmonic_performer_t *performer,
                               uint8_t note)
 {
-    for (uint8_t i = 0u; i < HARMONIC_PERFORMER_CAPACITY; ++i) {
+    for (uint8_t i = 0u; i < performer->voice_limit; ++i) {
         if (performer->slots[i].note == note) {
             return (int32_t)i;
         }
@@ -36,7 +36,7 @@ static int32_t find_note_slot(const harmonic_performer_t *performer,
 
 static int32_t find_free_slot(const harmonic_performer_t *performer)
 {
-    for (uint8_t i = 0u; i < HARMONIC_PERFORMER_CAPACITY; ++i) {
+    for (uint8_t i = 0u; i < performer->voice_limit; ++i) {
         if (!performer->slots[i].pending &&
             !harmonic_voice_active(&performer->voices[i])) {
             return (int32_t)i;
@@ -49,7 +49,7 @@ static int32_t find_oldest_latched(const harmonic_performer_t *performer)
 {
     int32_t best = -1;
     uint32_t oldest = 0u;
-    for (uint8_t i = 0u; i < HARMONIC_PERFORMER_CAPACITY; ++i) {
+    for (uint8_t i = 0u; i < performer->voice_limit; ++i) {
         if (!performer->slots[i].latched) {
             continue;
         }
@@ -69,7 +69,7 @@ static int32_t select_steal_slot(const harmonic_performer_t *performer,
     int32_t best_level = 0;
     uint32_t best_age = 0u;
 
-    for (uint8_t i = 0u; i < HARMONIC_PERFORMER_CAPACITY; ++i) {
+    for (uint8_t i = 0u; i < performer->voice_limit; ++i) {
         const harmonic_slot_t *slot = &performer->slots[i];
         const harmonic_voice_t *voice = &performer->voices[i];
         if (skip_latched && slot->latched) {
@@ -255,6 +255,7 @@ void harmonic_performer_init(harmonic_performer_t *performer,
         configure_voice(performer, i);
     }
     performer->mode = HARMONIC_MODE_POLY;
+    performer->voice_limit = HARMONIC_PERFORMER_DEFAULT_VOICES;
     performer->glide_ms = 0u;
     performer->last_note = HARMONIC_INVALID_NOTE;
     clear_slots(performer);
@@ -279,6 +280,45 @@ void harmonic_performer_set_mode(harmonic_performer_t *performer,
 uint8_t harmonic_performer_mode(const harmonic_performer_t *performer)
 {
     return performer ? performer->mode : HARMONIC_MODE_POLY;
+}
+
+void harmonic_performer_set_voice_limit(harmonic_performer_t *performer,
+                                        uint8_t limit)
+{
+    if (!performer) {
+        return;
+    }
+    if (limit < HARMONIC_PERFORMER_MIN_VOICES) {
+        limit = HARMONIC_PERFORMER_MIN_VOICES;
+    }
+    if (limit > HARMONIC_PERFORMER_CAPACITY) {
+        limit = HARMONIC_PERFORMER_CAPACITY;
+    }
+    if (limit == performer->voice_limit) {
+        return;
+    }
+    if (limit < performer->voice_limit) {
+        for (uint8_t i = limit; i < HARMONIC_PERFORMER_CAPACITY; ++i) {
+            harmonic_slot_t *slot = &performer->slots[i];
+            harmonic_voice_t *voice = &performer->voices[i];
+            slot->note = HARMONIC_INVALID_NOTE;
+            slot->velocity = 0u;
+            slot->held = false;
+            slot->latched = false;
+            slot->pending = false;
+            slot->age = 0u;
+            if (harmonic_voice_active(voice)) {
+                harmonic_voice_all_notes_off(voice);
+            }
+        }
+    }
+    performer->voice_limit = limit;
+}
+
+uint8_t harmonic_performer_voice_limit(const harmonic_performer_t *performer)
+{
+    return performer ? performer->voice_limit
+                     : HARMONIC_PERFORMER_DEFAULT_VOICES;
 }
 
 void harmonic_performer_set_glide_ms(harmonic_performer_t *performer,

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "audio/performance_macros.h"
+#include "audio/quality_profile.h"
 
 _Static_assert(DRIFT_REVERB_STATE_BASE + DRIFT_REVERB_STATE_BYTES ==
                    DRIFT_MASTER_STATE_BASE,
@@ -13,9 +14,11 @@ _Static_assert(DRIFT_MASTER_STATE_BASE + DRIFT_MASTER_STATE_BYTES ==
 _Static_assert(DRIFT_MOD_SOURCE_STATE_BASE + DRIFT_MOD_STATE_BYTES ==
                    DRIFT_STATE_PAYLOAD_SIZE,
                "modulation state must end at the payload boundary");
-_Static_assert(DRIFT_MACRO_STATE_BASE + DRIFT_MACRO_STATE_BYTES <=
-                   DRIFT_STATE_PAYLOAD_SIZE,
-               "macro state must fit inside the payload");
+_Static_assert(DRIFT_MACRO_STATE_BASE + DRIFT_MACRO_STATE_BYTES ==
+                   DRIFT_QUALITY_STATE_BASE,
+               "macro state must end at the quality block");
+_Static_assert(DRIFT_QUALITY_STATE_BASE + 2u <= DRIFT_STATE_PAYLOAD_SIZE,
+               "quality state must fit inside the payload");
 _Static_assert(sizeof(drift_state_t) == DRIFT_STATE_PAYLOAD_SIZE,
                "state structure must match the wire payload");
 
@@ -602,6 +605,16 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
                 return DRIFT_RESULT_UNSUPPORTED;
             }
             if (value < 0 || value > 127) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_QUALITY_PROFILE) {
+            if (value < 0 || value >= QUALITY_PROFILE_COUNT) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_HARMONIC_VOICE_LIMIT) {
+            if (value < (int32_t)HARMONIC_PERFORMER_MIN_VOICES ||
+                value > (int32_t)quality_profile_max_voices(
+                              QUALITY_PROFILE_WIDE_HARMONY)) {
                 return DRIFT_RESULT_RANGE;
             }
         } else if (param >= DRIFT_PERCUSSION_PARAM_BASE &&
@@ -1439,6 +1452,8 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     for (uint8_t i = 0u; i < 2u; ++i) {
         out[DRIFT_MACRO_STATE_BASE + 6u + i] = state->macro_reserved[i];
     }
+    out[DRIFT_QUALITY_STATE_BASE] = state->quality_profile;
+    out[DRIFT_QUALITY_STATE_BASE + 1u] = state->harmonic_voice_limit;
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -1735,6 +1750,8 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
         state->macro_reserved[i] =
             payload[DRIFT_MACRO_STATE_BASE + 6u + i];
     }
+    state->quality_profile = payload[DRIFT_QUALITY_STATE_BASE];
+    state->harmonic_voice_limit = payload[DRIFT_QUALITY_STATE_BASE + 1u];
     return true;
 }
 

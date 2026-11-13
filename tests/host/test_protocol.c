@@ -446,8 +446,10 @@ static void test_state_roundtrip(void)
         .drift_rate_millihz = 250u,
         .filter_env_q15 = 15000u,
         .harmonic_mode = 2u,
-        .harmonic_active_voices = 2u,
-        .harmonic_capacity = 2u,
+        .harmonic_active_voices = 3u,
+        .harmonic_voice_limit = 3u,
+        .quality_profile = 1u,
+        .harmonic_capacity = 4u,
         .harmonic_gate_voices = 1u,
         .harmonic_glide_ms = 2750u,
         .osc2_ratio = 3u,
@@ -647,6 +649,8 @@ static void test_state_roundtrip(void)
     CHECK(decoded.harmonic_mode == state.harmonic_mode);
     CHECK(decoded.harmonic_active_voices == state.harmonic_active_voices);
     CHECK(decoded.harmonic_capacity == state.harmonic_capacity);
+    CHECK(decoded.harmonic_voice_limit == state.harmonic_voice_limit);
+    CHECK(decoded.quality_profile == state.quality_profile);
     CHECK(decoded.harmonic_gate_voices == state.harmonic_gate_voices);
     CHECK(decoded.harmonic_glide_ms == state.harmonic_glide_ms);
     CHECK(decoded.osc2_ratio == state.osc2_ratio);
@@ -812,8 +816,8 @@ static void test_state_roundtrip(void)
     }
     CHECK(DRIFT_STATE_PAYLOAD_SIZE == 1024u);
     CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 1024u);
-    CHECK(DRIFT_STATE_SCHEMA == 15u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 15u);
+    CHECK(DRIFT_STATE_SCHEMA == 16u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 16u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
@@ -1432,6 +1436,45 @@ static void test_macro_params(void)
           DRIFT_RESULT_UNSUPPORTED);
 }
 
+static void test_quality_params(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+    size_t len = drift_protocol_encode_set_param(
+        1u, DRIFT_PARAM_QUALITY_PROFILE, 1, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.param == DRIFT_PARAM_QUALITY_PROFILE);
+    CHECK(command.value == 1);
+
+    len = drift_protocol_encode_set_param(
+        2u, DRIFT_PARAM_QUALITY_PROFILE, 2, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    for (int32_t limit = 2; limit <= 3; ++limit) {
+        len = drift_protocol_encode_set_param(
+            (uint8_t)(3 + limit), DRIFT_PARAM_HARMONIC_VOICE_LIMIT, limit,
+            buffer, sizeof(buffer));
+        CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+        CHECK(drift_protocol_decode_command(&frame, &command) ==
+              DRIFT_RESULT_OK);
+        CHECK(command.value == limit);
+    }
+    len = drift_protocol_encode_set_param(
+        9u, DRIFT_PARAM_HARMONIC_VOICE_LIMIT, 1, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        10u, DRIFT_PARAM_HARMONIC_VOICE_LIMIT, 5, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+}
+
 static void test_hello_and_ack(void)
 {
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
@@ -1489,6 +1532,7 @@ int main(void)
     test_reverb_master_params();
     test_modulation_params();
     test_macro_params();
+    test_quality_params();
     test_hello_and_ack();
     test_state_chunk();
 

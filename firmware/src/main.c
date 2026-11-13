@@ -9,6 +9,7 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -31,6 +32,7 @@
 #include "audio/pattern_variation.h"
 #include "audio/performance_macros.h"
 #include "audio/percussion.h"
+#include "audio/quality_profile.h"
 #include "audio/reverb.h"
 #include "audio/sequencer.h"
 #include "audio/texture.h"
@@ -91,6 +93,8 @@ typedef enum {
     CONTROL_DRIFT_RATE,
     CONTROL_SUSTAIN,
     CONTROL_HARMONIC_MODE,
+    CONTROL_HARMONIC_VOICE_LIMIT,
+    CONTROL_QUALITY_PROFILE,
     CONTROL_GLIDE,
     CONTROL_OSC2_RATIO,
     CONTROL_DISSONANCE,
@@ -199,6 +203,8 @@ typedef struct {
     uint8_t harmonic_flags;
     uint8_t harmonic_mode;
     uint8_t harmonic_active_voices;
+    uint8_t harmonic_voice_limit;
+    uint8_t quality_profile;
     uint8_t harmonic_capacity;
     uint8_t harmonic_gate_voices;
     uint16_t harmonic_glide_ms;
@@ -699,6 +705,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
                           const master_engine_t *master,
                           const modulation_engine_t *modulation,
                           const performance_macros_t *performance,
+                          const quality_config_t *quality,
                           const transport_t *transport,
                           const event_queue_t *events)
 {
@@ -742,6 +749,8 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     s_stats.harmonic_mode = harmonic_performer_mode(performer);
     s_stats.harmonic_active_voices =
         harmonic_performer_active_voices(performer);
+    s_stats.harmonic_voice_limit = quality->voice_limit;
+    s_stats.quality_profile = quality->profile;
     s_stats.harmonic_capacity = harmonic_performer_capacity(performer);
     s_stats.harmonic_gate_voices = harmonic_performer_gate_voices(performer);
     s_stats.harmonic_glide_ms =
@@ -917,6 +926,9 @@ static void audio_task(void *arg)
                                   &modulation_base, &modulation_output);
     performance_macros_t performance;
     performance_macros_init(&performance);
+    quality_config_t quality;
+    quality_config_init(&quality);
+    harmonic_performer_set_voice_limit(&harmonic, quality.voice_limit);
     performance_base_t performance_base;
     performance_base_defaults(&performance_base);
     performance_output_t performance_output;
@@ -1341,6 +1353,20 @@ static void audio_task(void *arg)
                 harmonic_performer_set_mode(&harmonic, (uint8_t)msg.value);
                 sequencer_lane_forget_notes(&lane);
                 sequencer_lane_forget_notes(&lane2);
+                break;
+            case CONTROL_HARMONIC_VOICE_LIMIT:
+                if (quality_config_set_voice_limit(&quality,
+                                                   (uint8_t)msg.value)) {
+                    harmonic_performer_set_voice_limit(
+                        &harmonic, quality.voice_limit);
+                }
+                break;
+            case CONTROL_QUALITY_PROFILE:
+                if (quality_config_set_profile(&quality,
+                                               (uint8_t)msg.value)) {
+                    harmonic_performer_set_voice_limit(
+                        &harmonic, quality.voice_limit);
+                }
                 break;
             case CONTROL_GLIDE:
                 harmonic_performer_set_glide_ms(&harmonic,
@@ -2121,6 +2147,8 @@ static void audio_task(void *arg)
         esp_err_t err = i2s_out_write(block, DRIFT_BLOCK_FRAMES);
         if (err == ESP_OK) {
             audio_clock_advance(&clock, DRIFT_BLOCK_FRAMES);
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(1));
         }
 
         render_us_total += render_us;
@@ -2139,7 +2167,8 @@ static void audio_task(void *arg)
                           &field, &lane, &lane2, &texture, texture_lanes,
                           texture_patterns, &percussion, percussion_lanes,
                           percussion_patterns, &delay, &reverb, &master,
-                          &modulation, &performance, &transport, &s_events);
+                          &modulation, &performance, &quality, &transport,
+                          &s_events);
         }
     }
 }
@@ -2278,6 +2307,8 @@ static void build_state(drift_state_t *state)
     state->filter_env_q15 = stats.harmonic_filter_env_q15;
     state->harmonic_mode = stats.harmonic_mode;
     state->harmonic_active_voices = stats.harmonic_active_voices;
+    state->harmonic_voice_limit = stats.harmonic_voice_limit;
+    state->quality_profile = stats.quality_profile;
     state->harmonic_capacity = stats.harmonic_capacity;
     state->harmonic_gate_voices = stats.harmonic_gate_voices;
     state->harmonic_glide_ms = stats.harmonic_glide_ms;
@@ -2711,6 +2742,10 @@ static bool protocol_submit(const drift_command_t *command)
         return queue_control(CONTROL_DRIFT_RATE, command->value);
     case DRIFT_PARAM_HARMONIC_MODE:
         return queue_control(CONTROL_HARMONIC_MODE, command->value);
+    case DRIFT_PARAM_QUALITY_PROFILE:
+        return queue_control(CONTROL_QUALITY_PROFILE, command->value);
+    case DRIFT_PARAM_HARMONIC_VOICE_LIMIT:
+        return queue_control(CONTROL_HARMONIC_VOICE_LIMIT, command->value);
     case DRIFT_PARAM_HARMONIC_GLIDE_MS:
         return queue_control(CONTROL_GLIDE, command->value);
     case DRIFT_PARAM_OSC2_RATIO:
@@ -3109,10 +3144,12 @@ static void print_status(void)
     const char *mode_name = stats.harmonic_mode < 3u
                                 ? mode_names[stats.harmonic_mode]
                                 : "?";
-    printf("performance: mode=%s voices=%u/%u gates=%u glide=%ums "
-           "sustain=%s\r\n",
+    printf("performance: mode=%s voices=%u/%u limit=%u quality=%s gates=%u "
+           "glide=%ums sustain=%s\r\n",
            mode_name, (unsigned)stats.harmonic_active_voices,
            (unsigned)stats.harmonic_capacity,
+           (unsigned)stats.harmonic_voice_limit,
+           quality_profile_name(stats.quality_profile),
            (unsigned)stats.harmonic_gate_voices,
            (unsigned)stats.harmonic_glide_ms,
            stats.harmonic_flags & DRIFT_HARMONIC_FLAG_SUSTAIN ? "on" : "off");
@@ -3544,6 +3581,7 @@ void app_main(void)
 {
     usb_serial_jtag_vfs_set_tx_line_endings(ESP_LINE_ENDINGS_LF);
     usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_LF);
+    printf("DRIFT boot reset_reason=%d\r\n", (int)esp_reset_reason());
     patterns_init();
     portENTER_CRITICAL(&s_stats_lock);
     s_stats.lane_enabled = 1u;

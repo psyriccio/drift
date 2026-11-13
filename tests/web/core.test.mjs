@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 15,
+    schema: 16,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -81,8 +81,10 @@ function sampleState(overrides = {}) {
     driftRateMillihz: 250,
     filterEnv: 15000,
     harmonicMode: 2,
-    harmonicActiveVoices: 2,
-    harmonicCapacity: 2,
+    qualityProfile: 1,
+    harmonicActiveVoices: 3,
+    harmonicVoiceLimit: 3,
+    harmonicCapacity: 4,
     harmonicGateVoices: 1,
     harmonicGlideMs: 2750,
     osc2Ratio: 3,
@@ -744,6 +746,38 @@ test("performance macros encode stable ids and state", async () => {
   assert.equal(view.getUint8(Core.MACRO_STATE_BASE + 1), 127);
 });
 
+test("quality profiles encode voice limits and state", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  await client.setParam(Core.PARAM.QUALITY_PROFILE,
+    Core.QUALITY_PROFILE.WIDE_HARMONY);
+  let view = payloadView(transport.frames.at(-1).payload);
+  assert.equal(view.getUint16(0, true), Core.PARAM.QUALITY_PROFILE);
+  assert.equal(view.getInt32(2, true), Core.QUALITY_PROFILE.WIDE_HARMONY);
+  await client.setParam(Core.PARAM.HARMONIC_VOICE_LIMIT, 3);
+  view = payloadView(transport.frames.at(-1).payload);
+  assert.equal(view.getUint16(0, true), Core.PARAM.HARMONIC_VOICE_LIMIT);
+  assert.equal(view.getInt32(2, true), 3);
+
+  assert.equal(Core.qualityMaxVoices(Core.QUALITY_PROFILE.BALANCED_SPACE), 2);
+  assert.equal(Core.qualityMaxVoices(Core.QUALITY_PROFILE.WIDE_HARMONY), 3);
+  assert.equal(Core.qualityVoiceLimit(Core.QUALITY_PROFILE.BALANCED_SPACE, 4), 2);
+  assert.equal(Core.qualityVoiceLimit(Core.QUALITY_PROFILE.WIDE_HARMONY, 3), 3);
+  assert.equal(Core.qualityVoiceLimit(Core.QUALITY_PROFILE.WIDE_HARMONY, 9), 3);
+  assert.equal(Core.qualityProfileName(Core.QUALITY_PROFILE.WIDE_HARMONY),
+    "Wide Harmony");
+
+  const state = sampleState({ qualityProfile: 1, harmonicVoiceLimit: 3 });
+  const decoded = Core.decodeState(Core.statePayload(state));
+  assert.equal(decoded.qualityProfile, 1);
+  assert.equal(decoded.harmonicVoiceLimit, 3);
+  const payload = Core.statePayload({ qualityProfile: 1,
+    harmonicVoiceLimit: 3 });
+  view = payloadView(payload);
+  assert.equal(view.getUint8(Core.QUALITY_STATE_BASE), 1);
+  assert.equal(view.getUint8(Core.QUALITY_STATE_BASE + 1), 3);
+});
+
 test("variation parameters encode stable ids", async () => {
   const transport = mockTransport();
   const client = new Core.DriftClient(transport);
@@ -788,8 +822,10 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].filterEnvAmount, -12000);
   assert.equal(states[0].filterEnv, 15000);
   assert.equal(states[0].harmonicMode, 2);
-  assert.equal(states[0].harmonicActiveVoices, 2);
-  assert.equal(states[0].harmonicCapacity, 2);
+  assert.equal(states[0].harmonicActiveVoices, 3);
+  assert.equal(states[0].harmonicVoiceLimit, 3);
+  assert.equal(states[0].qualityProfile, 1);
+  assert.equal(states[0].harmonicCapacity, 4);
   assert.equal(states[0].harmonicGateVoices, 1);
   assert.equal(states[0].harmonicGlideMs, 2750);
   assert.equal(states[0].osc2Ratio, 3);
@@ -897,7 +933,7 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].macros), [64, 80, 40, 96, 55, 0]);
   assert.equal(Core.STATE_SIZE, 1024);
   assert.equal(Core.MAX_PAYLOAD, 1024);
-  assert.equal(Core.VERSION, 15);
+  assert.equal(Core.VERSION, 16);
 });
 
 test("state assembler accepts low-MTU chunk counts above 64", () => {

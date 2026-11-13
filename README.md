@@ -86,24 +86,25 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 
 ## Harmonic performance
 
-- Two instance-based Harmonic voices, each containing two oscillators selectable as
+- Two guaranteed Harmonic voices in **Balanced Space**, or three in **Wide Harmony**. Four-voice capacity exists but is not enabled after benchmarking. Each voice contains two oscillators selectable as
   sine, triangle, PolyBLEP band-limited saw or square/PWM, independent Q15 levels,
   coarse interval from -24 to +24 semitones, fine detune from -100 to +100 cents,
   and a shared voice level and pan.
-- Poly mode allocates both guaranteed voices independently for chords. A third
-  simultaneous note steals a voice; releasing voices are preferred, then the
+- Poly mode allocates up to the selected voice limit independently for chords.
+  Notes above the limit steal a voice; releasing voices are preferred, then the
   quietest, then the oldest. The stolen voice fades for 8 ms before retriggering,
-  so allocation does not cut the waveform abruptly.
+  so allocation does not cut the waveform abruptly. Lowering the limit releases
+  excess voices through their normal release envelopes.
 - Mono/Legato mode uses last-note priority with an eight-note held stack and a
   configurable glide from 0 to 5000 ms. Note changes move pitch without restarting
   the amplitude or filter envelope; Note Off returns to the previous held note.
-- Drone mode latches up to two notes. Note Off is ignored, a repeated Note On
-  unlatches that note, and a third note replaces the oldest latched note with a
-  glide. All Notes Off or panic clears the drone.
+- Drone mode latches up to the selected voice limit. Note Off is ignored, a
+  repeated Note On unlatches that note, and further notes replace the oldest
+  latched note with a glide. All Notes Off or panic clears the drone.
 - CC64 sustain works in Poly and Mono without exceeding the voice capacity. CC123
-  and CC120 release all voices. Capacity is a compile-time
-  `HARMONIC_PERFORMER_CAPACITY` setting; the public protocol and browser model stay
-  the same if a later three- or four-voice profile is enabled.
+  and CC120 release all voices. The compile-time ceiling is four voices; the
+  selectable profiles expose Balanced Space (2) and Wide Harmony (3). Four
+  voices are deliberately not selectable until they fit the release budget.
 - A bounded harmonic field with root, register low/high, and minor pentatonic,
   Dorian, Phrygian, major, minor, whole-tone or user-defined scales. Quantize can
   be enabled for MIDI and browser notes or left chromatic; field changes release
@@ -153,6 +154,24 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   click-sensitive parameters at control-rate boundaries while the engines retain
   their own sample-rate smoothing. Built-in envelopes and pitch/filter drift do
   not consume routes.
+
+## Quality profiles
+
+- **Balanced Space** is the release profile: two Harmonic voices with the full
+  Balanced Space FX path. A representative mixed Scene with Harmonic, both
+  Texture lanes, all four dense Percussion lanes, eight modulation routes,
+  maximum-feedback multi-tap Delay, maximum-size Reverb and all six macros at
+  127 measured **69.5% average CPU / 2472 µs maximum**, with zero underruns,
+  queue overflows or deadline misses.
+- **Wide Harmony** raises the Harmonic limit to three voices. A three-voice
+  chord smoke test measured **2573 µs maximum** with zero underruns. Use it for
+  lighter scenes; Balanced Space remains the dense-scene profile.
+- Four Harmonic voices are implemented in the voice pool but deliberately not
+  selectable: the complete mixed path did not satisfy the release budget.
+- Profile and voice limit are explicit parameters (`0x0d00`, `0x0d01`) and
+  browser controls. Lowering either limit releases excess voices through their
+  normal release envelopes; no sample rate, FX allocation or voice limit changes
+  automatically under transient load.
 
 ## Performance macros
 
@@ -260,9 +279,14 @@ reported against the 2902 us block period:
   +50-sample microtiming: 40.9% CPU, 1187 us average, 2433 us maximum, with zero
   underruns and deadline misses;
 - an active 279 ms delay with 30,000-Q15 feedback and all three sends driven,
-  without dense sequencing: 8.8% CPU alone and zero underruns or deadline misses.
-  A combined four-lane ratchet plus maximum-feedback delay run produced 1-2
-  deadline misses; ticket 18 will fix the full mixed-scene quality limit.
+  without dense sequencing: 8.8% CPU alone and zero underruns or deadline misses;
+- the representative Balanced Space mixed Scene: two Harmonic voices, both
+  Texture lanes, all four dense Percussion lanes, eight modulation routes,
+  maximum-feedback multi-tap Delay, maximum-size Reverb and all six macros at
+  127: **69.5% CPU, 2015 us average, 2472 us maximum**, with zero underruns,
+  queue overflows or deadline misses;
+- three Harmonic voices with default FX: 2573 us maximum, zero underruns and
+  queue overflows. Four voices are not a selectable profile.
 
 ## Texture engine
 
@@ -467,8 +491,9 @@ mapping and audition, four Percussion lanes with gate/accent/velocity and
 per-step offsets, a shared stereo Delay panel with layer sends, time, taps,
 ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
 a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
-a Performance macros panel with Density, Motion, Tension, Space, Dirt, Chaos and
-Master Volume, a Modulation panel with four LFOs, six random/triggered
+a Quality profile selector with Balanced Space and Wide Harmony plus a voice
+limit selector, a Performance macros panel with Density, Motion, Tension, Space,
+Dirt, Chaos and Master Volume, a Modulation panel with four LFOs, six random/triggered
 sources, four MIDI CC sources and eight editable routes,
 a Rhythm lane editor with Euclidean, probability, velocity,
 ratchet, swing, microtiming and seed controls, oscillator balance and waveform,
@@ -487,7 +512,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.17.0 uses protocol version 15. The maximum payload is 1024 bytes. Frames use little-endian fields:
+Firmware 0.18.0 uses protocol version 16. The maximum payload is 1024 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -545,8 +570,9 @@ damping, modulation depth in ms, modulation rate in millihz and wet mix,
 phase settings, `0x0a40..0x0a5f` for two random-walk rates and seeds,
 `0x0a60..0x0a7f` for two sample-and-hold seeds, `0x0a80..0x0abf` for four MIDI CC
 source numbers, `0x0b00..0x0b73` for eight modulation-slot source,
-destination, signed amount and bipolar fields and `0x0c00..0x0c05` for the six
-performance macros. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+destination, signed amount and bipolar fields, `0x0c00..0x0c05` for the six
+performance macros and `0x0d00`/`0x0d01` for quality profile and Harmonic voice
+limit. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
 through 6, and the second Harmonic lane uses slot 7. Lane fields are enabled
 (`0`), length (`1`), division (`2`), direction (`3`), probability (`4`),
@@ -562,7 +588,7 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 1024-byte schema-15 STATE payload contains transport,
+every supported control link. The 1024-byte schema-16 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
@@ -583,8 +609,9 @@ last-block saturated sample count, activity flag and reserved bytes. The modulat
 state starts at offset 640: twenty signed source values, four 8-byte LFO records,
 two 8-byte random-walk records, two 4-byte sample-and-hold seeds, four CC numbers,
 eight 8-byte route records and fourteen signed destination values. Six macro
-values and two reserved bytes follow at offset 836; the remaining space is
-reserved for later scene snapshots.
+values and two reserved bytes follow at offset 836; quality profile and active
+Harmonic voice limit are at offsets 844 and 845. The remaining space is reserved
+for later scene snapshots.
 
 Bluetooth GATT UUIDs:
 
@@ -684,7 +711,8 @@ The tests cover:
 - macro curves, base-parameter preservation, smoothing, deterministic Chaos and
   extreme settings, plus MIDI CC20-26 and CC1 target mapping;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
-  master, modulation and macro parameter ranges and schema-15 state encoding;
+  master, modulation, macro and quality parameter ranges and schema-16 state
+  encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.

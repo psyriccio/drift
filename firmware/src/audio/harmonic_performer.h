@@ -7,9 +7,11 @@
 #include "audio/harmonic_voice.h"
 
 #ifndef HARMONIC_PERFORMER_CAPACITY
-#define HARMONIC_PERFORMER_CAPACITY 2u
+#define HARMONIC_PERFORMER_CAPACITY 4u
 #endif
 
+#define HARMONIC_PERFORMER_MIN_VOICES 2u
+#define HARMONIC_PERFORMER_DEFAULT_VOICES 2u
 #define HARMONIC_PERFORMER_MAX_GLIDE_MS 5000u
 
 typedef enum {
@@ -31,6 +33,7 @@ typedef struct {
     harmonic_voice_t voices[HARMONIC_PERFORMER_CAPACITY];
     harmonic_slot_t slots[HARMONIC_PERFORMER_CAPACITY];
     uint8_t mode;
+    uint8_t voice_limit;
     uint32_t glide_ms;
     bool sustain;
     bool was_active;
@@ -44,6 +47,9 @@ void harmonic_performer_init(harmonic_performer_t *performer,
 void harmonic_performer_set_mode(harmonic_performer_t *performer,
                                  uint8_t mode);
 uint8_t harmonic_performer_mode(const harmonic_performer_t *performer);
+void harmonic_performer_set_voice_limit(harmonic_performer_t *performer,
+                                        uint8_t limit);
+uint8_t harmonic_performer_voice_limit(const harmonic_performer_t *performer);
 void harmonic_performer_set_glide_ms(harmonic_performer_t *performer,
                                      uint32_t glide_ms);
 uint32_t harmonic_performer_glide_ms(const harmonic_performer_t *performer);

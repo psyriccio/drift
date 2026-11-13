@@ -23,6 +23,7 @@ add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/pattern_variation.c"
     "${DRIFT_AUDIO_DIR}/performance_macros.c"
     "${DRIFT_AUDIO_DIR}/percussion.c"
+    "${DRIFT_AUDIO_DIR}/quality_profile.c"
     "${DRIFT_AUDIO_DIR}/reverb.c"
     "${DRIFT_AUDIO_DIR}/master.c"
     "${DRIFT_AUDIO_DIR}/sequencer.c"
@@ -145,6 +146,14 @@ else()
     target_compile_options(drift_modulation_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 
+add_executable(drift_quality_tests test_quality_profile.c)
+target_link_libraries(drift_quality_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_quality_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_quality_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
 add_executable(drift_performance_tests test_performance_macros.c)
 target_link_libraries(drift_performance_tests PRIVATE drift_audio)
 if(MSVC)
@@ -206,7 +215,9 @@ else()
     target_compile_options(drift_midi_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 
-add_library(drift_protocol STATIC "${DRIFT_CONTROL_DIR}/drift_protocol.c")
+add_library(drift_protocol STATIC
+    "${DRIFT_CONTROL_DIR}/drift_protocol.c"
+    "${DRIFT_AUDIO_DIR}/quality_profile.c")
 target_include_directories(drift_protocol PUBLIC "${DRIFT_FIRMWARE_DIR}/src")
 if(MSVC)
     target_compile_options(drift_protocol PRIVATE /W4 /WX)
@@ -240,3 +251,4 @@ add_test(NAME reverb_engine COMMAND drift_reverb_tests)
 add_test(NAME master_engine COMMAND drift_master_tests)
 add_test(NAME modulation_matrix COMMAND drift_modulation_tests)
 add_test(NAME performance_macros COMMAND drift_performance_tests)
+add_test(NAME quality_profiles COMMAND drift_quality_tests)
