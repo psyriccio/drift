@@ -9,9 +9,11 @@ intervals, detune and dissonance, long envelopes,
 band-limited saw/square waves, a resonant multimode filter, filter envelope, drift
 and optional sync/fold/drive, a synthesized stereo Texture engine with two
 independent noise colours, resonant filter paths, dust/crackle, slow random
-movement and two scheduler lanes, BLE-MIDI channels 1 and 2, Serial and Bluetooth
-control, live diagnostics, a diagnostic stereo tone, and offline tone/drone/texture
-renderers built from the same DSP source as the firmware. The dependency-free
+movement and two scheduler lanes, a two-voice Percussion engine with Pulse/Kick
+and Noise/Snare models and two more scheduler lanes, BLE-MIDI channels 1, 2 and
+10, Serial and Bluetooth control, live diagnostics, a diagnostic stereo tone, and
+offline tone/drone/texture/percussion renderers built from the same DSP source as
+the firmware. The dependency-free
 browser application in `web/index.html` exposes the same controls and diagnostics
 over Web Bluetooth and Web Serial.
 
@@ -120,7 +122,7 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 ## Harmonic sequencer
 
 - Lane 0 is the first Harmonic lane; the representation is an eight-lane array so
-  later Texture and Percussion lanes use the same pattern and scheduler model.
+  Texture and Percussion lanes use the same pattern and scheduler model.
 - A pattern has 1 to 64 steps, a rational tempo division (1/1, 1/2, 1/4, 1/8,
   1/8T, 1/16, 1/16T or 1/32), forward, reverse or ping-pong direction, and an
   enable switch.
@@ -145,7 +147,7 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 Steady-state measurements on the ESP32-C3 at 44.1 kHz with 128-frame blocks,
 reported against the 2902 us block period:
 
-- idle: 3.8% CPU, 111 us average, 164 us maximum;
+- idle: 5.6% CPU, 164 us average, 304 us maximum;
 - one Mono voice: 20.6% CPU, 598 us average, 784 us maximum;
 - two-voice Poly chord: 34.8% CPU, 1009 us average, 1191 us maximum;
 - two voices with notes 96 and 100, saw/square, maximum resonance, filter envelope,
@@ -158,6 +160,9 @@ reported against the 2902 us block period:
   500 us average, 1599 us maximum, with zero underruns and deadline misses;
 - one Texture lane at 1/8 with gate, filter, burst and sample-and-hold steps,
   dust and slow AM active: 25.2% CPU, 731 us average, 1155 us maximum, with zero
+  underruns and deadline misses;
+- both Percussion lanes at 1/32 and 300 BPM, alternating velocity, tune, decay
+  and dirt step values: 23.2% CPU, 672 us average, 1102 us maximum, with zero
   underruns and deadline misses.
 
 ## Texture engine
@@ -187,9 +192,37 @@ reported against the 2902 us block period:
   and burst buttons, colour/filter/routing, cutoff/resonance, decorrelation, dust,
   slow AM and level/width/FX send. Lane chunks are 16 steps over Serial and BLE.
 - When the layer is silent (zero level, or no gate/burst/dust activity), the
-  render path writes zero and skips the noise/filter work; idle CPU stays at the
-  3.8% baseline.
+  render path writes zero and skips the noise/filter work; the current firmware
+  idle profile with all engines present is 5.6%.
 - No samples, granular engine, convolution or audio input are used.
+
+## Percussion engine
+
+- Two independent Percussion voices default to Pulse/Kick and Noise/Snare. Each
+  voice has its own tune, decay, tone, dirt, level, pan, FX send and MIDI note.
+- Pulse combines a sine/triangle body, a fast pitch envelope and a high-passed
+  noise click. Tone blends sine and triangle; dirt adds bounded soft saturation.
+- Noise runs a velocity-brightened band-pass noise body through a resonant TPT
+  filter and adds two short inharmonic tonal partials. Tone balances noise and
+  tonal components; dirt adds bounded saturation.
+- Velocity scales level and also increases brightness/drive. Retriggering ramps
+  from the current amplitude over 1 ms, keeping oscillator and filter state so
+  repeated hits do not reset the waveform or click.
+- Tune is 20–200 Hz for Pulse and 80–8000 Hz for Noise. Decay is 20–3000 ms.
+  Tone and dirt are 0–127. Level and FX send are Q15; pan is stereo.
+- Percussion lane 0 uses global lane slot 3 and lane 1 uses slot 4. Both reuse the
+  common rational scheduler, length, division, direction and enable controls.
+- A percussion step carries gate and accent flags, velocity, tune offset, decay
+  scale, tone offset and dirt offset. Gate fires a one-shot hit; accent adds 24
+  velocity. A 1 ms attack keeps dense retriggering click-free.
+- Browser editing exposes both voices, note mapping, audition buttons, two
+  64-step lanes and the per-step gate/accent/velocity/offset controls. Lane chunks
+  are 16 steps over Serial and BLE.
+- The default MIDI channel-10 map is 36 Pulse and 38 Noise; both note numbers are
+  editable. Note On triggers the matching one-shot, Note Off is ignored, and
+  All Notes Off/All Sound Off release both voices over 5 ms.
+- FX send is stored for the shared spatial processor added by the FX tickets.
+- When both voices are silent, the render path writes zero and skips DSP work.
 
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
@@ -216,7 +249,7 @@ The USB Serial/JTAG console runs at 115200 baud.
 
 ```text
 play              start transport from the current audio clock
-stop              stop future beats and release Harmonic and Texture
+stop              stop future beats and release Harmonic, Texture and Percussion
 note <0..127> [velocity]  trigger a Harmonic note
 off <0..127>      release a Harmonic note
 panic             all notes off
@@ -225,7 +258,7 @@ glide <0..5000>   set Mono/Drone glide in milliseconds
 tempo <30..300>   set tempo in BPM
 level <0..100>    set metronome level
 tone <on|off>     diagnostic stereo tone
-status            print Harmonic, Texture, transport, audio health, heap and stacks
+status            print Harmonic, Texture, Percussion, transport, audio health, heap and stacks
 help              list commands
 ```
 
@@ -260,7 +293,9 @@ pads, Poly/Mono/Drone mode, glide, root/scale selection, chromatic or quantized
 input, register bounds, user-scale degree editing, octave, velocity, a 64-step
 Harmonic sequencer with four-note chords, two Texture lanes with gate/burst/filter/
 sample-and-hold steps, Texture colour, filter, cutoff/resonance, decorrelation,
-dust, slow AM, level/width/FX-send controls, oscillator balance and waveform,
+dust, slow AM, level/width/FX-send controls, two Percussion voices with tune,
+decay, tone, dirt, level, pan, FX send, note mapping and audition, two Percussion
+lanes with gate/accent/velocity and per-step offsets, oscillator balance and waveform,
 semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
 mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
 drift, attack/release, level, pan, pitch bend and diagnostics over both transports.
@@ -276,7 +311,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.9.0 uses protocol version 7. Frames use little-endian fields:
+Firmware 0.10.0 uses protocol version 8. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -301,12 +336,17 @@ opcodes:
 | `0x19` | client to device | GET_TEXTURE_LANE, texture lane, start, count |
 | `0x1a` | client to device | SET_TEXTURE_STEPS, texture lane, start, count and step bytes |
 | `0x1b` | client to device | CLEAR_TEXTURE_LANE, texture lane |
+| `0x1c` | client to device | GET_PERCUSSION_LANE, percussion lane, start, count |
+| `0x1d` | client to device | SET_PERCUSSION_STEPS, percussion lane, start, count and step bytes |
+| `0x1e` | client to device | CLEAR_PERCUSSION_LANE, percussion lane |
+| `0x1f` | client to device | PERCUSSION_NOTE_ON, note and velocity `0..127` |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode and result |
 | `0x82` | device to client | STATE |
 | `0x83` | device to client | STATE_CHUNK |
 | `0x84` | device to client | LANE_DATA, lane, start, count and step bytes |
 | `0x85` | device to client | TEXTURE_LANE_DATA, texture lane, start, count and step bytes |
+| `0x86` | device to client | PERCUSSION_LANE_DATA, percussion lane, start, count and step bytes |
 
 Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
 `0x0102` diagnostic tone enable, `0x0200..0x0224` for Harmonic level, pan,
@@ -318,18 +358,24 @@ user scale mask (`0x0222`), register low (`0x0223`) and register high (`0x0224`)
 `0x0300..0x0303` for lane 0 enabled, length, division and direction, and
 `0x0400..0x040f` for Texture level, width, FX send, colour, filter mode, routing,
 cutoff, resonance, decorrelation, dust density, dust level, AM depth, AM rate,
-gate, burst and burst length. Lane parameters use
-`0x0300 + lane * 0x10 + field`, so the same ids cover all eight lanes; Texture
-lanes use global slots 1 and 2.
+gate, burst and burst length, and `0x0500..0x0518` for the two Percussion
+voices. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
+and 4. Percussion voice fields are tune (`0`), decay (`1`), tone (`2`), dirt
+(`3`), level (`4`), pan (`5`), FX send (`6`), model (`7`) and MIDI note (`8`),
+with the voice base at `0x0500 + voice * 0x10`.
 
 Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
-burst and hold. A chunk carries at most 16 steps to fit every supported control
-link. The 208-byte STATE payload contains transport, audio clock, render timing,
-heap, task stack high-water marks, fault counters, Harmonic voice state,
-performance mode, active/gate voice counts, capacity, glide, ratio, dissonance,
-the harmonic field (root, scale, quantize flag, register bounds and 12-bit user
-mask), lane 0 state, Texture parameters and both Texture lane timing/step state.
+burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
+decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
+every supported control link. The 256-byte STATE payload contains transport,
+audio clock, render timing, heap, task stack high-water marks, fault counters,
+Harmonic voice state, performance mode, active/gate voice counts, capacity,
+glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
+register bounds and 12-bit user mask), lane 0 state, Texture parameters and both
+Texture lane timing/step state, both Percussion voice parameter blocks and both
+Percussion lane timing/step state.
 
 Bluetooth GATT UUIDs:
 
@@ -356,14 +402,18 @@ level, CC10 width, CC91 FX send, CC70 colour, CC71 resonance, CC72 dust density,
 CC73 dust level, CC74 cutoff, CC75 decorrelation, CC76 AM depth, CC77 AM rate,
 CC78 burst length and CC80 triggers a burst. Channel 1 maps sustain (CC64),
 resonance (CC71), cutoff (CC74), All Notes Off (CC123) and All Sound Off (CC120).
-All messages use the same event queue as the browser and Serial controls. Harmonic
-Note On/Off pass through the harmonic field, so quantization is applied
-consistently to both events when enabled. Other channels are ignored.
+Channel 10 maps Note On to the Percussion note map (default 36 Pulse, 38 Noise),
+ignores Note Off because the voices are one-shot, and maps All Notes Off/All Sound
+Off to a click-free 5 ms release. Both note numbers are editable through the
+browser and protocol. All messages use the same event queue as the browser and
+Serial controls. Harmonic Note On/Off pass through the harmonic field, so
+quantization is applied consistently to both events when enabled. Other channels
+are ignored.
 
 ## Host verification
 
 The host harness compiles the same tone generator, Harmonic voice and performer,
-harmonic field, sequencer, Texture engine, resonant filter, event queue, beat
+harmonic field, sequencer, Texture and Percussion engines, resonant filter, event queue, beat
 clock, transport, metronome, audio clock, BLE-MIDI parser and control protocol
 used by the firmware.
 
@@ -399,7 +449,9 @@ The tests cover:
 - sample-offset sequencer ticks, live pattern replacement and disable/enable;
 - Texture white/pink/brown noise bounds and DC behaviour, stereo decorrelation,
   gate/burst release, lane-step gate/filter/S&H effects and common lane timing;
-- texture protocol step chunks, lane settings and schema-7 state encoding;
+- Pulse/Noise tuning and decay ranges, velocity level/brightness response,
+  click-free dense retriggering, note mapping, one-shot release and output bounds;
+- texture and percussion protocol step chunks, lane settings and schema-8 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
@@ -413,13 +465,15 @@ Render deterministic WAV files for listening:
 .\build-host\drift_tone_render.exe build-host\drift-tone.wav 2 25
 .\build-host\drift_drone_render.exe build-host\drift-drone.wav 8 45 2500 4000
 .\build-host\drift_texture_render.exe build-host\drift-texture.wav 8 1
+.\build-host\drift_percussion_render.exe build-host\drift-percussion.wav 8
 ```
 
 The tone renderer arguments are output file, duration in seconds and level in
 percent. The drone renderer arguments are output file, duration, MIDI note, attack
 milliseconds and release milliseconds. The texture renderer arguments are output
-file, duration and colour (`0` white, `1` pink, `2` brown). Rendering the same
-arguments twice produces byte-identical PCM.
+file, duration and colour (`0` white, `1` pink, `2` brown). The percussion
+renderer arguments are output file and duration. Rendering the same arguments
+twice produces byte-identical PCM.
 
 The host checks prove the shared audio, timing, protocol and browser-control
 paths. Physical PCM5102A output, Bluetooth radio range and real reconnect

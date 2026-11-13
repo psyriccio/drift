@@ -5,16 +5,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 7u
+#define DRIFT_PROTOCOL_VERSION 8u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 256u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
-#define DRIFT_STATE_PAYLOAD_SIZE 208u
+#define DRIFT_STATE_PAYLOAD_SIZE 256u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 9u
+#define DRIFT_FW_VERSION_MINOR 10u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -25,6 +25,7 @@
 #define DRIFT_STATE_FLAG_BLE_CONNECTED 0x04u
 #define DRIFT_STATE_FLAG_HARMONIC 0x08u
 #define DRIFT_STATE_FLAG_TEXTURE 0x10u
+#define DRIFT_STATE_FLAG_PERCUSSION 0x20u
 
 #define DRIFT_LANE_COUNT 8u
 #define DRIFT_LANE_STEP_BYTES 6u
@@ -53,6 +54,27 @@
 #define DRIFT_TEXTURE_FLAG_BURST 0x02u
 #define DRIFT_TEXTURE_FLAG_ACTIVE 0x04u
 
+#define DRIFT_PERCUSSION_VOICE_COUNT 2u
+#define DRIFT_PERCUSSION_LANE_COUNT 2u
+#define DRIFT_PERCUSSION_STEP_BYTES 6u
+#define DRIFT_PERCUSSION_MAX_CHUNK 16u
+#define DRIFT_PERCUSSION_STEP_GATE 0x01u
+#define DRIFT_PERCUSSION_STEP_ACCENT 0x02u
+#define DRIFT_PERCUSSION_STEP_FLAG_MASK 0x03u
+#define DRIFT_PERCUSSION_FLAG_ACTIVE 0x01u
+
+#define DRIFT_PERCUSSION_PARAM_BASE 0x0500u
+#define DRIFT_PERCUSSION_PARAM_STRIDE 0x0010u
+#define DRIFT_PERCUSSION_PARAM_TUNE_HZ 0u
+#define DRIFT_PERCUSSION_PARAM_DECAY_MS 1u
+#define DRIFT_PERCUSSION_PARAM_TONE 2u
+#define DRIFT_PERCUSSION_PARAM_DIRT 3u
+#define DRIFT_PERCUSSION_PARAM_LEVEL 4u
+#define DRIFT_PERCUSSION_PARAM_PAN 5u
+#define DRIFT_PERCUSSION_PARAM_FX_SEND 6u
+#define DRIFT_PERCUSSION_PARAM_MODEL 7u
+#define DRIFT_PERCUSSION_PARAM_NOTE 8u
+
 typedef enum {
     DRIFT_OP_HELLO = 0x01,
     DRIFT_OP_GET_STATE = 0x02,
@@ -68,12 +90,17 @@ typedef enum {
     DRIFT_OP_GET_TEXTURE_LANE = 0x19,
     DRIFT_OP_SET_TEXTURE_STEPS = 0x1a,
     DRIFT_OP_CLEAR_TEXTURE_LANE = 0x1b,
+    DRIFT_OP_GET_PERCUSSION_LANE = 0x1c,
+    DRIFT_OP_SET_PERCUSSION_STEPS = 0x1d,
+    DRIFT_OP_CLEAR_PERCUSSION_LANE = 0x1e,
+    DRIFT_OP_PERCUSSION_NOTE_ON = 0x1f,
     DRIFT_OP_HELLO_REPLY = 0x80,
     DRIFT_OP_ACK = 0x81,
     DRIFT_OP_STATE = 0x82,
     DRIFT_OP_STATE_CHUNK = 0x83,
     DRIFT_OP_LANE_DATA = 0x84,
     DRIFT_OP_TEXTURE_LANE_DATA = 0x85,
+    DRIFT_OP_PERCUSSION_LANE_DATA = 0x86,
 } drift_opcode_t;
 
 typedef enum {
@@ -163,6 +190,10 @@ typedef enum {
     DRIFT_CMD_GET_TEXTURE_LANE,
     DRIFT_CMD_SET_TEXTURE_STEPS,
     DRIFT_CMD_CLEAR_TEXTURE_LANE,
+    DRIFT_CMD_GET_PERCUSSION_LANE,
+    DRIFT_CMD_SET_PERCUSSION_STEPS,
+    DRIFT_CMD_CLEAR_PERCUSSION_LANE,
+    DRIFT_CMD_PERCUSSION_NOTE_ON,
 } drift_command_kind_t;
 
 typedef struct {
@@ -289,6 +320,24 @@ typedef struct {
     uint8_t texture_lane_step[2];
     uint8_t texture_lane_flags[2];
     uint8_t texture_reserved[3];
+    uint16_t percussion_tune_hz[2];
+    uint16_t percussion_decay_ms[2];
+    uint8_t percussion_tone[2];
+    uint8_t percussion_dirt[2];
+    uint16_t percussion_level_q15[2];
+    int16_t percussion_pan_q15[2];
+    uint16_t percussion_fx_send_q15[2];
+    uint8_t percussion_flags[2];
+    uint8_t percussion_model[2];
+    uint8_t percussion_note[2];
+    uint8_t percussion_voice_reserved[2];
+    uint8_t percussion_lane_enabled[2];
+    uint8_t percussion_lane_length[2];
+    uint8_t percussion_lane_division[2];
+    uint8_t percussion_lane_direction[2];
+    uint8_t percussion_lane_step[2];
+    uint8_t percussion_lane_flags[2];
+    uint8_t percussion_reserved[4];
 } drift_state_t;
 
 typedef struct {
@@ -358,6 +407,23 @@ size_t drift_protocol_encode_set_texture_steps(
     uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
     const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity);
 size_t drift_protocol_encode_clear_texture_lane(uint8_t seq, uint8_t lane,
+                                                uint8_t *out,
+                                                size_t capacity);
+size_t drift_protocol_encode_get_percussion_lane(uint8_t seq, uint8_t lane,
+                                                 uint8_t start, uint8_t count,
+                                                 uint8_t *out,
+                                                 size_t capacity);
+size_t drift_protocol_encode_percussion_lane_data(
+    uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
+    const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_set_percussion_steps(
+    uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
+    const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_clear_percussion_lane(uint8_t seq, uint8_t lane,
+                                                   uint8_t *out,
+                                                   size_t capacity);
+size_t drift_protocol_encode_percussion_note_on(uint8_t seq, uint8_t note,
+                                                uint8_t velocity,
                                                 uint8_t *out,
                                                 size_t capacity);
 size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,

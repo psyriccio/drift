@@ -353,7 +353,7 @@ static void test_harmonic_params(void)
 static void test_state_roundtrip(void)
 {
     drift_state_t state = {
-        .schema = 7u,
+        .schema = 8u,
         .bpm = 137u,
         .metronome_level_q15 = 20000u,
         .flags = DRIFT_STATE_FLAG_PLAYING | DRIFT_STATE_FLAG_TONE |
@@ -454,6 +454,23 @@ static void test_state_roundtrip(void)
         .texture_lane_step = {3u, 1u},
         .texture_lane_flags = {DRIFT_TEXTURE_FLAG_GATE,
                                DRIFT_TEXTURE_FLAG_BURST},
+        .percussion_tune_hz = {55u, 1800u},
+        .percussion_decay_ms = {280u, 180u},
+        .percussion_tone = {20u, 80u},
+        .percussion_dirt = {10u, 30u},
+        .percussion_level_q15 = {26000u, 24000u},
+        .percussion_pan_q15 = {-12000, 12000},
+        .percussion_fx_send_q15 = {0u, 9000u},
+        .percussion_flags = {DRIFT_PERCUSSION_FLAG_ACTIVE, 0u},
+        .percussion_model = {0u, 1u},
+        .percussion_note = {36u, 38u},
+        .percussion_lane_enabled = {1u, 0u},
+        .percussion_lane_length = {16u, 8u},
+        .percussion_lane_division = {5u, 3u},
+        .percussion_lane_direction = {0u, 2u},
+        .percussion_lane_step = {2u, 1u},
+        .percussion_lane_flags = {DRIFT_PERCUSSION_STEP_GATE,
+                                  DRIFT_PERCUSSION_STEP_ACCENT},
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -567,6 +584,34 @@ static void test_state_roundtrip(void)
         CHECK(decoded.texture_lane_step[i] == state.texture_lane_step[i]);
         CHECK(decoded.texture_lane_flags[i] ==
               state.texture_lane_flags[i]);
+    }
+    for (uint8_t i = 0u; i < 2u; ++i) {
+        CHECK(decoded.percussion_tune_hz[i] == state.percussion_tune_hz[i]);
+        CHECK(decoded.percussion_decay_ms[i] ==
+              state.percussion_decay_ms[i]);
+        CHECK(decoded.percussion_tone[i] == state.percussion_tone[i]);
+        CHECK(decoded.percussion_dirt[i] == state.percussion_dirt[i]);
+        CHECK(decoded.percussion_level_q15[i] ==
+              state.percussion_level_q15[i]);
+        CHECK(decoded.percussion_pan_q15[i] ==
+              state.percussion_pan_q15[i]);
+        CHECK(decoded.percussion_fx_send_q15[i] ==
+              state.percussion_fx_send_q15[i]);
+        CHECK(decoded.percussion_flags[i] == state.percussion_flags[i]);
+        CHECK(decoded.percussion_model[i] == state.percussion_model[i]);
+        CHECK(decoded.percussion_note[i] == state.percussion_note[i]);
+        CHECK(decoded.percussion_lane_enabled[i] ==
+              state.percussion_lane_enabled[i]);
+        CHECK(decoded.percussion_lane_length[i] ==
+              state.percussion_lane_length[i]);
+        CHECK(decoded.percussion_lane_division[i] ==
+              state.percussion_lane_division[i]);
+        CHECK(decoded.percussion_lane_direction[i] ==
+              state.percussion_lane_direction[i]);
+        CHECK(decoded.percussion_lane_step[i] ==
+              state.percussion_lane_step[i]);
+        CHECK(decoded.percussion_lane_flags[i] ==
+              state.percussion_lane_flags[i]);
     }
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
@@ -763,6 +808,114 @@ static void test_texture_commands(void)
           DRIFT_RESULT_RANGE);
 }
 
+static void test_percussion_commands(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+
+    size_t len = drift_protocol_encode_get_percussion_lane(
+        61u, 1u, 12u, 4u, buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_GET_PERCUSSION_LANE);
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_GET_PERCUSSION_LANE);
+    CHECK(command.lane == 1u);
+    CHECK(command.start == 12u);
+    CHECK(command.count == 4u);
+
+    uint8_t steps[4u * DRIFT_PERCUSSION_STEP_BYTES] = {
+        DRIFT_PERCUSSION_STEP_GATE, 110u, 64u, 64u, 64u, 64u,
+        DRIFT_PERCUSSION_STEP_GATE | DRIFT_PERCUSSION_STEP_ACCENT,
+        90u, 72u, 48u, 80u, 32u,
+        0u, 100u, 64u, 64u, 64u, 64u,
+        DRIFT_PERCUSSION_STEP_GATE, 127u, 40u, 96u, 32u, 96u,
+    };
+    len = drift_protocol_encode_set_percussion_steps(
+        62u, 0u, 8u, 4u, steps, sizeof(steps), buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_SET_PERCUSSION_STEPS);
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SET_PERCUSSION_STEPS);
+    CHECK(command.lane == 0u);
+    CHECK(command.start == 8u);
+    CHECK(command.count == 4u);
+    CHECK(command.data_len == sizeof(steps));
+    CHECK(command.data[0] == DRIFT_PERCUSSION_STEP_GATE);
+    CHECK(command.data[6] == (DRIFT_PERCUSSION_STEP_GATE |
+                              DRIFT_PERCUSSION_STEP_ACCENT));
+
+    len = drift_protocol_encode_percussion_lane_data(
+        63u, 1u, 8u, 4u, steps, sizeof(steps), buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_PERCUSSION_LANE_DATA);
+    CHECK(frame.payload_len == 3u + sizeof(steps));
+
+    len = drift_protocol_encode_clear_percussion_lane(64u, 1u, buffer,
+                                                      sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_CLEAR_PERCUSSION_LANE);
+    CHECK(command.lane == 1u);
+
+    len = drift_protocol_encode_percussion_note_on(65u, 38u, 111u, buffer,
+                                                   sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_PERCUSSION_NOTE_ON);
+    CHECK(command.note == 38u);
+    CHECK(command.velocity == 111u);
+
+    len = drift_protocol_encode_get_percussion_lane(66u, 2u, 0u, 4u, buffer,
+                                                    sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    steps[0] = 0x80u;
+    len = drift_protocol_encode_set_percussion_steps(
+        67u, 0u, 0u, 1u, steps, DRIFT_PERCUSSION_STEP_BYTES, buffer,
+        sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        68u, DRIFT_PERCUSSION_PARAM_BASE + 0u * DRIFT_PERCUSSION_PARAM_STRIDE +
+                 DRIFT_PERCUSSION_PARAM_TUNE_HZ,
+        200, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.param == DRIFT_PERCUSSION_PARAM_BASE +
+                               DRIFT_PERCUSSION_PARAM_TUNE_HZ);
+
+    len = drift_protocol_encode_set_param(
+        69u, DRIFT_PERCUSSION_PARAM_BASE + 0u * DRIFT_PERCUSSION_PARAM_STRIDE +
+                 DRIFT_PERCUSSION_PARAM_TUNE_HZ,
+        201, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        70u, DRIFT_PERCUSSION_PARAM_BASE + 1u * DRIFT_PERCUSSION_PARAM_STRIDE +
+                 DRIFT_PERCUSSION_PARAM_TUNE_HZ,
+        80, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+}
+
 static void test_hello_and_ack(void)
 {
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
@@ -815,6 +968,7 @@ int main(void)
     test_state_roundtrip();
     test_lane_commands();
     test_texture_commands();
+    test_percussion_commands();
     test_hello_and_ack();
     test_state_chunk();
 

@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 7,
+    schema: 8,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -120,6 +120,23 @@ function sampleState(overrides = {}) {
     textureLaneDirection: [0, 2],
     textureLaneStep: [3, 1],
     textureLaneFlags: [Core.TEXTURE_STEP.GATE, Core.TEXTURE_STEP.BURST],
+    percussionTune: [55, 1800],
+    percussionDecay: [280, 180],
+    percussionTone: [20, 80],
+    percussionDirt: [10, 30],
+    percussionLevel: [26000, 24000],
+    percussionPan: [-12000, 12000],
+    percussionFxSend: [0, 9000],
+    percussionFlags: [Core.PERCUSSION_FLAGS.ACTIVE, 0],
+    percussionModel: [0, 1],
+    percussionNote: [36, 38],
+    percussionLaneEnabled: [1, 0],
+    percussionLaneLength: [16, 8],
+    percussionLaneDivision: [5, 3],
+    percussionLaneDirection: [0, 2],
+    percussionLaneStep: [2, 1],
+    percussionLaneFlags: [Core.PERCUSSION_STEP.GATE,
+      Core.PERCUSSION_STEP.ACCENT],
     ...overrides,
   };
 }
@@ -383,6 +400,68 @@ test("texture lanes encode steps and settings", async () => {
   assert.throws(() => Core.encodeTextureStep({ flags: 0x20 }), /0\.\.31/);
 });
 
+test("percussion lanes encode steps, notes and settings", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const lanes = [];
+  client.handlers.onPercussionLane = (lane) => lanes.push(lane);
+
+  await client.getPercussionLane(1, 8, 4);
+  assert.equal(transport.frames[0].opcode, Core.OP.GET_PERCUSSION_LANE);
+  assert.deepEqual(Array.from(transport.frames[0].payload), [1, 8, 4]);
+
+  const steps = [
+    { flags: Core.PERCUSSION_STEP.GATE, velocity: 110, tune: 64,
+      decay: 64, tone: 64, dirt: 64 },
+    { flags: Core.PERCUSSION_STEP.GATE | Core.PERCUSSION_STEP.ACCENT,
+      velocity: 90, tune: 72, decay: 48, tone: 80, dirt: 32 },
+    { flags: 0, velocity: 100, tune: 64, decay: 64, tone: 64, dirt: 64 },
+    { flags: Core.PERCUSSION_STEP.GATE, velocity: 127, tune: 40,
+      decay: 96, tone: 32, dirt: 96 },
+  ];
+  await client.setPercussionSteps(0, 8, steps);
+  const set = transport.frames[1];
+  assert.equal(set.opcode, Core.OP.SET_PERCUSSION_STEPS);
+  assert.deepEqual(Array.from(set.payload.slice(0, 3)), [0, 8, 4]);
+  assert.deepEqual(Array.from(set.payload.slice(3, 9)),
+    [Core.PERCUSSION_STEP.GATE, 110, 64, 64, 64, 64]);
+  assert.deepEqual(Array.from(set.payload.slice(9, 15)),
+    [Core.PERCUSSION_STEP.GATE | Core.PERCUSSION_STEP.ACCENT,
+      90, 72, 48, 80, 32]);
+
+  await client.setPercussionLaneSetting(1, Core.LANE.LENGTH, 8);
+  const setting = payloadView(transport.frames[2].payload);
+  assert.equal(setting.getUint16(0, true),
+    Core.percussionLaneParam(1, Core.LANE.LENGTH));
+  assert.equal(setting.getInt32(2, true), 8);
+
+  await client.percussionNoteOn(38, 111);
+  assert.equal(transport.frames[3].opcode, Core.OP.PERCUSSION_NOTE_ON);
+  assert.deepEqual(Array.from(transport.frames[3].payload), [38, 111]);
+
+  await client.clearPercussionLane(1);
+  assert.equal(transport.frames[4].opcode, Core.OP.CLEAR_PERCUSSION_LANE);
+  assert.deepEqual(Array.from(transport.frames[4].payload), [1]);
+
+  const bytes = new Uint8Array(3 + steps.length * Core.PERCUSSION_STEP_BYTES);
+  bytes[0] = 1;
+  bytes[1] = 8;
+  bytes[2] = 4;
+  steps.forEach((step, index) => bytes.set(Core.encodePercussionStep(step),
+    3 + index * Core.PERCUSSION_STEP_BYTES));
+  transport.emitFrame(Core.OP.PERCUSSION_LANE_DATA, 9, bytes);
+  assert.equal(lanes.length, 1);
+  assert.equal(lanes[0].lane, 1);
+  assert.equal(lanes[0].steps[1].tune, 72);
+  assert.equal(lanes[0].steps[3].dirt, 96);
+
+  assert.equal(Core.percussionLaneParam(0, Core.LANE.ENABLED), 0x0330);
+  assert.equal(Core.percussionParam(1, Core.PERCUSSION_PARAM.TUNE_HZ), 0x0510);
+  assert.throws(() => client.getPercussionLane(2, 0, 4), /percussion lane chunk/);
+  assert.throws(() => client.setPercussionSteps(0, 0, []), /percussion lane steps/);
+  assert.throws(() => Core.encodePercussionStep({ flags: 0x04 }), /0\.\.3/);
+});
+
 test("state frames update diagnostics without polling", () => {
   const transport = mockTransport();
   const states = [];
@@ -439,6 +518,13 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].textureLaneEnabled), [1, 0]);
   assert.deepEqual(Array.from(states[0].textureLaneLength), [16, 8]);
   assert.deepEqual(Array.from(states[0].textureLaneStep), [3, 1]);
+  assert.equal(states[0].percussionTune[0], 55);
+  assert.equal(states[0].percussionTune[1], 1800);
+  assert.equal(states[0].percussionDecay[1], 180);
+  assert.equal(states[0].percussionFlags[0] & Core.PERCUSSION_FLAGS.ACTIVE, 1);
+  assert.equal(states[0].percussionNote[1], 38);
+  assert.deepEqual(Array.from(states[0].percussionLaneLength), [16, 8]);
+  assert.deepEqual(Array.from(states[0].percussionLaneStep), [2, 1]);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {
@@ -496,7 +582,7 @@ test("diagnostics formatting reports health and faults", () => {
   assert.equal(byLabel.get("Direction").value, "Ping-pong");
   assert.equal(byLabel.get("Colour").value, "Brown");
   assert.equal(byLabel.get("Filter").value, "BP parallel");
-  assert.equal(byLabel.get("Lane 1").value, "on, 4/16");
+  assert.equal(byLabel.get("Texture lane 1").value, "on, 4/16");
   assert.equal(byLabel.get("Underruns").value, "2");
   assert.equal(byLabel.get("Underruns").bad, true);
   assert.equal(byLabel.get("Queue overflows").value, "1");

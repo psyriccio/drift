@@ -397,6 +397,48 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             if (value < 10 || value > 2000) {
                 return DRIFT_RESULT_RANGE;
             }
+        } else if (param >= DRIFT_PERCUSSION_PARAM_BASE &&
+                   param < DRIFT_PERCUSSION_PARAM_BASE +
+                               DRIFT_PERCUSSION_VOICE_COUNT *
+                                   DRIFT_PERCUSSION_PARAM_STRIDE) {
+            uint16_t offset = (uint16_t)(param - DRIFT_PERCUSSION_PARAM_BASE);
+            uint8_t voice = (uint8_t)(offset / DRIFT_PERCUSSION_PARAM_STRIDE);
+            uint8_t field = (uint8_t)(offset % DRIFT_PERCUSSION_PARAM_STRIDE);
+            if (voice >= DRIFT_PERCUSSION_VOICE_COUNT ||
+                field > DRIFT_PERCUSSION_PARAM_NOTE) {
+                return DRIFT_RESULT_UNSUPPORTED;
+            }
+            if (field == DRIFT_PERCUSSION_PARAM_TUNE_HZ) {
+                int32_t low = voice == 0u ? 20 : 80;
+                int32_t high = voice == 0u ? 200 : 8000;
+                if (value < low || value > high) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_PERCUSSION_PARAM_DECAY_MS) {
+                if (value < 20 || value > 3000) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_PERCUSSION_PARAM_TONE ||
+                       field == DRIFT_PERCUSSION_PARAM_DIRT) {
+                if (value < 0 || value > 127) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_PERCUSSION_PARAM_LEVEL ||
+                       field == DRIFT_PERCUSSION_PARAM_FX_SEND) {
+                if (value < 0 || value > 32767) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_PERCUSSION_PARAM_PAN) {
+                if (value < -32768 || value > 32767) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_PERCUSSION_PARAM_MODEL) {
+                if (value < 0 || value > 1) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (value < 0 || value > 127) {
+                return DRIFT_RESULT_RANGE;
+            }
         } else {
             return DRIFT_RESULT_UNSUPPORTED;
         }
@@ -583,6 +625,83 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
         command->lane = frame->payload[0];
         return DRIFT_RESULT_OK;
     }
+    if (frame->opcode == DRIFT_OP_GET_PERCUSSION_LANE) {
+        if (frame->payload_len != 3u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint8_t lane = frame->payload[0];
+        uint8_t start = frame->payload[1];
+        uint8_t count = frame->payload[2];
+        if (lane >= DRIFT_PERCUSSION_LANE_COUNT || count < 1u ||
+            count > DRIFT_PERCUSSION_MAX_CHUNK ||
+            (uint16_t)start + count > 64u) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_GET_PERCUSSION_LANE;
+        command->seq = frame->seq;
+        command->lane = lane;
+        command->start = start;
+        command->count = count;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_SET_PERCUSSION_STEPS) {
+        if (frame->payload_len < 9u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint8_t lane = frame->payload[0];
+        uint8_t start = frame->payload[1];
+        uint8_t count = frame->payload[2];
+        uint16_t steps_len = (uint16_t)count * DRIFT_PERCUSSION_STEP_BYTES;
+        if (lane >= DRIFT_PERCUSSION_LANE_COUNT || count < 1u ||
+            count > DRIFT_PERCUSSION_MAX_CHUNK ||
+            (uint16_t)start + count > 64u ||
+            frame->payload_len != 3u + steps_len) {
+            return DRIFT_RESULT_RANGE;
+        }
+        const uint8_t *steps = frame->payload + 3;
+        for (uint8_t i = 0u; i < count; ++i) {
+            const uint8_t *step =
+                steps + (uint16_t)i * DRIFT_PERCUSSION_STEP_BYTES;
+            if ((step[0] & (uint8_t)~DRIFT_PERCUSSION_STEP_FLAG_MASK) != 0u ||
+                step[1] == 0u || step[1] > 127u || step[2] > 127u ||
+                step[3] > 127u || step[4] > 127u || step[5] > 127u) {
+                return DRIFT_RESULT_RANGE;
+            }
+        }
+        command->kind = DRIFT_CMD_SET_PERCUSSION_STEPS;
+        command->seq = frame->seq;
+        command->lane = lane;
+        command->start = start;
+        command->count = count;
+        command->data_len = steps_len;
+        memcpy(command->data, steps, steps_len);
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_CLEAR_PERCUSSION_LANE) {
+        if (frame->payload_len != 1u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        if (frame->payload[0] >= DRIFT_PERCUSSION_LANE_COUNT) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_CLEAR_PERCUSSION_LANE;
+        command->seq = frame->seq;
+        command->lane = frame->payload[0];
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_PERCUSSION_NOTE_ON) {
+        if (frame->payload_len != 2u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        if (frame->payload[0] > 127u || frame->payload[1] > 127u) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_PERCUSSION_NOTE_ON;
+        command->seq = frame->seq;
+        command->note = frame->payload[0];
+        command->velocity = frame->payload[1];
+        return DRIFT_RESULT_OK;
+    }
     return DRIFT_RESULT_UNSUPPORTED;
 }
 
@@ -753,6 +872,70 @@ size_t drift_protocol_encode_clear_texture_lane(uint8_t seq, uint8_t lane,
                                  out, capacity);
 }
 
+size_t drift_protocol_encode_get_percussion_lane(uint8_t seq, uint8_t lane,
+                                                 uint8_t start, uint8_t count,
+                                                 uint8_t *out,
+                                                 size_t capacity)
+{
+    uint8_t payload[3] = {lane, start, count};
+    return drift_protocol_encode(DRIFT_OP_GET_PERCUSSION_LANE, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_percussion_lane_data(
+    uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
+    const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity)
+{
+    if (!steps || count < 1u || count > DRIFT_PERCUSSION_MAX_CHUNK ||
+        steps_len != (uint16_t)count * DRIFT_PERCUSSION_STEP_BYTES) {
+        return 0u;
+    }
+    uint8_t payload[3u +
+                    DRIFT_PERCUSSION_MAX_CHUNK * DRIFT_PERCUSSION_STEP_BYTES];
+    payload[0] = lane;
+    payload[1] = start;
+    payload[2] = count;
+    memcpy(payload + 3, steps, steps_len);
+    return drift_protocol_encode(DRIFT_OP_PERCUSSION_LANE_DATA, seq, payload,
+                                 3u + steps_len, out, capacity);
+}
+
+size_t drift_protocol_encode_set_percussion_steps(
+    uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
+    const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity)
+{
+    if (!steps || count < 1u || count > DRIFT_PERCUSSION_MAX_CHUNK ||
+        steps_len != (uint16_t)count * DRIFT_PERCUSSION_STEP_BYTES) {
+        return 0u;
+    }
+    uint8_t payload[3u +
+                    DRIFT_PERCUSSION_MAX_CHUNK * DRIFT_PERCUSSION_STEP_BYTES];
+    payload[0] = lane;
+    payload[1] = start;
+    payload[2] = count;
+    memcpy(payload + 3, steps, steps_len);
+    return drift_protocol_encode(DRIFT_OP_SET_PERCUSSION_STEPS, seq, payload,
+                                 3u + steps_len, out, capacity);
+}
+
+size_t drift_protocol_encode_clear_percussion_lane(uint8_t seq, uint8_t lane,
+                                                   uint8_t *out,
+                                                   size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_CLEAR_PERCUSSION_LANE, seq, &lane,
+                                 1u, out, capacity);
+}
+
+size_t drift_protocol_encode_percussion_note_on(uint8_t seq, uint8_t note,
+                                                uint8_t velocity,
+                                                uint8_t *out,
+                                                size_t capacity)
+{
+    uint8_t payload[2] = {note, velocity};
+    return drift_protocol_encode(DRIFT_OP_PERCUSSION_NOTE_ON, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
 size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,
                                          size_t capacity)
 {
@@ -891,6 +1074,36 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     out[205] = state->texture_reserved[0];
     out[206] = state->texture_reserved[1];
     out[207] = state->texture_reserved[2];
+    for (uint8_t i = 0u; i < 2u; ++i) {
+        uint16_t base = (uint16_t)(208u + i * 16u);
+        put_u16(out + base, state->percussion_tune_hz[i]);
+        put_u16(out + base + 2u, state->percussion_decay_ms[i]);
+        out[base + 4u] = state->percussion_tone[i];
+        out[base + 5u] = state->percussion_dirt[i];
+        put_u16(out + base + 6u, state->percussion_level_q15[i]);
+        put_u16(out + base + 8u, (uint16_t)state->percussion_pan_q15[i]);
+        put_u16(out + base + 10u, state->percussion_fx_send_q15[i]);
+        out[base + 12u] = state->percussion_flags[i];
+        out[base + 13u] = state->percussion_model[i];
+        out[base + 14u] = state->percussion_note[i];
+        out[base + 15u] = state->percussion_voice_reserved[i];
+    }
+    out[240] = state->percussion_lane_enabled[0];
+    out[241] = state->percussion_lane_length[0];
+    out[242] = state->percussion_lane_division[0];
+    out[243] = state->percussion_lane_direction[0];
+    out[244] = state->percussion_lane_step[0];
+    out[245] = state->percussion_lane_flags[0];
+    out[246] = state->percussion_lane_enabled[1];
+    out[247] = state->percussion_lane_length[1];
+    out[248] = state->percussion_lane_division[1];
+    out[249] = state->percussion_lane_direction[1];
+    out[250] = state->percussion_lane_step[1];
+    out[251] = state->percussion_lane_flags[1];
+    out[252] = state->percussion_reserved[0];
+    out[253] = state->percussion_reserved[1];
+    out[254] = state->percussion_reserved[2];
+    out[255] = state->percussion_reserved[3];
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -1008,6 +1221,37 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     state->texture_reserved[0] = payload[205];
     state->texture_reserved[1] = payload[206];
     state->texture_reserved[2] = payload[207];
+    for (uint8_t i = 0u; i < 2u; ++i) {
+        uint16_t base = (uint16_t)(208u + i * 16u);
+        state->percussion_tune_hz[i] = get_u16(payload + base);
+        state->percussion_decay_ms[i] = get_u16(payload + base + 2u);
+        state->percussion_tone[i] = payload[base + 4u];
+        state->percussion_dirt[i] = payload[base + 5u];
+        state->percussion_level_q15[i] = get_u16(payload + base + 6u);
+        state->percussion_pan_q15[i] =
+            (int16_t)get_u16(payload + base + 8u);
+        state->percussion_fx_send_q15[i] = get_u16(payload + base + 10u);
+        state->percussion_flags[i] = payload[base + 12u];
+        state->percussion_model[i] = payload[base + 13u];
+        state->percussion_note[i] = payload[base + 14u];
+        state->percussion_voice_reserved[i] = payload[base + 15u];
+    }
+    state->percussion_lane_enabled[0] = payload[240];
+    state->percussion_lane_length[0] = payload[241];
+    state->percussion_lane_division[0] = payload[242];
+    state->percussion_lane_direction[0] = payload[243];
+    state->percussion_lane_step[0] = payload[244];
+    state->percussion_lane_flags[0] = payload[245];
+    state->percussion_lane_enabled[1] = payload[246];
+    state->percussion_lane_length[1] = payload[247];
+    state->percussion_lane_division[1] = payload[248];
+    state->percussion_lane_direction[1] = payload[249];
+    state->percussion_lane_step[1] = payload[250];
+    state->percussion_lane_flags[1] = payload[251];
+    state->percussion_reserved[0] = payload[252];
+    state->percussion_reserved[1] = payload[253];
+    state->percussion_reserved[2] = payload[254];
+    state->percussion_reserved[3] = payload[255];
     return true;
 }
 
