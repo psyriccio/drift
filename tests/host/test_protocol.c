@@ -577,6 +577,7 @@ static void test_state_roundtrip(void)
         .mod_slot_reserved = {1u, 2u, 3u},
         .mod_destination_value = {1, -2, 3, -4, 5, -6, 7,
                                   -8, 9, -10, 11, -12, 13, -14},
+        .macro_value = {10u, 20u, 30u, 40u, 50u, 60u},
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -806,10 +807,13 @@ static void test_state_roundtrip(void)
     CHECK(decoded.mod_slot_bipolar[1] == state.mod_slot_bipolar[1]);
     CHECK(decoded.mod_destination_value[13] ==
           state.mod_destination_value[13]);
+    for (uint8_t i = 0u; i < 6u; ++i) {
+        CHECK(decoded.macro_value[i] == state.macro_value[i]);
+    }
     CHECK(DRIFT_STATE_PAYLOAD_SIZE == 1024u);
     CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 1024u);
-    CHECK(DRIFT_STATE_SCHEMA == 14u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 14u);
+    CHECK(DRIFT_STATE_SCHEMA == 15u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 15u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
@@ -1397,6 +1401,37 @@ static void test_modulation_params(void)
           DRIFT_RESULT_RANGE);
 }
 
+static void test_macro_params(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+    for (uint8_t i = 0u; i < 6u; ++i) {
+        uint16_t param = (uint16_t)(DRIFT_PARAM_MACRO_BASE +
+                                    i * DRIFT_PARAM_MACRO_STRIDE);
+        size_t len = drift_protocol_encode_set_param(
+            i, param, 64 + i, buffer, sizeof(buffer));
+        CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+        CHECK(drift_protocol_decode_command(&frame, &command) ==
+              DRIFT_RESULT_OK);
+        CHECK(command.param == param);
+        CHECK(command.value == 64 + i);
+    }
+    uint16_t param = (uint16_t)(DRIFT_PARAM_MACRO_BASE +
+                                3u * DRIFT_PARAM_MACRO_STRIDE);
+    size_t len = drift_protocol_encode_set_param(10u, param, 128, buffer,
+                                                 sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        11u, (uint16_t)(DRIFT_PARAM_MACRO_BASE + 6u), 0, buffer,
+        sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_UNSUPPORTED);
+}
+
 static void test_hello_and_ack(void)
 {
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
@@ -1453,6 +1488,7 @@ int main(void)
     test_delay_params();
     test_reverb_master_params();
     test_modulation_params();
+    test_macro_params();
     test_hello_and_ack();
     test_state_chunk();
 

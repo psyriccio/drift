@@ -940,12 +940,12 @@ static int32_t apply_drive(int32_t input, int32_t amount_q15)
     if (amount_q15 <= 0) {
         return input;
     }
-    int64_t gain = 32768 + (int64_t)amount_q15 * 3;
-    int64_t value = ((int64_t)input * gain) >> 15;
-    value = clamp_i32((int32_t)value, -32768, 32767);
-    int64_t squared = value * value;
-    int64_t cubic = (value * squared) / (3LL * 32768LL * 32768LL);
-    return (int32_t)clamp_i32((int32_t)(value - cubic), -32768, 32767);
+    int32_t gain = 32768 + amount_q15 * 3;
+    int32_t value =
+        clamp_i32((int32_t)(((int64_t)input * gain) >> 15), -32768, 32767);
+    int32_t squared_q15 = (int32_t)(((int64_t)value * value) >> 15);
+    int32_t cubic = (value * squared_q15) / (3 * 32768);
+    return clamp_i32(value - cubic, -32768, 32767);
 }
 
 static int16_t clamp_sample(int32_t value)

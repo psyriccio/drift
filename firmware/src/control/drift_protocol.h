@@ -5,17 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 14u
+#define DRIFT_PROTOCOL_VERSION 15u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 1024u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
 #define DRIFT_STATE_PAYLOAD_SIZE 1024u
-#define DRIFT_STATE_SCHEMA 14u
+#define DRIFT_STATE_SCHEMA 15u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 16u
+#define DRIFT_FW_VERSION_MINOR 17u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -102,6 +102,8 @@
 #define DRIFT_MOD_SLOT_STATE_BASE 744u
 #define DRIFT_MOD_SLOT_STATE_STRIDE 8u
 #define DRIFT_MOD_DEST_STATE_BASE 808u
+#define DRIFT_MACRO_STATE_BASE 836u
+#define DRIFT_MACRO_STATE_BYTES 8u
 #define DRIFT_MOD_STATE_BYTES 384u
 
 #define DRIFT_TEXTURE_LANE_COUNT 2u
@@ -288,6 +290,14 @@ typedef enum {
     DRIFT_PARAM_MOD_SLOT_DEST = 1u,
     DRIFT_PARAM_MOD_SLOT_AMOUNT = 2u,
     DRIFT_PARAM_MOD_SLOT_BIPOLAR = 3u,
+    DRIFT_PARAM_MACRO_BASE = 0x0c00u,
+    DRIFT_PARAM_MACRO_STRIDE = 0x0010u,
+    DRIFT_PARAM_MACRO_DENSITY = 0u,
+    DRIFT_PARAM_MACRO_MOTION = 1u,
+    DRIFT_PARAM_MACRO_TENSION = 2u,
+    DRIFT_PARAM_MACRO_SPACE = 3u,
+    DRIFT_PARAM_MACRO_DIRT = 4u,
+    DRIFT_PARAM_MACRO_CHAOS = 5u,
 } drift_param_id_t;
 
 typedef enum {
@@ -532,7 +542,9 @@ typedef struct {
     uint8_t mod_slot_bipolar[8];
     uint8_t mod_slot_reserved[24];
     int16_t mod_destination_value[14];
-    uint8_t mod_reserved[208];
+    uint8_t macro_value[6];
+    uint8_t macro_reserved[2];
+    uint8_t mod_reserved[200];
 } drift_state_t;
 
 typedef struct {

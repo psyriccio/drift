@@ -116,19 +116,23 @@ void pattern_variation_set_seed(pattern_variation_set_t *set, uint32_t seed)
     }
 }
 
-uint8_t pattern_variation_decide_downbeat(pattern_variation_set_t *set)
+uint8_t pattern_variation_decide_downbeat_with_probability(
+    pattern_variation_set_t *set, uint8_t probability)
 {
     if (!set) {
         return PATTERN_VARIATION_NONE;
+    }
+    if (probability > 100u) {
+        probability = 100u;
     }
     uint8_t target = PATTERN_VARIATION_NONE;
     if (set->requested != PATTERN_VARIATION_NONE) {
         target = set->requested;
         set->requested = PATTERN_VARIATION_NONE;
     } else if (set->mode == PATTERN_VARIATION_MODE_PROBABILITY &&
-               set->probability > 0u) {
+               probability > 0u) {
         uint32_t word = random_word(set);
-        if ((word % 100u) < set->probability) {
+        if ((word % 100u) < probability) {
             uint32_t choice = (word >> 8) % (PATTERN_VARIATION_COUNT - 1u);
             if (choice >= set->active) {
                 ++choice;
@@ -141,6 +145,12 @@ uint8_t pattern_variation_decide_downbeat(pattern_variation_set_t *set)
         return PATTERN_VARIATION_NONE;
     }
     return target;
+}
+
+uint8_t pattern_variation_decide_downbeat(pattern_variation_set_t *set)
+{
+    return pattern_variation_decide_downbeat_with_probability(
+        set, set ? set->probability : 0u);
 }
 
 size_t pattern_variation_clear_events(event_queue_t *events,

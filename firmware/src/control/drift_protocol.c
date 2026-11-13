@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "audio/performance_macros.h"
+
 _Static_assert(DRIFT_REVERB_STATE_BASE + DRIFT_REVERB_STATE_BYTES ==
                    DRIFT_MASTER_STATE_BASE,
                "reverb state must end at the master block");
@@ -11,6 +13,9 @@ _Static_assert(DRIFT_MASTER_STATE_BASE + DRIFT_MASTER_STATE_BYTES ==
 _Static_assert(DRIFT_MOD_SOURCE_STATE_BASE + DRIFT_MOD_STATE_BYTES ==
                    DRIFT_STATE_PAYLOAD_SIZE,
                "modulation state must end at the payload boundary");
+_Static_assert(DRIFT_MACRO_STATE_BASE + DRIFT_MACRO_STATE_BYTES <=
+                   DRIFT_STATE_PAYLOAD_SIZE,
+               "macro state must fit inside the payload");
 _Static_assert(sizeof(drift_state_t) == DRIFT_STATE_PAYLOAD_SIZE,
                "state structure must match the wire payload");
 
@@ -585,6 +590,18 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             }
             if (field == DRIFT_PARAM_MOD_SLOT_BIPOLAR &&
                 (value < 0 || value > 1)) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param >= DRIFT_PARAM_MACRO_BASE &&
+                   param < DRIFT_PARAM_MACRO_BASE +
+                               PERFORMANCE_MACRO_COUNT *
+                                   DRIFT_PARAM_MACRO_STRIDE) {
+            uint16_t offset = (uint16_t)(param - DRIFT_PARAM_MACRO_BASE);
+            uint8_t field = (uint8_t)(offset % DRIFT_PARAM_MACRO_STRIDE);
+            if (field >= PERFORMANCE_MACRO_COUNT) {
+                return DRIFT_RESULT_UNSUPPORTED;
+            }
+            if (value < 0 || value > 127) {
                 return DRIFT_RESULT_RANGE;
             }
         } else if (param >= DRIFT_PERCUSSION_PARAM_BASE &&
@@ -1416,6 +1433,12 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
         put_u16(out + DRIFT_MOD_DEST_STATE_BASE + i * 2u,
                 (uint16_t)state->mod_destination_value[i]);
     }
+    for (uint8_t i = 0u; i < PERFORMANCE_MACRO_COUNT; ++i) {
+        out[DRIFT_MACRO_STATE_BASE + i] = state->macro_value[i];
+    }
+    for (uint8_t i = 0u; i < 2u; ++i) {
+        out[DRIFT_MACRO_STATE_BASE + 6u + i] = state->macro_reserved[i];
+    }
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -1704,6 +1727,13 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     for (uint8_t i = 0u; i < DRIFT_MOD_DEST_COUNT; ++i) {
         state->mod_destination_value[i] =
             (int16_t)get_u16(payload + DRIFT_MOD_DEST_STATE_BASE + i * 2u);
+    }
+    for (uint8_t i = 0u; i < PERFORMANCE_MACRO_COUNT; ++i) {
+        state->macro_value[i] = payload[DRIFT_MACRO_STATE_BASE + i];
+    }
+    for (uint8_t i = 0u; i < 2u; ++i) {
+        state->macro_reserved[i] =
+            payload[DRIFT_MACRO_STATE_BASE + 6u + i];
     }
     return true;
 }

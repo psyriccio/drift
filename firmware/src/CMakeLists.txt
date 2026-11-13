@@ -14,6 +14,7 @@ idf_component_register(
         "audio/modulation.c"
         "audio/oscillator.c"
         "audio/pattern_variation.c"
+        "audio/performance_macros.c"
         "audio/percussion.c"
         "audio/reverb.c"
         "audio/sequencer.c"

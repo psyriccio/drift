@@ -31,10 +31,14 @@ static int32_t saturate_positive(int32_t value)
     if (value <= MASTER_KNEE) {
         return value;
     }
-    int64_t excess = value - MASTER_KNEE;
-    int64_t compressed =
-        ((excess * (MASTER_CEILING - MASTER_KNEE)) /
-         (excess + MASTER_SOFTNESS));
+    uint32_t excess = (uint32_t)(value - MASTER_KNEE);
+    const uint32_t limit = 1u << 20;
+    if (excess > limit) {
+        excess = limit;
+    }
+    uint32_t span = (uint32_t)(MASTER_CEILING - MASTER_KNEE);
+    uint32_t compressed =
+        (excess * span) / (excess + (uint32_t)MASTER_SOFTNESS);
     int32_t limited = (int32_t)(MASTER_KNEE + compressed);
     return clamp_i32(limited, MASTER_KNEE, MASTER_CEILING);
 }

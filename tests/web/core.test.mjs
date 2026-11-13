@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 14,
+    schema: 15,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -205,6 +205,7 @@ function sampleState(overrides = {}) {
     modSlotBipolar: [0, 1, 0, 1, 0, 0, 0, 0],
     modDestinationValue: [100, -200, 300, -400, 500, -600, 700,
       -800, 900, -1000, 1100, -1200, 1300, -1400],
+    macros: [64, 80, 40, 96, 55, 0],
     ...overrides,
   };
 }
@@ -656,6 +657,7 @@ test("reverb and master parameters encode stable ids", async () => {
   assert.equal(defaults.reverbFeedback, 22600);
   assert.equal(defaults.reverbLineSamples, 12288);
   assert.equal(defaults.masterVolume, 32767);
+  assert.deepEqual(Array.from(defaults.macros), [64, 64, 64, 64, 64, 64]);
   assert.equal(defaults.modLfoRate[0], 50);
   assert.equal(defaults.modLfoPhase[1], 90);
   assert.equal(defaults.modLfoShape[3], 4);
@@ -706,6 +708,40 @@ test("modulation parameters encode stable ids", async () => {
   assert.throws(() => Core.modShParam(2), /sample and hold must be/);
   assert.throws(() => Core.modCcParam(4), /MIDI CC source must be/);
   assert.throws(() => Core.modSlotParam(8, 0), /modulation slot must be/);
+});
+
+test("performance macros encode stable ids and state", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  for (let index = 0; index < Core.MACRO_COUNT; index += 1) {
+    await client.setParam(Core.macroParam(index), 64 + index);
+    const frame = transport.frames.at(-1);
+    assert.equal(frame.opcode, Core.OP.SET_PARAM);
+    const view = payloadView(frame.payload);
+    assert.equal(view.getUint16(0, true), Core.macroParam(index));
+    assert.equal(view.getInt32(2, true), 64 + index);
+  }
+  assert.equal(Core.macroParam(0), 0x0c00);
+  assert.equal(Core.macroParam(5), 0x0c50);
+  assert.equal(Core.MACRO_COUNT, 6);
+  assert.equal(Core.MACRO_NEUTRAL, 64);
+  assert.equal(Core.macroPercent(0), 0);
+  assert.equal(Core.macroPercent(64), 50);
+  assert.equal(Core.macroPercent(127), 100);
+  assert.equal(Core.macroToWire(0), 0);
+  assert.equal(Core.macroToWire(50), 64);
+  assert.equal(Core.macroToWire(100), 127);
+  assert.throws(() => Core.macroParam(6), /macro must be/);
+  assert.equal(Core.MACRO_NAMES[0], "Density");
+  assert.equal(Core.MACRO_NAMES[5], "Chaos");
+
+  const state = sampleState();
+  const decoded = Core.decodeState(Core.statePayload(state));
+  assert.deepEqual(Array.from(decoded.macros), state.macros);
+  const payload = Core.statePayload({ macros: [0, 127, 1, 2, 3, 4] });
+  const view = payloadView(payload);
+  assert.equal(view.getUint8(Core.MACRO_STATE_BASE), 0);
+  assert.equal(view.getUint8(Core.MACRO_STATE_BASE + 1), 127);
 });
 
 test("variation parameters encode stable ids", async () => {
@@ -858,9 +894,10 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].modSlotAmount[1], -2000);
   assert.equal(states[0].modSlotBipolar[1], 1);
   assert.equal(states[0].modDestinationValue[13], -1400);
+  assert.deepEqual(Array.from(states[0].macros), [64, 80, 40, 96, 55, 0]);
   assert.equal(Core.STATE_SIZE, 1024);
   assert.equal(Core.MAX_PAYLOAD, 1024);
-  assert.equal(Core.VERSION, 14);
+  assert.equal(Core.VERSION, 15);
 });
 
 test("state assembler accepts low-MTU chunk counts above 64", () => {

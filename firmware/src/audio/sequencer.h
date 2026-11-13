@@ -56,7 +56,19 @@ typedef struct {
 } sequencer_pattern_t;
 
 typedef struct {
+    uint8_t probability;
+    uint8_t velocity_variation;
+    uint8_t swing;
+    int16_t microtiming_samples;
+    uint8_t ratchet_count;
+    uint8_t density_threshold;
+    bool deterministic;
+    bool active;
+} sequencer_performance_t;
+
+typedef struct {
     sequencer_pattern_t pattern;
+    sequencer_performance_t performance;
     uint64_t threshold;
     uint64_t increment;
     uint64_t phase;
@@ -129,6 +141,8 @@ void sequencer_lane_set_bpm(sequencer_lane_t *lane, uint32_t bpm);
 void sequencer_lane_set_pattern(sequencer_lane_t *lane,
                                 const sequencer_pattern_t *pattern,
                                 uint64_t at_sample, bool transport_running);
+void sequencer_lane_set_performance(sequencer_lane_t *lane,
+                                    const sequencer_performance_t *performance);
 void sequencer_lane_start(sequencer_lane_t *lane, uint64_t at_sample);
 void sequencer_lane_stop(sequencer_lane_t *lane);
 void sequencer_lane_plan(sequencer_lane_t *lane, uint8_t lane_index,

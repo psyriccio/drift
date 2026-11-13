@@ -395,22 +395,69 @@ static uint32_t random_word(const sequencer_lane_t *lane, uint32_t stream)
     return value;
 }
 
+static uint8_t lane_probability(const sequencer_lane_t *lane)
+{
+    return lane->performance.active ? lane->performance.probability
+                                    : lane->pattern.probability;
+}
+
+static uint8_t lane_velocity_variation(const sequencer_lane_t *lane)
+{
+    return lane->performance.active
+               ? lane->performance.velocity_variation
+               : lane->pattern.velocity_variation;
+}
+
+static uint8_t lane_swing(const sequencer_lane_t *lane)
+{
+    return lane->performance.active ? lane->performance.swing
+                                    : lane->pattern.swing;
+}
+
+static int16_t lane_microtiming(const sequencer_lane_t *lane)
+{
+    return lane->performance.active
+               ? lane->performance.microtiming_samples
+               : lane->pattern.microtiming_samples;
+}
+
+static uint8_t lane_ratchet_count(const sequencer_lane_t *lane)
+{
+    return lane->performance.active ? lane->performance.ratchet_count
+                                    : lane->pattern.ratchet_count;
+}
+
 static bool probability_hit(const sequencer_lane_t *lane)
 {
-    uint8_t probability = lane->pattern.probability;
+    uint8_t probability = lane_probability(lane);
     if (probability >= 100u) {
         return true;
     }
     if (probability == 0u) {
         return false;
     }
-    return random_word(lane, 1u) % 100u < probability;
+    uint32_t word = lane->performance.active &&
+                                lane->performance.deterministic
+                            ? random_word(lane, 7u)
+                            : random_word(lane, 1u);
+    return word % 100u < probability;
+}
+
+static bool density_hit(const sequencer_lane_t *lane)
+{
+    uint8_t threshold = lane->performance.active
+                            ? lane->performance.density_threshold
+                            : 127u;
+    if (threshold >= 127u) {
+        return true;
+    }
+    return random_word(lane, 5u) % 127u < threshold;
 }
 
 static uint8_t varied_velocity(const sequencer_lane_t *lane,
                                uint8_t base_velocity)
 {
-    uint8_t variation = lane->pattern.velocity_variation;
+    uint8_t variation = lane_velocity_variation(lane);
     if (variation == 0u) {
         return base_velocity;
     }
@@ -426,6 +473,20 @@ static uint8_t varied_velocity(const sequencer_lane_t *lane,
     return (uint8_t)velocity;
 }
 
+static void performance_defaults(sequencer_lane_t *lane)
+{
+    lane->performance.probability = lane->pattern.probability;
+    lane->performance.velocity_variation =
+        lane->pattern.velocity_variation;
+    lane->performance.swing = lane->pattern.swing;
+    lane->performance.microtiming_samples =
+        lane->pattern.microtiming_samples;
+    lane->performance.ratchet_count = lane->pattern.ratchet_count;
+    lane->performance.density_threshold = 127u;
+    lane->performance.deterministic = false;
+    lane->performance.active = false;
+}
+
 void sequencer_lane_init(sequencer_lane_t *lane, uint32_t sample_rate_hz,
                          uint32_t bpm)
 {
@@ -434,6 +495,7 @@ void sequencer_lane_init(sequencer_lane_t *lane, uint32_t sample_rate_hz,
     }
     memset(lane, 0, sizeof(*lane));
     sequencer_pattern_init(&lane->pattern);
+    performance_defaults(lane);
     lane->sample_rate_hz = sample_rate_hz;
     lane->bpm = bpm == 0u ? 120u : bpm;
     lane->current_step = 0u;
@@ -467,6 +529,7 @@ void sequencer_lane_set_pattern(sequencer_lane_t *lane,
     }
     uint8_t old_division = lane->pattern.division;
     lane->pattern = *pattern;
+    performance_defaults(lane);
     if (lane->cursor >= lane->pattern.length) {
         lane->cursor = 0u;
     }
@@ -480,6 +543,15 @@ void sequencer_lane_set_pattern(sequencer_lane_t *lane,
         sequencer_lane_start(lane, at_sample);
     } else if (!lane->pattern.enabled && lane->running) {
         lane->running = false;
+    }
+}
+
+void sequencer_lane_set_performance(
+    sequencer_lane_t *lane, const sequencer_performance_t *performance)
+{
+    if (lane && performance) {
+        lane->performance = *performance;
+        lane->performance.active = true;
     }
 }
 
@@ -519,14 +591,14 @@ void sequencer_lane_plan(sequencer_lane_t *lane, uint8_t lane_index,
     uint64_t tick_sample = 0u;
     uint64_t interval = 0u;
     uint64_t planning_horizon = horizon_sample;
-    if (lane->pattern.microtiming_samples < 0) {
+    if (lane_microtiming(lane) < 0) {
         planning_horizon +=
-            (uint64_t)(-(int64_t)lane->pattern.microtiming_samples);
+            (uint64_t)(-(int64_t)lane_microtiming(lane));
     }
     while (clock_next(lane, planning_horizon, &tick_sample, &interval)) {
-        int64_t shift = lane->pattern.microtiming_samples;
+        int64_t shift = lane_microtiming(lane);
         if ((lane->planned_tick & 1u) != 0u) {
-            shift += (int64_t)((interval * lane->pattern.swing) / 300u);
+            shift += (int64_t)((interval * lane_swing(lane)) / 300u);
         }
         int64_t minimum_shift = -(int64_t)(interval / 4u);
         int64_t maximum_shift = (int64_t)(interval / 2u);
@@ -548,7 +620,7 @@ void sequencer_lane_plan(sequencer_lane_t *lane, uint8_t lane_index,
         };
         event_queue_post(events, &event);
 
-        uint8_t ratchet_count = lane->pattern.ratchet_count;
+        uint8_t ratchet_count = lane_ratchet_count(lane);
         if (ratchet_count < 1u) {
             ratchet_count = 1u;
         }
@@ -612,7 +684,7 @@ bool sequencer_lane_take(sequencer_lane_t *lane, uint8_t base_velocity,
     }
     ++lane->event_index;
     bool active = sequencer_pattern_step_active(&lane->pattern, step) &&
-                  probability_hit(lane);
+                  probability_hit(lane) && density_hit(lane);
     uint8_t velocity = base_velocity;
     if (active) {
         velocity = varied_velocity(lane, base_velocity);

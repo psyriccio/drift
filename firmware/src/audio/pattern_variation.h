@@ -46,5 +46,7 @@ bool pattern_variation_set_probability(pattern_variation_set_t *set,
                                        uint8_t probability);
 void pattern_variation_set_seed(pattern_variation_set_t *set, uint32_t seed);
 uint8_t pattern_variation_decide_downbeat(pattern_variation_set_t *set);
+uint8_t pattern_variation_decide_downbeat_with_probability(
+    pattern_variation_set_t *set, uint8_t probability);
 size_t pattern_variation_clear_events(event_queue_t *events,
                                       uint64_t from_sample);

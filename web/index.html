@@ -139,6 +139,27 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
+          <label>Performance macros</label>
+          <output id="macroStatus">Neutral</output>
+        </div>
+        <div class="inline">
+          <label class="toggle">Density <input id="macroDensity" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroDensityOut">50%</output></label>
+          <label class="toggle">Motion <input id="macroMotion" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroMotionOut">50%</output></label>
+          <label class="toggle">Tension <input id="macroTension" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroTensionOut">50%</output></label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Space <input id="macroSpace" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroSpaceOut">50%</output></label>
+          <label class="toggle">Dirt <input id="macroDirt" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroDirtOut">50%</output></label>
+          <label class="toggle">Chaos <input id="macroChaos" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroChaosOut">50%</output></label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Master volume <input id="performMasterVolume" type="range" min="0" max="100" step="1" value="100" disabled> <output id="performMasterVolumeOut">100%</output></label>
+        </div>
+        <p class="hint">Density gates events and adds ratchets without changing the voice limit. Motion scales modulation depth and delay/reverb movement. Tension adds dissonance, drift, resonance and inharmonicity. Space opens sends, tail size, feedback and stereo width. Dirt adds drive, folding and percussion roughness. Chaos scales probabilistic deviation; at zero playback is deterministic. MIDI CC20-25 match these controls, CC1 aliases Motion and CC26 is Master Volume.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
           <label>Pattern variation</label>
           <output id="variationStatus">A active</output>
         </div>
@@ -877,7 +898,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 14;
+  const VERSION = 15;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 1024;
@@ -1014,6 +1035,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     MOD_SLOT_DEST: 1,
     MOD_SLOT_AMOUNT: 2,
     MOD_SLOT_BIPOLAR: 3,
+    MACRO_BASE: 0x0c00,
+    MACRO_STRIDE: 0x10,
+    MACRO_DENSITY: 0,
+    MACRO_MOTION: 1,
+    MACRO_TENSION: 2,
+    MACRO_SPACE: 3,
+    MACRO_DIRT: 4,
+    MACRO_CHAOS: 5,
   });
 
   const MOD_SOURCE = Object.freeze({
@@ -1176,6 +1205,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   const MOD_SLOT_STATE_BASE = 744;
   const MOD_SLOT_STATE_STRIDE = 8;
   const MOD_DEST_STATE_BASE = 808;
+  const MACRO_STATE_BASE = 836;
+  const MACRO_STATE_BYTES = 8;
+  const MACRO_COUNT = 6;
+  const MACRO_NEUTRAL = 64;
+  const MACRO_NAMES = Object.freeze([
+    "Density", "Motion", "Tension", "Space", "Dirt", "Chaos",
+  ]);
   const REVERB_FLAGS = Object.freeze({
     ACTIVE: 0x01,
   });
@@ -1276,6 +1312,25 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
     return PARAM.MOD_CC_BASE + index * PARAM.MOD_CC_STRIDE +
       PARAM.MOD_CC_NUMBER;
+  }
+
+  function macroParam(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= MACRO_COUNT) {
+      throw new RangeError("macro must be 0..5");
+    }
+    return PARAM.MACRO_BASE + index * PARAM.MACRO_STRIDE;
+  }
+
+  function macroPercent(value) {
+    return Math.round(
+      (Math.max(0, Math.min(127, Number(value) || 0)) / 127) * 100,
+    );
+  }
+
+  function macroToWire(percent) {
+    return Math.round(
+      (Math.max(0, Math.min(100, Number(percent) || 0)) / 100) * 127,
+    );
   }
 
   function modSlotParam(slot, field) {
@@ -1640,6 +1695,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       writeU16(view, MOD_DEST_STATE_BASE + index * 2,
         state.modDestinationValue?.[index] ?? 0);
     }
+    for (let index = 0; index < MACRO_COUNT; index += 1) {
+      view.setUint8(MACRO_STATE_BASE + index,
+        state.macros?.[index] ?? MACRO_NEUTRAL);
+    }
     return new Uint8Array(buffer);
   }
 
@@ -1882,6 +1941,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           index * MOD_SLOT_STATE_STRIDE + 4)),
       modDestinationValue: Array.from({ length: MOD_DEST.COUNT }, (_, index) =>
         view.getInt16(MOD_DEST_STATE_BASE + index * 2, true)),
+      macros: Array.from({ length: MACRO_COUNT }, (_, index) =>
+        view.getUint8(MACRO_STATE_BASE + index)),
     };
   }
 
@@ -2684,6 +2745,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     modShParam,
     modCcParam,
     modSlotParam,
+    macroParam,
+    macroPercent,
+    macroToWire,
+    MACRO_COUNT,
+    MACRO_NEUTRAL,
+    MACRO_NAMES,
     SERVICE,
     COMMAND,
     STATE,
@@ -2747,6 +2814,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     MOD_CC_STATE_BASE,
     MOD_SLOT_STATE_BASE,
     MOD_DEST_STATE_BASE,
+    MACRO_STATE_BASE,
+    MACRO_STATE_BYTES,
     VARIATION_STATE_BASE,
     VARIATION_COUNT,
     VARIATION_NONE,
@@ -2770,6 +2839,21 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     disconnect: document.getElementById("disconnect"),
     play: document.getElementById("play"),
     stop: document.getElementById("stop"),
+    macroStatus: document.getElementById("macroStatus"),
+    macroDensity: document.getElementById("macroDensity"),
+    macroMotion: document.getElementById("macroMotion"),
+    macroTension: document.getElementById("macroTension"),
+    macroSpace: document.getElementById("macroSpace"),
+    macroDirt: document.getElementById("macroDirt"),
+    macroChaos: document.getElementById("macroChaos"),
+    macroDensityOut: document.getElementById("macroDensityOut"),
+    macroMotionOut: document.getElementById("macroMotionOut"),
+    macroTensionOut: document.getElementById("macroTensionOut"),
+    macroSpaceOut: document.getElementById("macroSpaceOut"),
+    macroDirtOut: document.getElementById("macroDirtOut"),
+    macroChaosOut: document.getElementById("macroChaosOut"),
+    performMasterVolume: document.getElementById("performMasterVolume"),
+    performMasterVolumeOut: document.getElementById("performMasterVolumeOut"),
     variationStatus: document.getElementById("variationStatus"),
     variationButtons: document.getElementById("variationButtons"),
     variationMode: document.getElementById("variationMode"),
@@ -3233,6 +3317,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   function setControls(enabled) {
     for (const element of [
       ui.play, ui.stop, ui.tempo, ui.tempoNumber, ui.level, ui.tone, ui.requestState,
+      ui.macroDensity, ui.macroMotion, ui.macroTension, ui.macroSpace,
+      ui.macroDirt, ui.macroChaos, ui.performMasterVolume,
       ui.variationMode, ui.variationProbability, ui.variationSeed,
       ui.variationSeedRandomize,
       ui.harmonicMode, ui.root, ui.scale, ui.quantize, ui.rangeLow, ui.rangeHigh,
@@ -4462,6 +4548,28 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.play.classList.toggle("active", Boolean(state.flags & Core.FLAGS.PLAYING));
     ui.stop.classList.toggle("active", !(state.flags & Core.FLAGS.PLAYING));
 
+    const macroInputs = [ui.macroDensity, ui.macroMotion, ui.macroTension,
+      ui.macroSpace, ui.macroDirt, ui.macroChaos];
+    const macroOutputs = [ui.macroDensityOut, ui.macroMotionOut,
+      ui.macroTensionOut, ui.macroSpaceOut, ui.macroDirtOut, ui.macroChaosOut];
+    let activeMacros = 0;
+    for (let index = 0; index < Core.MACRO_COUNT; index += 1) {
+      const value = state.macros?.[index] ?? Core.MACRO_NEUTRAL;
+      const percent = Core.macroPercent(value);
+      setIfIdle(macroInputs[index], percent);
+      macroOutputs[index].textContent = `${percent}%`;
+      if (value !== Core.MACRO_NEUTRAL) {
+        activeMacros += 1;
+      }
+    }
+    ui.macroStatus.textContent = activeMacros === 0
+      ? "Neutral"
+      : `${activeMacros} shaped`;
+    setIfIdle(ui.performMasterVolume,
+      Core.levelPercent(state.masterVolume ?? 32767));
+    ui.performMasterVolumeOut.textContent =
+      `${Core.levelPercent(state.masterVolume ?? 32767)}%`;
+
     const previousVariation = clientState?.variationActive;
     clientState = state;
     renderVariations(state);
@@ -5076,6 +5184,23 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   ui.disconnect.addEventListener("click", async () => {
     await disconnectCurrent();
     log("Disconnected without stopping audio");
+  });
+  const macroControls = [ui.macroDensity, ui.macroMotion, ui.macroTension,
+    ui.macroSpace, ui.macroDirt, ui.macroChaos];
+  const macroOutputElements = [ui.macroDensityOut, ui.macroMotionOut,
+    ui.macroTensionOut, ui.macroSpaceOut, ui.macroDirtOut, ui.macroChaosOut];
+  macroControls.forEach((input, index) => {
+    input.addEventListener("input", () => {
+      macroOutputElements[index].textContent = `${input.value}%`;
+      sendParam(Core.macroParam(index), Core.macroToWire(input.value),
+        `macro${index}`, 50);
+    });
+  });
+  ui.performMasterVolume.addEventListener("input", () => {
+    ui.performMasterVolumeOut.textContent =
+      `${ui.performMasterVolume.value}%`;
+    sendParam(Core.PARAM.MASTER_VOLUME,
+      texturePercentQ15(ui.performMasterVolume.value), "masterVolume", 50);
   });
   ui.laneEnabled.addEventListener("change", () => {
     sendAction(() => client.setLaneSetting(0, Core.LANE.ENABLED, ui.laneEnabled.checked ? 1 : 0));

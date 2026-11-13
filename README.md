@@ -20,7 +20,8 @@ feedback and interpolated time modulation, a four-line half-rate FDN reverb with
 damping and modulated stereo tails, a protected master stage with soft saturation,
 Master Volume and a fixed ceiling, a twenty-source eight-slot modulation matrix with
 four LFOs, random walks, triggered sample-and-hold, sequencer values and MIDI CC,
-BLE-MIDI channels 1, 2 and 10, Serial and
+six smoothed performance macros for Density, Motion, Tension, Space, Dirt and
+Chaos, BLE-MIDI channels 1, 2 and 10, Serial and
 Bluetooth control, live diagnostics, a diagnostic stereo tone, and
 offline tone/drone/texture/percussion renderers built from the same DSP source as
 the firmware. The dependency-free
@@ -152,6 +153,26 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   click-sensitive parameters at control-rate boundaries while the engines retain
   their own sample-rate smoothing. Built-in envelopes and pitch/filter drift do
   not consume routes.
+
+## Performance macros
+
+- Six macros use 0..127 values with a neutral centre of 64. They offset stored
+  base parameters rather than replacing them, so returning a macro to neutral
+  restores the authored sound exactly.
+- Density deterministically gates events below neutral and adds bounded ratchets
+  above it without changing the Harmonic voice limit. Chaos scales event
+  probability, velocity, swing and microtiming deviations; at zero probability
+  decisions are deterministic and autonomous variation is suppressed.
+- Motion scales matrix modulation depth and delay/reverb movement. Tension adds
+  dissonance, pitch/filter drift, Harmonic resonance and Percussion
+  inharmonicity. Space opens Delay/Reverb sends, reverb size, feedback, wet mix
+  and Texture width. Dirt adds Harmonic drive/fold and Percussion dirt.
+- Macro values are smoothed at block rate and always clamp to safe ranges. Master
+  Volume remains a separate `0x0900` control.
+- MIDI CC20 Density, CC21 Motion, CC22 Tension, CC23 Space, CC24 Dirt and CC25
+  Chaos match the browser macros. CC1 aliases Motion and CC26 controls Master
+  Volume. The Perform panel sends the same parameter ids without downloading a
+  scene.
 
 ## Harmonic sequencer
 
@@ -446,7 +467,8 @@ mapping and audition, four Percussion lanes with gate/accent/velocity and
 per-step offsets, a shared stereo Delay panel with layer sends, time, taps,
 ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
 a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
-a Master volume control, a Modulation panel with four LFOs, six random/triggered
+a Performance macros panel with Density, Motion, Tension, Space, Dirt, Chaos and
+Master Volume, a Modulation panel with four LFOs, six random/triggered
 sources, four MIDI CC sources and eight editable routes,
 a Rhythm lane editor with Euclidean, probability, velocity,
 ratchet, swing, microtiming and seed controls, oscillator balance and waveform,
@@ -465,7 +487,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.16.0 uses protocol version 14. The maximum payload is 1024 bytes. Frames use little-endian fields:
+Firmware 0.17.0 uses protocol version 15. The maximum payload is 1024 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -522,8 +544,9 @@ damping, modulation depth in ms, modulation rate in millihz and wet mix,
 `0x0900` for Master Volume Q15, `0x0a00..0x0a32` for four LFO rate, shape and
 phase settings, `0x0a40..0x0a5f` for two random-walk rates and seeds,
 `0x0a60..0x0a7f` for two sample-and-hold seeds, `0x0a80..0x0abf` for four MIDI CC
-source numbers and `0x0b00..0x0b73` for eight modulation-slot source,
-destination, signed amount and bipolar fields. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+source numbers, `0x0b00..0x0b73` for eight modulation-slot source,
+destination, signed amount and bipolar fields and `0x0c00..0x0c05` for the six
+performance macros. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
 through 6, and the second Harmonic lane uses slot 7. Lane fields are enabled
 (`0`), length (`1`), division (`2`), direction (`3`), probability (`4`),
@@ -539,7 +562,7 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 1024-byte schema-14 STATE payload contains transport,
+every supported control link. The 1024-byte schema-15 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
@@ -559,8 +582,9 @@ and a 24-byte master block at offset 616 containing volume Q15, last-block peak,
 last-block saturated sample count, activity flag and reserved bytes. The modulation
 state starts at offset 640: twenty signed source values, four 8-byte LFO records,
 two 8-byte random-walk records, two 4-byte sample-and-hold seeds, four CC numbers,
-eight 8-byte route records and fourteen signed destination values. The remaining
-space is reserved for later scene snapshots.
+eight 8-byte route records and fourteen signed destination values. Six macro
+values and two reserved bytes follow at offset 836; the remaining space is
+reserved for later scene snapshots.
 
 Bluetooth GATT UUIDs:
 
@@ -589,7 +613,9 @@ CC78 burst length and CC80 triggers a burst. Channel 1 maps sustain (CC64),
 resonance (CC71), cutoff (CC74), All Notes Off (CC123) and All Sound Off (CC120).
 Channel 10 maps Note On to the Percussion note map (default 36 Pulse, 38 Noise,
 42 Metal and 45 Modal), ignores Note Off because the voices are one-shot, and maps
-All Notes Off/All Sound Off to a click-free 5 ms release. Every note number is
+All Notes Off/All Sound Off to a click-free 5 ms release. Global performance CCs
+are CC20 Density, CC21 Motion, CC22 Tension, CC23 Space, CC24 Dirt, CC25 Chaos,
+CC26 Master Volume and CC1 as the Motion alias. Every note number is
 editable through the browser and protocol. All messages use the same event queue as the browser and
 Serial controls. Harmonic Note On/Off pass through the harmonic field, so
 quantization is applied consistently to both events when enabled. Other channels
@@ -655,8 +681,10 @@ The tests cover:
   switching, queued-event cleanup, independent edits and bounded repeatable choices;
 - modulation destinations, bipolar/unipolar mapping, smoothing, independent
   source seeds, invalid/nested routes and LFO configuration;
+- macro curves, base-parameter preservation, smoothing, deterministic Chaos and
+  extreme settings, plus MIDI CC20-26 and CC1 target mapping;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
-  master and modulation parameter ranges and schema-14 state encoding;
+  master, modulation and macro parameter ranges and schema-15 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
