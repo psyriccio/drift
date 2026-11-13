@@ -56,6 +56,12 @@ typedef struct {
 typedef struct {
     uint32_t sample_rate_hz;
     harmonic_params_t params;
+    uint32_t glide_ms;
+    bool legato;
+    int32_t pitch_q24;
+    int32_t pitch_target_q24;
+    int32_t pitch_step_q24;
+    bool pitch_dirty;
     uint32_t phase1;
     uint32_t phase2;
     uint32_t inc1;
@@ -142,9 +148,14 @@ void harmonic_voice_set_filter_drift_cents(harmonic_voice_t *voice,
                                            uint32_t cents);
 void harmonic_voice_set_drift_rate_millihz(harmonic_voice_t *voice,
                                            uint32_t millihz);
+void harmonic_voice_set_glide_ms(harmonic_voice_t *voice, uint32_t glide_ms);
+void harmonic_voice_set_legato(harmonic_voice_t *voice, bool legato);
 void harmonic_voice_note_on(harmonic_voice_t *voice, uint8_t note,
                             uint8_t velocity);
 void harmonic_voice_note_off(harmonic_voice_t *voice, uint8_t note);
+void harmonic_voice_retarget(harmonic_voice_t *voice, uint8_t note,
+                             uint8_t velocity);
+void harmonic_voice_steal(harmonic_voice_t *voice, uint32_t fade_ms);
 void harmonic_voice_all_notes_off(harmonic_voice_t *voice);
 void harmonic_voice_set_sustain(harmonic_voice_t *voice, bool sustain);
 void harmonic_voice_render(harmonic_voice_t *voice, int16_t *stereo_out,
@@ -155,4 +166,6 @@ uint8_t harmonic_voice_note(const harmonic_voice_t *voice);
 uint8_t harmonic_voice_velocity(const harmonic_voice_t *voice);
 bool harmonic_voice_gate(const harmonic_voice_t *voice);
 bool harmonic_voice_active(const harmonic_voice_t *voice);
+uint16_t harmonic_voice_envelope_q15(const harmonic_voice_t *voice);
+int32_t harmonic_voice_pitch_q24(const harmonic_voice_t *voice);
 uint16_t harmonic_voice_filter_env_q15(const harmonic_voice_t *voice);

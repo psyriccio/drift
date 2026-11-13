@@ -6,6 +6,7 @@
 
 #define HARMONIC_FULL_SCALE_Q15 32767
 #define HARMONIC_MAX_PHASE_INC 0x70000000u
+#define HARMONIC_GLIDE_MAX_MS 5000u
 
 static const uint32_t s_semitone_ratio_q16[25] = {
     65536,  69433,  73562,  77936,  82570,  87480,  92682,  98193,  104032,
@@ -155,8 +156,19 @@ static void update_increments(harmonic_voice_t *voice)
         voice->inc2 = 0u;
         return;
     }
+    int32_t whole = voice->pitch_q24 >> 24;
+    if (whole < 0) {
+        whole = 0;
+    } else if (whole > 127) {
+        whole = 127;
+    }
+    int32_t fraction = voice->pitch_q24 - (whole << 24);
+    int32_t cents = (int32_t)(((int64_t)fraction * 100) >> 24);
     uint32_t base =
-        oscillator_note_phase_increment(voice->note, voice->sample_rate_hz);
+        oscillator_note_phase_increment((uint8_t)whole, voice->sample_rate_hz);
+    if (cents != 0) {
+        base = (uint32_t)(((uint64_t)base * exp2_cents_q16(cents)) >> 16);
+    }
     uint32_t bend = bend_ratio_q16(voice);
     int32_t drift_cents =
         (int32_t)(((int64_t)voice->params.pitch_drift_cents *
@@ -286,14 +298,85 @@ static void update_frames(harmonic_voice_t *voice)
     }
 }
 
+static void set_pitch_immediate(harmonic_voice_t *voice, uint8_t note)
+{
+    voice->pitch_q24 = (int32_t)note << 24;
+    voice->pitch_target_q24 = voice->pitch_q24;
+    voice->pitch_step_q24 = 0;
+    voice->pitch_dirty = true;
+}
+
+static void start_pitch_glide(harmonic_voice_t *voice, uint8_t note)
+{
+    voice->pitch_target_q24 = (int32_t)note << 24;
+    int32_t diff = voice->pitch_target_q24 - voice->pitch_q24;
+    if (diff == 0) {
+        voice->pitch_step_q24 = 0;
+        return;
+    }
+    uint32_t frames = (voice->sample_rate_hz * voice->glide_ms) / 1000u;
+    if (voice->glide_ms == 0u || frames == 0u) {
+        voice->pitch_q24 = voice->pitch_target_q24;
+        voice->pitch_step_q24 = 0;
+        voice->pitch_dirty = true;
+        return;
+    }
+    int32_t step =
+        (int32_t)((int64_t)diff / (int64_t)frames);
+    if (step == 0) {
+        step = diff > 0 ? 1 : -1;
+    }
+    voice->pitch_step_q24 = step;
+}
+
 static void set_current(harmonic_voice_t *voice, uint8_t note, uint8_t velocity)
 {
     voice->note = note;
     voice->velocity = velocity;
     voice->gate = true;
+    set_pitch_immediate(voice, note);
     update_increments(voice);
     env_retarget(voice);
     filter_env_trigger(voice);
+}
+
+static void retarget_current(harmonic_voice_t *voice, uint8_t note,
+                             uint8_t velocity)
+{
+    voice->note = note;
+    voice->velocity = velocity;
+    start_pitch_glide(voice, note);
+    if (voice->pitch_q24 == voice->pitch_target_q24) {
+        update_increments(voice);
+    }
+}
+
+static void activate_held(harmonic_voice_t *voice, uint8_t note,
+                          uint8_t velocity)
+{
+    if (voice->legato && voice->gate) {
+        retarget_current(voice, note, velocity);
+    } else {
+        set_current(voice, note, velocity);
+    }
+}
+
+static bool advance_pitch(harmonic_voice_t *voice)
+{
+    if (voice->pitch_q24 == voice->pitch_target_q24) {
+        return false;
+    }
+    int64_t next = (int64_t)voice->pitch_q24 + voice->pitch_step_q24;
+    if (voice->pitch_step_q24 > 0 &&
+        next > voice->pitch_target_q24) {
+        next = voice->pitch_target_q24;
+    } else if (voice->pitch_step_q24 < 0 &&
+               next < voice->pitch_target_q24) {
+        next = voice->pitch_target_q24;
+    }
+    voice->pitch_q24 = (int32_t)next;
+    voice->pitch_dirty = true;
+    return true;
 }
 
 void harmonic_voice_init(harmonic_voice_t *voice, uint32_t sample_rate_hz)
@@ -614,6 +697,19 @@ void harmonic_voice_set_drift_rate_millihz(harmonic_voice_t *voice,
     voice->drift_period_frames = 0u;
 }
 
+void harmonic_voice_set_glide_ms(harmonic_voice_t *voice, uint32_t glide_ms)
+{
+    if (glide_ms > HARMONIC_GLIDE_MAX_MS) {
+        glide_ms = HARMONIC_GLIDE_MAX_MS;
+    }
+    voice->glide_ms = glide_ms;
+}
+
+void harmonic_voice_set_legato(harmonic_voice_t *voice, bool legato)
+{
+    voice->legato = legato;
+}
+
 void harmonic_voice_note_on(harmonic_voice_t *voice, uint8_t note,
                             uint8_t velocity)
 {
@@ -630,7 +726,7 @@ void harmonic_voice_note_on(harmonic_voice_t *voice, uint8_t note,
         held_remove_at(voice, (uint8_t)index);
     }
     held_append(voice, note, velocity);
-    set_current(voice, note, velocity);
+    activate_held(voice, note, velocity);
 }
 
 void harmonic_voice_note_off(harmonic_voice_t *voice, uint8_t note)
@@ -652,8 +748,8 @@ void harmonic_voice_note_off(harmonic_voice_t *voice, uint8_t note)
     }
     if (voice->held_count > 0u) {
         uint8_t last = (uint8_t)(voice->held_count - 1u);
-        set_current(voice, voice->held_notes[last],
-                    voice->held_velocity[last]);
+        activate_held(voice, voice->held_notes[last],
+                      voice->held_velocity[last]);
     } else {
         voice->gate = false;
         env_retarget(voice);
@@ -693,14 +789,53 @@ void harmonic_voice_set_sustain(harmonic_voice_t *voice, bool sustain)
     voice->held_count = kept;
     if (kept > 0u) {
         uint8_t last = (uint8_t)(kept - 1u);
-        set_current(voice, voice->held_notes[last],
-                    voice->held_velocity[last]);
+        activate_held(voice, voice->held_notes[last],
+                      voice->held_velocity[last]);
     } else {
         voice->note = 0xffu;
         voice->gate = false;
         env_retarget(voice);
         filter_env_release(voice);
     }
+}
+
+void harmonic_voice_retarget(harmonic_voice_t *voice, uint8_t note,
+                             uint8_t velocity)
+{
+    if (note > 127u) {
+        return;
+    }
+    memset(voice->key_down, 0, sizeof(voice->key_down));
+    voice->held_count = 0u;
+    key_set(voice, note, true);
+    held_append(voice, note, velocity);
+    if (voice->gate) {
+        retarget_current(voice, note, velocity);
+    } else {
+        set_current(voice, note, velocity);
+    }
+}
+
+void harmonic_voice_steal(harmonic_voice_t *voice, uint32_t fade_ms)
+{
+    memset(voice->key_down, 0, sizeof(voice->key_down));
+    voice->held_count = 0u;
+    voice->sustain = false;
+    voice->gate = false;
+    voice->pitch_target_q24 = voice->pitch_q24;
+    voice->pitch_step_q24 = 0;
+    uint32_t frames = (voice->sample_rate_hz * fade_ms) / 1000u;
+    if (frames == 0u) {
+        frames = 1u;
+    }
+    int32_t diff = -voice->env_gain;
+    int32_t step = diff / (int32_t)frames;
+    if (step == 0 && diff != 0) {
+        step = diff > 0 ? 1 : -1;
+    }
+    voice->env_target = 0;
+    voice->env_step = step;
+    filter_env_release(voice);
 }
 
 static int32_t wave_sample(const harmonic_voice_t *voice, uint8_t wave,
@@ -884,11 +1019,14 @@ void harmonic_voice_render(harmonic_voice_t *voice, int16_t *stereo_out,
         }
         filter_env_advance(voice);
         drift_advance(voice);
+        (void)advance_pitch(voice);
 
         if ((i & 15u) == 0u) {
             update_filter(voice);
-            if (voice->params.pitch_drift_cents != 0u) {
+            if (voice->pitch_dirty ||
+                voice->params.pitch_drift_cents != 0u) {
                 update_increments(voice);
+                voice->pitch_dirty = false;
             }
         }
 
@@ -957,6 +1095,17 @@ bool harmonic_voice_gate(const harmonic_voice_t *voice)
 bool harmonic_voice_active(const harmonic_voice_t *voice)
 {
     return voice->env_gain > 0 || voice->gate;
+}
+
+uint16_t harmonic_voice_envelope_q15(const harmonic_voice_t *voice)
+{
+    int32_t value = voice->env_gain >> 16;
+    return (uint16_t)clamp_i32(value, 0, 32767);
+}
+
+int32_t harmonic_voice_pitch_q24(const harmonic_voice_t *voice)
+{
+    return voice->pitch_q24;
 }
 
 uint16_t harmonic_voice_filter_env_q15(const harmonic_voice_t *voice)

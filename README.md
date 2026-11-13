@@ -2,11 +2,11 @@
 
 DRIFT is an ESP32-C3 + PCM5102A instrument for ambient, noise, drone and IDM.
 The current firmware provides a sample-accurate transport, an audible metronome,
-a two-oscillator Harmonic drone voice with long envelopes, band-limited
-saw/square waves, a resonant multimode filter, filter envelope, drift and optional
-sync/fold/drive, BLE-MIDI channel 1, Serial and Bluetooth control, live
-diagnostics, a diagnostic stereo tone, and offline tone/drone renderers built from
-the same DSP source as the firmware. The dependency-free browser application in `web/index.html` exposes
+two independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
+Drone modes, long envelopes, band-limited saw/square waves, a resonant multimode
+filter, filter envelope, drift and optional sync/fold/drive, BLE-MIDI channel 1,
+Serial and Bluetooth control, live diagnostics, a diagnostic stereo tone, and
+offline tone/drone renderers built from the same DSP source as the firmware. The dependency-free browser application in `web/index.html` exposes
 the same controls and diagnostics over Web Bluetooth and Web Serial.
 
 ## Hardware
@@ -56,12 +56,26 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 - Stop cancels future beats; the current 28 ms click tail is allowed to finish.
 - Accented clicks occur every fourth beat.
 
-## Harmonic drone
+## Harmonic performance
 
-- One instance-based Harmonic voice with two oscillators, each selectable as sine,
-  triangle, PolyBLEP band-limited saw or square/PWM, independent Q15 levels, coarse
-  interval from -24 to +24 semitones, fine detune from -100 to +100 cents, and a
-  shared voice level and pan.
+- Two instance-based Harmonic voices, each containing two oscillators selectable as
+  sine, triangle, PolyBLEP band-limited saw or square/PWM, independent Q15 levels,
+  coarse interval from -24 to +24 semitones, fine detune from -100 to +100 cents,
+  and a shared voice level and pan.
+- Poly mode allocates both guaranteed voices independently for chords. A third
+  simultaneous note steals a voice; releasing voices are preferred, then the
+  quietest, then the oldest. The stolen voice fades for 8 ms before retriggering,
+  so allocation does not cut the waveform abruptly.
+- Mono/Legato mode uses last-note priority with an eight-note held stack and a
+  configurable glide from 0 to 5000 ms. Note changes move pitch without restarting
+  the amplitude or filter envelope; Note Off returns to the previous held note.
+- Drone mode latches up to two notes. Note Off is ignored, a repeated Note On
+  unlatches that note, and a third note replaces the oldest latched note with a
+  glide. All Notes Off or panic clears the drone.
+- CC64 sustain works in Poly and Mono without exceeding the voice capacity. CC123
+  and CC120 release all voices. Capacity is a compile-time
+  `HARMONIC_PERFORMER_CAPACITY` setting; the public protocol and browser model stay
+  the same if a later three- or four-voice profile is enabled.
 - A two-pole TPT state-variable filter with low-pass, band-pass and high-pass
   modes, cutoff from 20 Hz to 18 kHz, bounded resonance up to controlled
   self-oscillation, and smoothed cutoff/resonance updates.
@@ -71,24 +85,26 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 - A long-range attack/release amplitude envelope from 1 ms to 20 seconds. Attack
   starts from the current gain, and release is click-free. Note changes keep phase
   running, so retriggering and transitions do not restart the waveform.
-- Monophonic last-note priority with an eight-note held stack. Note Off returns to
-  the previous held note. Sustain (MIDI CC64) delays Note Offs until release.
-- Transport Stop releases the Harmonic voice through its configured release.
+- Transport Stop releases all Harmonic voices through their configured release.
 - BLE-MIDI channel 1 and the browser note controls use the same note, velocity,
   pitch-bend and filter-control path. Pitch bend defaults to a two-semitone range.
   Incoming MIDI runs on the audio event queue, never on the control task's live
   voice state.
 - The state payload exposes the current note, velocity, gate, envelopes, oscillator
-  settings, filter, character and drift settings for browser diagnostics.
+  settings, filter, character, drift, performance mode, active/gate voice counts,
+  capacity and glide for browser diagnostics.
 
 ### Harmonic profiling
 
-Measured on the ESP32-C3 at 44.1 kHz with 128-frame blocks:
+Steady-state measurements on the ESP32-C3 at 44.1 kHz with 128-frame blocks,
+reported against the 2902 us block period:
 
-- default sine drone: about 4.5% CPU, 688 us maximum render time;
-- note 96 with saw/square, maximum resonance, filter envelope, drift, hard sync,
-  wavefold and drive: 5.8% CPU, 861 us maximum render time, zero underruns,
-  deadline misses or I2S queue overflows.
+- idle: 3.8% CPU, 111 us average, 164 us maximum;
+- one Mono voice: 20.6% CPU, 598 us average, 784 us maximum;
+- two-voice Poly chord: 34.8% CPU, 1009 us average, 1191 us maximum;
+- two voices with notes 96 and 100, saw/square, maximum resonance, filter envelope,
+  drift, hard sync, wavefold and drive: 45.9% CPU, 1332 us average, 1542 us maximum,
+  with zero underruns, deadline misses or I2S queue overflows.
 
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
@@ -119,6 +135,8 @@ stop              stop future beats and release the Harmonic voice
 note <0..127> [velocity]  trigger a Harmonic note
 off <0..127>      release a Harmonic note
 panic             all notes off
+mode <poly|mono|drone>  set Harmonic performance mode
+glide <0..5000>   set Mono/Drone glide in milliseconds
 tempo <30..300>   set tempo in BPM
 level <0..100>    set metronome level
 tone <on|off>     diagnostic stereo tone
@@ -153,14 +171,15 @@ Then open `http://localhost:8000/web/index.html`. No frontend build step is
 required.
 
 The page provides English transport, tempo, metronome-level, tone, Harmonic note
-pads, octave, velocity, drone-hold, oscillator balance and waveform,
-coarse/fine tuning, pulse width, filter mode/cutoff/resonance, filter envelope,
-drive, wavefold, hard sync, pitch/filter drift, attack/release, level, pan, pitch
-bend and diagnostics over both transports. Bluetooth devices are advertised as `DRIFT-C3`.
-Connecting, disconnecting or reconnecting the page never sends Stop, and the
-firmware never stops audio because a control link changed. Note pads trigger on
-pointer down and release on pointer up; enable Drone hold to leave notes sounding,
-or use All notes off to release everything.
+pads, Poly/Mono/Drone mode, glide, octave, velocity, oscillator balance and
+waveform, coarse/fine tuning, pulse width, filter mode/cutoff/resonance, filter
+envelope, drive, wavefold, hard sync, pitch/filter drift, attack/release, level,
+pan, pitch bend and diagnostics over both transports. Bluetooth devices are
+advertised as `DRIFT-C3`. Connecting, disconnecting or reconnecting the page never
+sends Stop, and the firmware never stops audio because a control link changed.
+Note pads trigger on pointer down and release on pointer up in Poly and Mono. In
+Drone mode the pads latch; pressing a sounding pad again unlatches it, and All
+notes off clears the drone.
 
 The browser polls Serial diagnostics at 4 Hz. Bluetooth diagnostics use
 notifications limited to 5 Hz; state payloads above the negotiated MTU are sent in
@@ -168,7 +187,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.5.0 uses protocol version 3. Frames use little-endian fields:
+Firmware 0.6.0 uses protocol version 4. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -193,11 +212,13 @@ opcodes:
 | `0x83` | device to client | STATE_CHUNK |
 
 Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
-`0x0102` diagnostic tone enable, and `0x0200..0x021a` for Harmonic level, pan,
+`0x0102` diagnostic tone enable, and `0x0200..0x021c` for Harmonic level, pan,
 attack, release, oscillator levels, coarse/fine tuning, waveforms, pulse width,
-filter cutoff/resonance/mode, filter envelope, drive, wavefold, hard sync and
-drift. The 160-byte STATE payload contains transport, audio clock, render timing,
-heap, task stack high-water marks, fault counters and Harmonic voice state.
+filter cutoff/resonance/mode, filter envelope, drive, wavefold, hard sync, drift,
+performance mode (`0x021b`) and glide (`0x021c`). The 160-byte STATE payload
+contains transport, audio clock, render timing, heap, task stack high-water marks,
+fault counters, Harmonic voice state, performance mode, active/gate voice counts,
+capacity and glide.
 
 Bluetooth GATT UUIDs:
 
@@ -225,9 +246,9 @@ Serial controls. Channels other than 1 are ignored.
 
 ## Host verification
 
-The host harness compiles the same tone generator, Harmonic voice, resonant
-filter, event queue, beat clock, transport, metronome, audio clock, BLE-MIDI
-parser and control protocol used by the firmware.
+The host harness compiles the same tone generator, Harmonic voice and performer,
+resonant filter, event queue, beat clock, transport, metronome, audio clock,
+BLE-MIDI parser and control protocol used by the firmware.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/host/run.ps1
@@ -248,6 +269,8 @@ The tests cover:
 - band-limited saw/square alias rejection;
 - filter LP/BP/HP spectral response, extreme stability and high-Q ringing;
 - long attack/release behavior, filter envelope, click-free transitions and note stacking;
+- Poly chords, Mono last-note priority and glide, Drone latching, sustain,
+  quiet/old voice stealing, short allocation fades and release completion;
 - stereo pan, bounded output and low DC;
 - BLE-MIDI note, running-status, pitch-bend, sustain, CC71/CC74 and panic parsing;
 - protocol framing, CRC rejection, resynchronization and stable command ids;

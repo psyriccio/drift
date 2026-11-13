@@ -131,7 +131,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <output id="noteOut">—</output>
         </div>
         <div class="inline" style="margin-bottom:8px">
-          <label class="toggle"><input id="droneHold" type="checkbox" disabled> Drone hold</label>
+          <label class="toggle">Mode
+            <select id="harmonicMode" disabled>
+              <option value="0" selected>Poly</option>
+              <option value="1">Mono</option>
+              <option value="2">Drone</option>
+            </select>
+          </label>
           <label class="toggle">Octave
             <select id="octave" disabled>
               <option value="2">2</option>
@@ -148,6 +154,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <output id="velocityOut">100</output>
         </div>
         <input id="velocity" type="range" min="1" max="127" step="1" value="100" disabled>
+        <div class="control-head" style="margin-top:10px">
+          <label for="glide">Glide</label>
+          <output id="glideOut">0 ms</output>
+        </div>
+        <input id="glide" type="range" min="0" max="5000" step="10" value="0" disabled>
       </div>
 
       <div class="control">
@@ -362,7 +373,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 3;
+  const VERSION = 4;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 192;
@@ -415,6 +426,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     PITCH_DRIFT_CENTS: 0x0218,
     FILTER_DRIFT_CENTS: 0x0219,
     DRIFT_RATE_MILLIHZ: 0x021a,
+    HARMONIC_MODE: 0x021b,
+    HARMONIC_GLIDE_MS: 0x021c,
   });
 
   const FLAGS = Object.freeze({
@@ -615,6 +628,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     writeU16(view, 122, state.filterDriftCents ?? 180);
     writeU16(view, 124, state.driftRateMillihz ?? 80);
     writeU16(view, 126, state.filterEnv ?? 0);
+    view.setUint8(128, state.harmonicMode ?? 0);
+    view.setUint8(129, state.harmonicActiveVoices ?? 0);
+    view.setUint8(130, state.harmonicCapacity ?? 2);
+    view.setUint8(131, state.harmonicGateVoices ?? 0);
+    writeU16(view, 132, state.harmonicGlideMs ?? 0);
     return new Uint8Array(buffer);
   }
 
@@ -682,6 +700,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       filterDriftCents: view.getUint16(122, true),
       driftRateMillihz: view.getUint16(124, true),
       filterEnv: view.getUint16(126, true),
+      harmonicMode: view.getUint8(128),
+      harmonicActiveVoices: view.getUint8(129),
+      harmonicCapacity: view.getUint8(130),
+      harmonicGateVoices: view.getUint8(131),
+      harmonicGlideMs: view.getUint16(132, true),
     };
   }
 
@@ -1054,10 +1077,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     stop: document.getElementById("stop"),
     notePads: document.getElementById("notePads"),
     noteOut: document.getElementById("noteOut"),
-    droneHold: document.getElementById("droneHold"),
+    harmonicMode: document.getElementById("harmonicMode"),
     octave: document.getElementById("octave"),
     velocity: document.getElementById("velocity"),
     velocityOut: document.getElementById("velocityOut"),
+    glide: document.getElementById("glide"),
+    glideOut: document.getElementById("glideOut"),
     allNotes: document.getElementById("allNotes"),
     harmonicLevel: document.getElementById("harmonicLevel"),
     harmonicLevelOut: document.getElementById("harmonicLevelOut"),
@@ -1146,7 +1171,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   function setControls(enabled) {
     for (const element of [
       ui.play, ui.stop, ui.tempo, ui.tempoNumber, ui.level, ui.tone, ui.requestState,
-      ui.droneHold, ui.octave, ui.velocity, ui.allNotes, ui.harmonicLevel, ui.pan,
+      ui.harmonicMode, ui.octave, ui.velocity, ui.glide, ui.allNotes, ui.harmonicLevel, ui.pan,
       ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Level,
       ui.osc2Coarse, ui.osc2Fine, ui.pwm, ui.filterMode, ui.filterCutoff,
       ui.filterResonance, ui.filterEnvAmount, ui.filterAttack, ui.filterDecay,
@@ -1227,12 +1252,18 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     refreshNotePads();
   }
 
+  function isDroneMode() {
+    return ui.harmonicMode.value === "2";
+  }
+
   function pressNote(note, button) {
     if (!client) {
       return;
     }
-    if (ui.droneHold.checked && soundingNotes.has(note)) {
-      releaseNote(note, true);
+    if (isDroneMode() && soundingNotes.has(note)) {
+      soundingNotes.delete(note);
+      sendAction(() => client.noteOn(note, Number(ui.velocity.value)));
+      refreshNotePads();
       return;
     }
     pressedNotes.add(note);
@@ -1245,7 +1276,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
   function releaseNote(note, force = false) {
     pressedNotes.delete(note);
-    if (ui.droneHold.checked && !force) {
+    if (isDroneMode() && !force) {
       return;
     }
     if (soundingNotes.delete(note)) {
@@ -1279,9 +1310,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.stop.classList.toggle("active", !(state.flags & Core.FLAGS.PLAYING));
 
     clientState = state;
+    const voiceCount = state.harmonicActiveVoices ?? 0;
+    const voiceCapacity = state.harmonicCapacity ?? 2;
     ui.noteOut.textContent = state.harmonicNote > 127
       ? "—"
-      : `${Core.noteName(state.harmonicNote)} · velocity ${state.harmonicVelocity}`;
+      : `${Core.noteName(state.harmonicNote)} · velocity ${state.harmonicVelocity} · ${voiceCount}/${voiceCapacity} voices`;
+    setIfIdle(ui.harmonicMode, state.harmonicMode ?? 0);
+    setIfIdle(ui.glide, state.harmonicGlideMs ?? 0);
+    ui.glideOut.textContent = `${state.harmonicGlideMs ?? 0} ms`;
     setIfIdle(ui.harmonicLevel, Core.levelPercent(state.harmonicLevel));
     ui.harmonicLevelOut.textContent = `${Core.levelPercent(state.harmonicLevel)}%`;
     setIfIdle(ui.pan, Math.round((state.harmonicPan / 32768) * 100));
@@ -1655,12 +1691,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   });
   ui.requestState.addEventListener("click", () => sendAction(() => client.requestState()));
   ui.tone.addEventListener("change", () => sendAction(() => client.setTone(ui.tone.checked)));
-  ui.droneHold.addEventListener("change", () => {
-    if (!ui.droneHold.checked) {
-      for (const note of [...soundingNotes]) {
-        releaseNote(note, true);
-      }
-    }
+  ui.harmonicMode.addEventListener("change", () => {
+    soundingNotes.clear();
+    pressedNotes.clear();
+    refreshNotePads();
+    sendAction(() => client.setParam(Core.PARAM.HARMONIC_MODE, Number(ui.harmonicMode.value)));
   });
   ui.allNotes.addEventListener("click", () => {
     soundingNotes.clear();
@@ -1676,6 +1711,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   });
   ui.velocity.addEventListener("input", () => {
     ui.velocityOut.textContent = ui.velocity.value;
+  });
+  ui.glide.addEventListener("input", () => {
+    const ms = Number(ui.glide.value);
+    ui.glideOut.textContent = `${ms} ms`;
+    sendParam(Core.PARAM.HARMONIC_GLIDE_MS, ms, "glide");
   });
   ui.harmonicLevel.addEventListener("input", () => {
     const percent = Number(ui.harmonicLevel.value);

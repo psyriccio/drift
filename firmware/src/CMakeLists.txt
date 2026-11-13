@@ -4,6 +4,7 @@ idf_component_register(
         "audio/audio_clock.c"
         "audio/beat_clock.c"
         "audio/event_queue.c"
+        "audio/harmonic_performer.c"
         "audio/harmonic_voice.c"
         "audio/i2s_out.c"
         "audio/metronome.c"

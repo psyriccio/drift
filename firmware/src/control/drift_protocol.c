@@ -284,6 +284,14 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             if (value < 10 || value > 2000) {
                 return DRIFT_RESULT_RANGE;
             }
+        } else if (param == DRIFT_PARAM_HARMONIC_MODE) {
+            if (value < 0 || value > 2) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_HARMONIC_GLIDE_MS) {
+            if (value < 0 || value > 5000) {
+                return DRIFT_RESULT_RANGE;
+            }
         } else if (param == DRIFT_PARAM_HARMONIC_ATTACK_MS ||
                    param == DRIFT_PARAM_HARMONIC_RELEASE_MS) {
             if (value < 1 || value > 20000) {
@@ -507,6 +515,11 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     put_u16(out + 122, state->filter_drift_cents);
     put_u16(out + 124, state->drift_rate_millihz);
     put_u16(out + 126, state->filter_env_q15);
+    out[128] = state->harmonic_mode;
+    out[129] = state->harmonic_active_voices;
+    out[130] = state->harmonic_capacity;
+    out[131] = state->harmonic_gate_voices;
+    put_u16(out + 132, state->harmonic_glide_ms);
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -574,6 +587,11 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     state->filter_drift_cents = get_u16(payload + 122);
     state->drift_rate_millihz = get_u16(payload + 124);
     state->filter_env_q15 = get_u16(payload + 126);
+    state->harmonic_mode = payload[128];
+    state->harmonic_active_voices = payload[129];
+    state->harmonic_capacity = payload[130];
+    state->harmonic_gate_voices = payload[131];
+    state->harmonic_glide_ms = get_u16(payload + 132);
     return true;
 }
 

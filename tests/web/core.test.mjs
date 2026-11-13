@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 3,
+    schema: 4,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -80,6 +80,11 @@ function sampleState(overrides = {}) {
     filterDriftCents: 777,
     driftRateMillihz: 250,
     filterEnv: 15000,
+    harmonicMode: 2,
+    harmonicActiveVoices: 2,
+    harmonicCapacity: 2,
+    harmonicGateVoices: 1,
+    harmonicGlideMs: 2750,
     ...overrides,
   };
 }
@@ -172,6 +177,8 @@ test("harmonic notes and parameters encode stable ids", async () => {
   await client.setParam(Core.PARAM.OSC2_COARSE, 12);
   await client.setParam(Core.PARAM.HARMONIC_ATTACK_MS, 5000);
   await client.setParam(Core.PARAM.FILTER_CUTOFF_HZ, 4321);
+  await client.setParam(Core.PARAM.HARMONIC_MODE, 2);
+  await client.setParam(Core.PARAM.HARMONIC_GLIDE_MS, 2750);
 
   assert.equal(transport.frames[0].opcode, Core.OP.NOTE_ON);
   assert.deepEqual(Array.from(transport.frames[0].payload), [60, 100]);
@@ -189,6 +196,12 @@ test("harmonic notes and parameters encode stable ids", async () => {
   assert.equal(attack.getInt32(2, true), 5000);
   const cutoff = payloadView(transport.frames[6].payload);
   assert.equal(cutoff.getUint16(0, true), Core.PARAM.FILTER_CUTOFF_HZ);
+  const mode = payloadView(transport.frames[transport.frames.length - 2].payload);
+  assert.equal(mode.getUint16(0, true), Core.PARAM.HARMONIC_MODE);
+  assert.equal(mode.getInt32(2, true), 2);
+  const glide = payloadView(transport.frames[transport.frames.length - 1].payload);
+  assert.equal(glide.getUint16(0, true), Core.PARAM.HARMONIC_GLIDE_MS);
+  assert.equal(glide.getInt32(2, true), 2750);
   assert.equal(cutoff.getInt32(2, true), 4321);
 
   assert.throws(() => client.noteOn(128, 1), /note and velocity/);
@@ -214,6 +227,11 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].filterCutoffHz, 4321);
   assert.equal(states[0].filterEnvAmount, -12000);
   assert.equal(states[0].filterEnv, 15000);
+  assert.equal(states[0].harmonicMode, 2);
+  assert.equal(states[0].harmonicActiveVoices, 2);
+  assert.equal(states[0].harmonicCapacity, 2);
+  assert.equal(states[0].harmonicGateVoices, 1);
+  assert.equal(states[0].harmonicGlideMs, 2750);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {

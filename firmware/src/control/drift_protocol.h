@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 3u
+#define DRIFT_PROTOCOL_VERSION 4u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 192u
@@ -14,7 +14,7 @@
 #define DRIFT_STATE_PAYLOAD_SIZE 160u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 5u
+#define DRIFT_FW_VERSION_MINOR 6u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -75,6 +75,8 @@ typedef enum {
     DRIFT_PARAM_PITCH_DRIFT_CENTS = 0x0218,
     DRIFT_PARAM_FILTER_DRIFT_CENTS = 0x0219,
     DRIFT_PARAM_DRIFT_RATE_MILLIHZ = 0x021a,
+    DRIFT_PARAM_HARMONIC_MODE = 0x021b,
+    DRIFT_PARAM_HARMONIC_GLIDE_MS = 0x021c,
 } drift_param_id_t;
 
 typedef enum {
@@ -174,6 +176,11 @@ typedef struct {
     uint16_t filter_drift_cents;
     uint16_t drift_rate_millihz;
     uint16_t filter_env_q15;
+    uint8_t harmonic_mode;
+    uint8_t harmonic_active_voices;
+    uint8_t harmonic_capacity;
+    uint8_t harmonic_gate_voices;
+    uint16_t harmonic_glide_ms;
 } drift_state_t;
 
 typedef struct {

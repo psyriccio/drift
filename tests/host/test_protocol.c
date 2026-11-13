@@ -256,12 +256,35 @@ static void test_harmonic_params(void)
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) ==
           DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        41u, DRIFT_PARAM_HARMONIC_MODE, 2, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.value == 2);
+
+    len = drift_protocol_encode_set_param(
+        42u, DRIFT_PARAM_HARMONIC_MODE, 3, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        43u, DRIFT_PARAM_HARMONIC_GLIDE_MS, 5000, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+
+    len = drift_protocol_encode_set_param(
+        44u, DRIFT_PARAM_HARMONIC_GLIDE_MS, 5001, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
 }
 
 static void test_state_roundtrip(void)
 {
     drift_state_t state = {
-        .schema = 3u,
+        .schema = 4u,
         .bpm = 137u,
         .metronome_level_q15 = 20000u,
         .flags = DRIFT_STATE_FLAG_PLAYING | DRIFT_STATE_FLAG_TONE |
@@ -320,6 +343,11 @@ static void test_state_roundtrip(void)
         .filter_drift_cents = 777u,
         .drift_rate_millihz = 250u,
         .filter_env_q15 = 15000u,
+        .harmonic_mode = 2u,
+        .harmonic_active_voices = 2u,
+        .harmonic_capacity = 2u,
+        .harmonic_gate_voices = 1u,
+        .harmonic_glide_ms = 2750u,
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -386,6 +414,11 @@ static void test_state_roundtrip(void)
     CHECK(decoded.filter_drift_cents == state.filter_drift_cents);
     CHECK(decoded.drift_rate_millihz == state.drift_rate_millihz);
     CHECK(decoded.filter_env_q15 == state.filter_env_q15);
+    CHECK(decoded.harmonic_mode == state.harmonic_mode);
+    CHECK(decoded.harmonic_active_voices == state.harmonic_active_voices);
+    CHECK(decoded.harmonic_capacity == state.harmonic_capacity);
+    CHECK(decoded.harmonic_gate_voices == state.harmonic_gate_voices);
+    CHECK(decoded.harmonic_glide_ms == state.harmonic_glide_ms);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
