@@ -7,10 +7,13 @@ Drone modes, an editable sample-offset Harmonic sequencer lane, a root/scale
 harmonic field with optional MIDI quantization and user-scale editing, exact ratio
 intervals, detune and dissonance, long envelopes,
 band-limited saw/square waves, a resonant multimode filter, filter envelope, drift
-and optional sync/fold/drive, BLE-MIDI channel 1, Serial and Bluetooth control,
-live diagnostics, a diagnostic stereo tone, and
-offline tone/drone renderers built from the same DSP source as the firmware. The dependency-free browser application in `web/index.html` exposes
-the same controls and diagnostics over Web Bluetooth and Web Serial.
+and optional sync/fold/drive, a synthesized stereo Texture engine with two
+independent noise colours, resonant filter paths, dust/crackle, slow random
+movement and two scheduler lanes, BLE-MIDI channels 1 and 2, Serial and Bluetooth
+control, live diagnostics, a diagnostic stereo tone, and offline tone/drone/texture
+renderers built from the same DSP source as the firmware. The dependency-free
+browser application in `web/index.html` exposes the same controls and diagnostics
+over Web Bluetooth and Web Serial.
 
 ## Hardware
 
@@ -152,7 +155,41 @@ reported against the 2902 us block period:
   envelope, hard sync, wavefold, drive and maximum pitch/filter drift: 41.6% CPU,
   1208 us average, 1405 us maximum, with zero underruns and deadline misses;
 - one Harmonic lane retriggering a two-note chord every 1/8 step: 17.2% CPU,
-  500 us average, 1599 us maximum, with zero underruns and deadline misses.
+  500 us average, 1599 us maximum, with zero underruns and deadline misses;
+- one Texture lane at 1/8 with gate, filter, burst and sample-and-hold steps,
+  dust and slow AM active: 25.2% CPU, 731 us average, 1155 us maximum, with zero
+  underruns and deadline misses.
+
+## Texture engine
+
+- One stereo Texture processor uses two independent xorshift noise streams. White,
+  pink-ish (two cascaded one-pole sections) and brown-ish (leaky integrator with DC
+  removal) colours are fixed-point, bounded and DC-protected.
+- Two resonant TPT filter paths run per channel in serial or parallel. The paths
+  share cutoff/resonance/mode controls while left and right cutoffs spread apart
+  with the decorrelation setting.
+- Decorrelation blends the two noise streams between mono and fully independent
+  stereo, then width scales the mid/side image from mono to 200%.
+- Dust/crackle generates bounded short noise impulses with density and level
+  controls. A slow random amplitude walk supports wind and surf movement.
+- Gate and burst envelopes are smoothed. Burst length follows the step value or
+  the global burst control; release decays to silence without a reset discontinuity.
+- Texture level, width and FX send are independent. The FX send is stored for the
+  shared spatial processor added by the FX tickets.
+- Texture lane 0 uses global lane slot 1 and texture lane 1 uses slot 2, so both
+  reuse the common rational scheduler, length, division, direction and enable
+  controls. Harmonic lane 0 remains slot 0.
+- A texture step carries flag bits for gate, burst, filter and sample-and-hold,
+  plus velocity, cutoff, resonance, burst and hold values. Gate steps open the
+  layer until the next step; empty steps close it. Filter steps set cutoff and
+  resonance. S&H steps jump immediately to their hold cutoff.
+- Browser editing exposes both 64-step lanes, per-step flags and parameters, gate
+  and burst buttons, colour/filter/routing, cutoff/resonance, decorrelation, dust,
+  slow AM and level/width/FX send. Lane chunks are 16 steps over Serial and BLE.
+- When the layer is silent (zero level, or no gate/burst/dust activity), the
+  render path writes zero and skips the noise/filter work; idle CPU stays at the
+  3.8% baseline.
+- No samples, granular engine, convolution or audio input are used.
 
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
@@ -179,7 +216,7 @@ The USB Serial/JTAG console runs at 115200 baud.
 
 ```text
 play              start transport from the current audio clock
-stop              stop future beats and release the Harmonic voice
+stop              stop future beats and release Harmonic and Texture
 note <0..127> [velocity]  trigger a Harmonic note
 off <0..127>      release a Harmonic note
 panic             all notes off
@@ -188,7 +225,7 @@ glide <0..5000>   set Mono/Drone glide in milliseconds
 tempo <30..300>   set tempo in BPM
 level <0..100>    set metronome level
 tone <on|off>     diagnostic stereo tone
-status            print Harmonic, transport, audio health, heap and stacks
+status            print Harmonic, Texture, transport, audio health, heap and stacks
 help              list commands
 ```
 
@@ -221,15 +258,17 @@ required.
 The page provides English transport, tempo, metronome-level, tone, Harmonic note
 pads, Poly/Mono/Drone mode, glide, root/scale selection, chromatic or quantized
 input, register bounds, user-scale degree editing, octave, velocity, a 64-step
-Harmonic sequencer with four-note chords, oscillator balance and waveform,
+Harmonic sequencer with four-note chords, two Texture lanes with gate/burst/filter/
+sample-and-hold steps, Texture colour, filter, cutoff/resonance, decorrelation,
+dust, slow AM, level/width/FX-send controls, oscillator balance and waveform,
 semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
 mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
-drift, attack/release, level, pan, pitch bend and diagnostics over both transports. Bluetooth devices are
-advertised as `DRIFT-C3`. Connecting, disconnecting or reconnecting the page never
-sends Stop, and the firmware never stops audio because a control link changed.
-Note pads trigger on pointer down and release on pointer up in Poly and Mono. In
-Drone mode the pads latch; pressing a sounding pad again unlatches it, and All
-notes off clears the drone.
+drift, attack/release, level, pan, pitch bend and diagnostics over both transports.
+Bluetooth devices are advertised as `DRIFT-C3`. Connecting, disconnecting or
+reconnecting the page never sends Stop, and the firmware never stops audio because
+a control link changed. Note pads trigger on pointer down and release on pointer up
+in Poly and Mono. In Drone mode the pads latch; pressing a sounding pad again
+unlatches it, and All notes off clears the drone.
 
 The browser polls Serial diagnostics at 4 Hz. Bluetooth diagnostics use
 notifications limited to 5 Hz; state payloads above the negotiated MTU are sent in
@@ -237,7 +276,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.8.0 uses protocol version 6. Frames use little-endian fields:
+Firmware 0.9.0 uses protocol version 7. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -259,11 +298,15 @@ opcodes:
 | `0x16` | client to device | GET_LANE, lane, start, count |
 | `0x17` | client to device | SET_LANE_STEPS, lane, start, count and step bytes |
 | `0x18` | client to device | CLEAR_LANE, lane |
+| `0x19` | client to device | GET_TEXTURE_LANE, texture lane, start, count |
+| `0x1a` | client to device | SET_TEXTURE_STEPS, texture lane, start, count and step bytes |
+| `0x1b` | client to device | CLEAR_TEXTURE_LANE, texture lane |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode and result |
 | `0x82` | device to client | STATE |
 | `0x83` | device to client | STATE_CHUNK |
 | `0x84` | device to client | LANE_DATA, lane, start, count and step bytes |
+| `0x85` | device to client | TEXTURE_LANE_DATA, texture lane, start, count and step bytes |
 
 Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
 `0x0102` diagnostic tone enable, `0x0200..0x0224` for Harmonic level, pan,
@@ -272,15 +315,21 @@ filter cutoff/resonance/mode, filter envelope, drive, wavefold, hard sync, drift
 performance mode (`0x021b`), glide (`0x021c`), oscillator-B ratio (`0x021d`),
 dissonance (`0x021e`), root (`0x021f`), scale (`0x0220`), quantize (`0x0221`),
 user scale mask (`0x0222`), register low (`0x0223`) and register high (`0x0224`),
-and `0x0300..0x0303` for lane 0 enabled, length, division and direction. Lane
-parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover all eight
-lanes. Step bytes are four notes (`0xff` is an empty slot), velocity and reserved
-flags. A chunk carries at most 16 steps to fit every supported control link.
-The 168-byte STATE payload contains transport, audio clock, render timing, heap,
-task stack high-water marks, fault counters, Harmonic voice state, performance
-mode, active/gate voice counts, capacity, glide, ratio, dissonance, the harmonic
-field (root, scale, quantize flag, register bounds and 12-bit user mask), and the
-lane 0 enabled/length/division/direction/current-step/chord-note fields.
+`0x0300..0x0303` for lane 0 enabled, length, division and direction, and
+`0x0400..0x040f` for Texture level, width, FX send, colour, filter mode, routing,
+cutoff, resonance, decorrelation, dust density, dust level, AM depth, AM rate,
+gate, burst and burst length. Lane parameters use
+`0x0300 + lane * 0x10 + field`, so the same ids cover all eight lanes; Texture
+lanes use global slots 1 and 2.
+
+Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
+reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
+burst and hold. A chunk carries at most 16 steps to fit every supported control
+link. The 208-byte STATE payload contains transport, audio clock, render timing,
+heap, task stack high-water marks, fault counters, Harmonic voice state,
+performance mode, active/gate voice counts, capacity, glide, ratio, dissonance,
+the harmonic field (root, scale, quantize flag, register bounds and 12-bit user
+mask), lane 0 state, Texture parameters and both Texture lane timing/step state.
 
 Bluetooth GATT UUIDs:
 
@@ -301,18 +350,22 @@ characteristic 7772E5DB-3868-4112-A1A9-F2669D106BF3
 ```
 
 The MIDI characteristic accepts write and write-without-response packets with
-BLE-MIDI timestamp headers. Note On, Note Off, velocity, pitch bend, sustain
-(CC64), filter resonance (CC71), filter cutoff (CC74), All Notes Off (CC123) and
-All Sound Off (CC120) are mapped to the same event queue as the browser and
-Serial controls. Note On/Off pass through the harmonic field, so quantization is
-applied consistently to both events when enabled. Channels other than 1 are
-ignored.
+BLE-MIDI timestamp headers. Channel 1 controls Harmonic. Channel 2 controls
+Texture: Note On opens the texture gate with velocity, Note Off closes it, CC7 is
+level, CC10 width, CC91 FX send, CC70 colour, CC71 resonance, CC72 dust density,
+CC73 dust level, CC74 cutoff, CC75 decorrelation, CC76 AM depth, CC77 AM rate,
+CC78 burst length and CC80 triggers a burst. Channel 1 maps sustain (CC64),
+resonance (CC71), cutoff (CC74), All Notes Off (CC123) and All Sound Off (CC120).
+All messages use the same event queue as the browser and Serial controls. Harmonic
+Note On/Off pass through the harmonic field, so quantization is applied
+consistently to both events when enabled. Other channels are ignored.
 
 ## Host verification
 
 The host harness compiles the same tone generator, Harmonic voice and performer,
-harmonic field, sequencer, resonant filter, event queue, beat clock, transport,
-metronome, audio clock, BLE-MIDI parser and control protocol used by the firmware.
+harmonic field, sequencer, Texture engine, resonant filter, event queue, beat
+clock, transport, metronome, audio clock, BLE-MIDI parser and control protocol
+used by the firmware.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/host/run.ps1
@@ -344,6 +397,9 @@ The tests cover:
   chord allocation, field-quantized chord deduplication and rest release;
 - 10,000 non-integer 1/16T steps at 137 BPM with bounded rounding error;
 - sample-offset sequencer ticks, live pattern replacement and disable/enable;
+- Texture white/pink/brown noise bounds and DC behaviour, stereo decorrelation,
+  gate/burst release, lane-step gate/filter/S&H effects and common lane timing;
+- texture protocol step chunks, lane settings and schema-7 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
@@ -356,12 +412,14 @@ Render deterministic WAV files for listening:
 ```powershell
 .\build-host\drift_tone_render.exe build-host\drift-tone.wav 2 25
 .\build-host\drift_drone_render.exe build-host\drift-drone.wav 8 45 2500 4000
+.\build-host\drift_texture_render.exe build-host\drift-texture.wav 8 1
 ```
 
 The tone renderer arguments are output file, duration in seconds and level in
 percent. The drone renderer arguments are output file, duration, MIDI note, attack
-milliseconds and release milliseconds. Rendering the same arguments twice produces
-byte-identical PCM.
+milliseconds and release milliseconds. The texture renderer arguments are output
+file, duration and colour (`0` white, `1` pink, `2` brown). Rendering the same
+arguments twice produces byte-identical PCM.
 
 The host checks prove the shared audio, timing, protocol and browser-control
 paths. Physical PCM5102A output, Bluetooth radio range and real reconnect

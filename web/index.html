@@ -191,6 +191,153 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
+          <label>Texture</label>
+          <output id="textureActivity">idle</output>
+        </div>
+        <div class="inline">
+          <label class="toggle">Level <input id="texLevel" type="number" min="0" max="100" step="1" value="75" disabled></label>
+          <label class="toggle">Width <input id="texWidth" type="number" min="0" max="200" step="1" value="100" disabled></label>
+          <label class="toggle">FX send <input id="texFxSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
+          <label class="toggle">Colour
+            <select id="texColor" disabled>
+              <option value="0">White</option>
+              <option value="1" selected>Pink</option>
+              <option value="2">Brown</option>
+            </select>
+          </label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Filter
+            <select id="texFilterMode" disabled>
+              <option value="0">LP</option>
+              <option value="1" selected>BP</option>
+              <option value="2">HP</option>
+            </select>
+          </label>
+          <label class="toggle">Routing
+            <select id="texRouting" disabled>
+              <option value="0">Serial</option>
+              <option value="1" selected>Parallel</option>
+            </select>
+          </label>
+          <label class="toggle">Cutoff <input id="texCutoff" type="number" min="20" max="18000" step="10" value="1200" disabled></label>
+          <label class="toggle">Resonance <input id="texResonance" type="number" min="0" max="100" step="1" value="37" disabled></label>
+          <label class="toggle">Decorrelate <input id="texDecorrelation" type="number" min="0" max="100" step="1" value="75" disabled></label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Dust density <input id="texDustDensity" type="number" min="0" max="100" step="1" value="0" disabled></label>
+          <label class="toggle">Dust level <input id="texDustLevel" type="number" min="0" max="100" step="1" value="0" disabled></label>
+          <label class="toggle">AM depth <input id="texAmDepth" type="number" min="0" max="100" step="1" value="0" disabled></label>
+          <label class="toggle">AM rate <input id="texAmRate" type="number" min="10" max="5000" step="10" value="100" disabled></label>
+          <label class="toggle">Burst <input id="texBurstMs" type="number" min="10" max="2000" step="10" value="120" disabled></label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <button id="texGate" disabled>Gate</button>
+          <button id="texBurst" disabled>Burst</button>
+          <button id="texAllOff" class="danger" disabled>Texture off</button>
+        </div>
+        <p class="hint">Texture is a synthesized stereo noise layer. Gate holds the layer open; bursts and dust add short events; filter events and sample-and-hold steps move the resonant cutoff.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Texture lane 1</label>
+          <output id="texLane1Position">1 / 16</output>
+        </div>
+        <div class="inline">
+          <label class="toggle"><input id="texLane1Enabled" type="checkbox" checked disabled> Enabled</label>
+          <label class="toggle">Length <input id="texLane1Length" type="number" min="1" max="64" step="1" value="16" disabled></label>
+          <label class="toggle">Division
+            <select id="texLane1Division" disabled>
+              <option value="0">1/1</option>
+              <option value="1">1/2</option>
+              <option value="2">1/4</option>
+              <option value="3">1/8</option>
+              <option value="4">1/8T</option>
+              <option value="5" selected>1/16</option>
+              <option value="6">1/16T</option>
+              <option value="7">1/32</option>
+            </select>
+          </label>
+          <label class="toggle">Direction
+            <select id="texLane1Direction" disabled>
+              <option value="0" selected>Forward</option>
+              <option value="1">Reverse</option>
+              <option value="2">Ping-pong</option>
+            </select>
+          </label>
+          <button id="texLane1Clear" class="danger" disabled>Clear lane</button>
+        </div>
+        <div id="texLane1Steps" class="step-grid" style="margin-top:10px"></div>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Texture lane 2</label>
+          <output id="texLane2Position">1 / 16</output>
+        </div>
+        <div class="inline">
+          <label class="toggle"><input id="texLane2Enabled" type="checkbox" checked disabled> Enabled</label>
+          <label class="toggle">Length <input id="texLane2Length" type="number" min="1" max="64" step="1" value="16" disabled></label>
+          <label class="toggle">Division
+            <select id="texLane2Division" disabled>
+              <option value="0">1/1</option>
+              <option value="1">1/2</option>
+              <option value="2">1/4</option>
+              <option value="3">1/8</option>
+              <option value="4">1/8T</option>
+              <option value="5" selected>1/16</option>
+              <option value="6">1/16T</option>
+              <option value="7">1/32</option>
+            </select>
+          </label>
+          <label class="toggle">Direction
+            <select id="texLane2Direction" disabled>
+              <option value="0" selected>Forward</option>
+              <option value="1">Reverse</option>
+              <option value="2">Ping-pong</option>
+            </select>
+          </label>
+          <button id="texLane2Clear" class="danger" disabled>Clear lane</button>
+        </div>
+        <div id="texLane2Steps" class="step-grid" style="margin-top:10px"></div>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Texture step</label>
+          <output id="texStepLabel">Lane 1 / step 1</output>
+        </div>
+        <div class="inline">
+          <label class="toggle">Lane
+            <select id="texStepLane" disabled>
+              <option value="0" selected>1</option>
+              <option value="1">2</option>
+            </select>
+          </label>
+          <label class="toggle">Step
+            <select id="texStepIndex" disabled></select>
+          </label>
+          <label class="toggle"><input id="texStepGate" type="checkbox" disabled> Gate</label>
+          <label class="toggle"><input id="texStepBurstFlag" type="checkbox" disabled> Burst</label>
+          <label class="toggle"><input id="texStepFilter" type="checkbox" disabled> Filter</label>
+          <label class="toggle"><input id="texStepHold" type="checkbox" disabled> S&amp;H</label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Velocity <input id="texStepVelocity" type="number" min="1" max="127" step="1" value="100" disabled></label>
+          <label class="toggle">Cutoff <input id="texStepCutoff" type="number" min="0" max="127" step="1" value="64" disabled></label>
+          <label class="toggle">Resonance <input id="texStepResonance" type="number" min="0" max="127" step="1" value="48" disabled></label>
+          <label class="toggle">Burst <input id="texStepBurst" type="number" min="0" max="127" step="1" value="14" disabled></label>
+          <label class="toggle">Hold <input id="texStepHoldValue" type="number" min="0" max="127" step="1" value="64" disabled></label>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <button id="texStepClear" disabled>Clear step</button>
+        </div>
+        <p class="hint">Gate steps open the layer until the next step; empty steps close it. Filter steps set cutoff and resonance, and S&amp;H steps jump immediately to their hold value.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
           <label>Harmonic</label>
           <output id="noteOut">—</output>
         </div>
@@ -492,11 +639,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 6;
+  const VERSION = 7;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
-  const MAX_PAYLOAD = 192;
-  const STATE_SIZE = 168;
+  const MAX_PAYLOAD = 256;
+  const STATE_SIZE = 208;
   const SAMPLE_RATE = 44100;
 
   const OP = Object.freeze({
@@ -511,11 +658,15 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     GET_LANE: 0x16,
     SET_LANE_STEPS: 0x17,
     CLEAR_LANE: 0x18,
+    GET_TEXTURE_LANE: 0x19,
+    SET_TEXTURE_STEPS: 0x1a,
+    CLEAR_TEXTURE_LANE: 0x1b,
     HELLO_REPLY: 0x80,
     ACK: 0x81,
     STATE: 0x82,
     STATE_CHUNK: 0x83,
     LANE_DATA: 0x84,
+    TEXTURE_LANE_DATA: 0x85,
   });
 
   const PARAM = Object.freeze({
@@ -559,6 +710,22 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     HARMONIC_USER_SCALE: 0x0222,
     HARMONIC_RANGE_LOW: 0x0223,
     HARMONIC_RANGE_HIGH: 0x0224,
+    TEXTURE_LEVEL: 0x0400,
+    TEXTURE_WIDTH: 0x0401,
+    TEXTURE_FX_SEND: 0x0402,
+    TEXTURE_COLOR: 0x0403,
+    TEXTURE_FILTER_MODE: 0x0404,
+    TEXTURE_FILTER_ROUTING: 0x0405,
+    TEXTURE_CUTOFF_HZ: 0x0406,
+    TEXTURE_RESONANCE: 0x0407,
+    TEXTURE_DECORRELATION: 0x0408,
+    TEXTURE_DUST_DENSITY: 0x0409,
+    TEXTURE_DUST_LEVEL: 0x040a,
+    TEXTURE_AM_DEPTH: 0x040b,
+    TEXTURE_AM_RATE_MILLIHZ: 0x040c,
+    TEXTURE_GATE: 0x040d,
+    TEXTURE_BURST: 0x040e,
+    TEXTURE_BURST_MS: 0x040f,
   });
 
   const FLAGS = Object.freeze({
@@ -566,6 +733,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     TONE: 0x02,
     BLE_CONNECTED: 0x04,
     HARMONIC: 0x08,
+    TEXTURE: 0x10,
   });
 
   const HARMONIC_FLAGS = Object.freeze({
@@ -573,6 +741,24 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ACTIVE: 0x02,
     SUSTAIN: 0x04,
   });
+
+  const TEXTURE_FLAGS = Object.freeze({
+    GATE: 0x01,
+    BURST: 0x02,
+    ACTIVE: 0x04,
+  });
+
+  const TEXTURE_STEP = Object.freeze({
+    GATE: 0x01,
+    BURST: 0x02,
+    FILTER: 0x04,
+    HOLD: 0x08,
+    ACCENT: 0x10,
+  });
+  const TEXTURE_LANE_COUNT = 2;
+  const TEXTURE_MAX_STEPS = 64;
+  const TEXTURE_MAX_CHUNK = 16;
+  const TEXTURE_STEP_BYTES = 6;
 
   const LANE = Object.freeze({
     ENABLED: 0,
@@ -590,6 +776,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     "1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32",
   ]);
   const DIRECTION_NAMES = Object.freeze(["Forward", "Reverse", "Ping-pong"]);
+
+  function textureLaneParam(lane, field) {
+    if (!Number.isInteger(lane) || lane < 0 || lane >= TEXTURE_LANE_COUNT) {
+      throw new RangeError("texture lane must be 0..1");
+    }
+    return laneParam(lane + 1, field);
+  }
 
   function laneParam(lane, field) {
     if (!Number.isInteger(lane) || lane < 0 || lane >= LANE_COUNT) {
@@ -806,6 +999,30 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     view.setUint8(147, state.laneStep ?? 0);
     view.setUint8(148, state.laneNotes ?? 0);
     writeU16(view, 149, state.laneReserved ?? 0);
+    writeU16(view, 168, state.textureLevel ?? 24576);
+    writeU16(view, 170, state.textureWidth ?? 16384);
+    writeU16(view, 172, state.textureFxSend ?? 0);
+    view.setUint8(174, state.textureColor ?? 1);
+    view.setUint8(175, state.textureFilterMode ?? 1);
+    view.setUint8(176, state.textureFilterRouting ?? 1);
+    view.setUint8(177, 0);
+    writeU16(view, 178, state.textureCutoffHz ?? 1200);
+    view.setInt16(180, state.textureResonance ?? 12000, true);
+    view.setInt16(182, state.textureDecorrelation ?? 24576, true);
+    view.setInt16(184, state.textureDustDensity ?? 0, true);
+    view.setInt16(186, state.textureDustLevel ?? 0, true);
+    view.setInt16(188, state.textureAmDepth ?? 0, true);
+    writeU16(view, 190, state.textureAmRateMillihz ?? 100);
+    view.setUint8(192, state.textureFlags ?? 0);
+    for (let lane = 0; lane < TEXTURE_LANE_COUNT; lane += 1) {
+      const base = 193 + lane * 6;
+      view.setUint8(base, state.textureLaneEnabled?.[lane] ?? 1);
+      view.setUint8(base + 1, state.textureLaneLength?.[lane] ?? 16);
+      view.setUint8(base + 2, state.textureLaneDivision?.[lane] ?? 5);
+      view.setUint8(base + 3, state.textureLaneDirection?.[lane] ?? 0);
+      view.setUint8(base + 4, state.textureLaneStep?.[lane] ?? 0);
+      view.setUint8(base + 5, state.textureLaneFlags?.[lane] ?? 0);
+    }
     return new Uint8Array(buffer);
   }
 
@@ -893,6 +1110,26 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       laneStep: view.getUint8(147),
       laneNotes: view.getUint8(148),
       laneReserved: view.getUint16(149, true),
+      textureLevel: view.getUint16(168, true),
+      textureWidth: view.getUint16(170, true),
+      textureFxSend: view.getUint16(172, true),
+      textureColor: view.getUint8(174),
+      textureFilterMode: view.getUint8(175),
+      textureFilterRouting: view.getUint8(176),
+      textureCutoffHz: view.getUint16(178, true),
+      textureResonance: view.getInt16(180, true),
+      textureDecorrelation: view.getInt16(182, true),
+      textureDustDensity: view.getInt16(184, true),
+      textureDustLevel: view.getInt16(186, true),
+      textureAmDepth: view.getInt16(188, true),
+      textureAmRateMillihz: view.getUint16(190, true),
+      textureFlags: view.getUint8(192),
+      textureLaneEnabled: [view.getUint8(193), view.getUint8(199)],
+      textureLaneLength: [view.getUint8(194), view.getUint8(200)],
+      textureLaneDivision: [view.getUint8(195), view.getUint8(201)],
+      textureLaneDirection: [view.getUint8(196), view.getUint8(202)],
+      textureLaneStep: [view.getUint8(197), view.getUint8(203)],
+      textureLaneFlags: [view.getUint8(198), view.getUint8(204)],
     };
   }
 
@@ -1026,6 +1263,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         }
         return;
       }
+      if (frame.opcode === OP.TEXTURE_LANE_DATA) {
+        const lane = this.decodeTextureLaneData(frame.payload);
+        if (lane && this.handlers.onTextureLane) {
+          this.handlers.onTextureLane(lane);
+        }
+        return;
+      }
       if (frame.opcode === OP.ACK && this.handlers.onAck) {
         this.handlers.onAck({ opcode: frame.payload[0], result: frame.payload[1] });
       }
@@ -1075,6 +1319,27 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       view.setUint16(0, PARAM.TONE_ENABLE, true);
       view.setInt32(2, enabled ? 1 : 0, true);
       return this.send(encodeFrame(OP.SET_PARAM, this.nextSeq(), payload));
+    }
+
+    decodeTextureLaneData(payload) {
+      if (!payload || payload.length < 9) {
+        return null;
+      }
+      const lane = payload[0];
+      const start = payload[1];
+      const count = payload[2];
+      if (lane >= TEXTURE_LANE_COUNT || count < 1 ||
+          count > TEXTURE_MAX_CHUNK ||
+          start + count > TEXTURE_MAX_STEPS ||
+          payload.length !== 3 + count * TEXTURE_STEP_BYTES) {
+        return null;
+      }
+      const steps = [];
+      for (let index = 0; index < count; index += 1) {
+        steps.push(decodeTextureStep(payload,
+                                    3 + index * TEXTURE_STEP_BYTES));
+      }
+      return { lane, start, count, steps };
     }
 
     decodeLaneData(payload) {
@@ -1139,6 +1404,52 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         throw new RangeError("lane must be 0..7");
       }
       return this.send(encodeFrame(OP.CLEAR_LANE, this.nextSeq(), Uint8Array.of(l)));
+    }
+
+    setTextureLaneSetting(lane, field, value) {
+      return this.setParam(textureLaneParam(lane, field), value);
+    }
+
+    getTextureLane(lane = 0, start = 0, count = 16) {
+      const l = Math.round(Number(lane));
+      const s = Math.round(Number(start));
+      const c = Math.round(Number(count));
+      if (!Number.isInteger(l) || l < 0 || l >= TEXTURE_LANE_COUNT ||
+          !Number.isInteger(s) || s < 0 || !Number.isInteger(c) ||
+          c < 1 || c > TEXTURE_MAX_CHUNK || s + c > TEXTURE_MAX_STEPS) {
+        throw new RangeError("invalid texture lane chunk");
+      }
+      return this.send(encodeFrame(OP.GET_TEXTURE_LANE, this.nextSeq(),
+        Uint8Array.of(l, s, c)));
+    }
+
+    setTextureSteps(lane, start, steps) {
+      const l = Math.round(Number(lane));
+      const s = Math.round(Number(start));
+      if (!Number.isInteger(l) || l < 0 || l >= TEXTURE_LANE_COUNT ||
+          !Number.isInteger(s) || s < 0 || !Array.isArray(steps) ||
+          steps.length < 1 || steps.length > TEXTURE_MAX_CHUNK ||
+          s + steps.length > TEXTURE_MAX_STEPS) {
+        throw new RangeError("invalid texture lane steps");
+      }
+      const payload = new Uint8Array(3 + steps.length * TEXTURE_STEP_BYTES);
+      payload[0] = l;
+      payload[1] = s;
+      payload[2] = steps.length;
+      for (let index = 0; index < steps.length; index += 1) {
+        payload.set(encodeTextureStep(steps[index]),
+                    3 + index * TEXTURE_STEP_BYTES);
+      }
+      return this.send(encodeFrame(OP.SET_TEXTURE_STEPS, this.nextSeq(), payload));
+    }
+
+    clearTextureLane(lane = 0) {
+      const l = Math.round(Number(lane));
+      if (!Number.isInteger(l) || l < 0 || l >= TEXTURE_LANE_COUNT) {
+        throw new RangeError("texture lane must be 0..1");
+      }
+      return this.send(encodeFrame(OP.CLEAR_TEXTURE_LANE, this.nextSeq(),
+        Uint8Array.of(l)));
     }
 
     setParam(param, value) {
@@ -1216,6 +1527,38 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       }
     }
     return { notes, velocity: bytes[offset + 4] || 100, flags: bytes[offset + 5] };
+  }
+
+  function encodeTextureStep(step) {
+    const flags = Math.round(Number(step?.flags ?? 0));
+    if (!Number.isInteger(flags) || flags < 0 || flags > 0x1f) {
+      throw new RangeError("texture step flags must be 0..31");
+    }
+    const values = [
+      Math.round(Number(step?.velocity ?? 100)),
+      Math.round(Number(step?.cutoff ?? 64)),
+      Math.round(Number(step?.resonance ?? 48)),
+      Math.round(Number(step?.burst ?? 14)),
+      Math.round(Number(step?.hold ?? 64)),
+    ];
+    if (!values.every((value) => Number.isInteger(value) && value >= 0 && value <= 127)) {
+      throw new RangeError("texture step values must be 1..127");
+    }
+    return Uint8Array.of(flags, ...values);
+  }
+
+  function decodeTextureStep(bytes, offset = 0) {
+    if (!bytes || offset < 0 || offset + TEXTURE_STEP_BYTES > bytes.length) {
+      throw new RangeError("invalid texture step bytes");
+    }
+    return {
+      flags: bytes[offset],
+      velocity: bytes[offset + 1] || 100,
+      cutoff: bytes[offset + 2],
+      resonance: bytes[offset + 3],
+      burst: bytes[offset + 4],
+      hold: bytes[offset + 5],
+    };
   }
 
   function divisionName(division) {
@@ -1344,6 +1687,23 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         ],
       },
       {
+        title: "Texture",
+        rows: [
+          { label: "Level", value: `${levelPercent(state.textureLevel)}%` },
+          { label: "Width", value: `${Math.round((state.textureWidth / 32767) * 200)}%` },
+          { label: "FX send", value: `${levelPercent(state.textureFxSend)}%` },
+          { label: "Colour", value: ["White", "Pink", "Brown"][state.textureColor] || "White" },
+          { label: "Filter", value: `${["LP", "BP", "HP"][state.textureFilterMode] || "LP"} ${state.textureFilterRouting ? "parallel" : "serial"}` },
+          { label: "Cutoff / resonance", value: `${state.textureCutoffHz} Hz / ${Math.round((state.textureResonance / 32767) * 100)}%` },
+          { label: "Decorrelation", value: `${Math.round((state.textureDecorrelation / 32767) * 100)}%` },
+          { label: "Dust", value: `${Math.round((state.textureDustDensity / 32767) * 100)}% / ${Math.round((state.textureDustLevel / 32767) * 100)}%` },
+          { label: "Slow AM", value: `${Math.round((state.textureAmDepth / 32767) * 100)}% / ${(state.textureAmRateMillihz / 1000).toFixed(3)} Hz` },
+          { label: "Gate / burst", value: `${state.textureFlags & TEXTURE_FLAGS.GATE ? "Gate" : "Off"}${state.textureFlags & TEXTURE_FLAGS.BURST ? " + burst" : ""}` },
+          { label: "Lane 1", value: `${state.textureLaneEnabled[0] ? "on" : "off"}, ${state.textureLaneStep[0] + 1}/${state.textureLaneLength[0]}` },
+          { label: "Lane 2", value: `${state.textureLaneEnabled[1] ? "on" : "off"}, ${state.textureLaneStep[1] + 1}/${state.textureLaneLength[1]}` },
+        ],
+      },
+      {
         title: "Audio clock",
         rows: [
           { label: "Running for", value: clock },
@@ -1389,6 +1749,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     PARAM,
     FLAGS,
     HARMONIC_FLAGS,
+    TEXTURE_FLAGS,
+    TEXTURE_STEP,
     SERVICE,
     COMMAND,
     STATE,
@@ -1409,14 +1771,21 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ratioName,
     scaleName,
     laneParam,
+    textureLaneParam,
     encodeLaneStep,
     decodeLaneStep,
+    encodeTextureStep,
+    decodeTextureStep,
     divisionName,
     directionName,
     LANE,
     LANE_COUNT,
     LANE_MAX_STEPS,
     LANE_MAX_CHUNK,
+    TEXTURE_LANE_COUNT,
+    TEXTURE_MAX_STEPS,
+    TEXTURE_MAX_CHUNK,
+    TEXTURE_STEP_BYTES,
     DIVISION_NAMES,
     DIRECTION_NAMES,
   });
@@ -1449,6 +1818,51 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     stepClear: document.getElementById("stepClear"),
     stepAudition: document.getElementById("stepAudition"),
     laneClear: document.getElementById("laneClear"),
+    textureActivity: document.getElementById("textureActivity"),
+    texLevel: document.getElementById("texLevel"),
+    texWidth: document.getElementById("texWidth"),
+    texFxSend: document.getElementById("texFxSend"),
+    texColor: document.getElementById("texColor"),
+    texFilterMode: document.getElementById("texFilterMode"),
+    texRouting: document.getElementById("texRouting"),
+    texCutoff: document.getElementById("texCutoff"),
+    texResonance: document.getElementById("texResonance"),
+    texDecorrelation: document.getElementById("texDecorrelation"),
+    texDustDensity: document.getElementById("texDustDensity"),
+    texDustLevel: document.getElementById("texDustLevel"),
+    texAmDepth: document.getElementById("texAmDepth"),
+    texAmRate: document.getElementById("texAmRate"),
+    texBurstMs: document.getElementById("texBurstMs"),
+    texGate: document.getElementById("texGate"),
+    texBurst: document.getElementById("texBurst"),
+    texAllOff: document.getElementById("texAllOff"),
+    texLane1Position: document.getElementById("texLane1Position"),
+    texLane1Enabled: document.getElementById("texLane1Enabled"),
+    texLane1Length: document.getElementById("texLane1Length"),
+    texLane1Division: document.getElementById("texLane1Division"),
+    texLane1Direction: document.getElementById("texLane1Direction"),
+    texLane1Clear: document.getElementById("texLane1Clear"),
+    texLane1Steps: document.getElementById("texLane1Steps"),
+    texLane2Position: document.getElementById("texLane2Position"),
+    texLane2Enabled: document.getElementById("texLane2Enabled"),
+    texLane2Length: document.getElementById("texLane2Length"),
+    texLane2Division: document.getElementById("texLane2Division"),
+    texLane2Direction: document.getElementById("texLane2Direction"),
+    texLane2Clear: document.getElementById("texLane2Clear"),
+    texLane2Steps: document.getElementById("texLane2Steps"),
+    texStepLabel: document.getElementById("texStepLabel"),
+    texStepLane: document.getElementById("texStepLane"),
+    texStepIndex: document.getElementById("texStepIndex"),
+    texStepGate: document.getElementById("texStepGate"),
+    texStepBurstFlag: document.getElementById("texStepBurstFlag"),
+    texStepFilter: document.getElementById("texStepFilter"),
+    texStepHold: document.getElementById("texStepHold"),
+    texStepVelocity: document.getElementById("texStepVelocity"),
+    texStepCutoff: document.getElementById("texStepCutoff"),
+    texStepResonance: document.getElementById("texStepResonance"),
+    texStepBurst: document.getElementById("texStepBurst"),
+    texStepHoldValue: document.getElementById("texStepHoldValue"),
+    texStepClear: document.getElementById("texStepClear"),
     notePads: document.getElementById("notePads"),
     noteOut: document.getElementById("noteOut"),
     harmonicMode: document.getElementById("harmonicMode"),
@@ -1536,6 +1950,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   const pressedNotes = new Set();
   const laneSteps = Array.from({ length: 64 }, () => ({ notes: [], velocity: 100 }));
   let selectedStep = 0;
+  const textureLanes = Array.from({ length: Core.TEXTURE_LANE_COUNT }, () =>
+    Array.from({ length: Core.TEXTURE_MAX_STEPS }, () => emptyTextureStep()));
+  let selectedTextureLane = 0;
+  let selectedTextureStep = 0;
   const parameterTimers = new Map();
   let clientState = null;
   let bendTimer = null;
@@ -1567,11 +1985,28 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.laneEnabled, ui.laneLength, ui.laneDivision, ui.laneDirection,
       ui.stepIndex, ui.stepOctave, ui.stepVelocity, ui.stepClear,
       ui.stepAudition, ui.laneClear,
+      ui.texLevel, ui.texWidth, ui.texFxSend, ui.texColor, ui.texFilterMode,
+      ui.texRouting, ui.texCutoff, ui.texResonance, ui.texDecorrelation,
+      ui.texDustDensity, ui.texDustLevel, ui.texAmDepth, ui.texAmRate,
+      ui.texBurstMs, ui.texGate, ui.texBurst, ui.texAllOff,
+      ui.texLane1Enabled, ui.texLane1Length, ui.texLane1Division,
+      ui.texLane1Direction, ui.texLane1Clear,
+      ui.texLane2Enabled, ui.texLane2Length, ui.texLane2Division,
+      ui.texLane2Direction, ui.texLane2Clear,
+      ui.texStepLane, ui.texStepIndex, ui.texStepGate,
+      ui.texStepBurstFlag, ui.texStepFilter, ui.texStepHold,
+      ui.texStepVelocity, ui.texStepCutoff, ui.texStepResonance,
+      ui.texStepBurst, ui.texStepHoldValue, ui.texStepClear,
     ]) {
       element.disabled = !enabled;
     }
     for (const button of ui.laneSteps.querySelectorAll("button")) {
       button.disabled = !enabled;
+    }
+    for (const grid of [ui.texLane1Steps, ui.texLane2Steps]) {
+      for (const button of grid.querySelectorAll("button")) {
+        button.disabled = !enabled;
+      }
     }
     for (const button of ui.stepNotes.querySelectorAll("button")) {
       button.disabled = !enabled;
@@ -1588,6 +2023,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     updateOsc2CoarseState();
     buildLaneSteps();
     buildStepEditor();
+    buildTextureLanes();
+    buildTextureEditor();
   }
 
   function updateOsc2CoarseState() {
@@ -1811,6 +2248,138 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
   }
 
+  function emptyTextureStep() {
+    return {
+      flags: 0,
+      velocity: 100,
+      cutoff: 64,
+      resonance: 48,
+      burst: 14,
+      hold: 64,
+    };
+  }
+
+  function normalizeTextureStep(step) {
+    const clamp = (value, low, high, fallback) => {
+      const number = Math.round(Number(value ?? fallback));
+      return Number.isFinite(number) ? Math.max(low, Math.min(high, number)) : fallback;
+    };
+    return {
+      flags: clamp(step?.flags, 0, 0x1f, 0),
+      velocity: clamp(step?.velocity, 1, 127, 100),
+      cutoff: clamp(step?.cutoff, 0, 127, 64),
+      resonance: clamp(step?.resonance, 0, 127, 48),
+      burst: clamp(step?.burst, 0, 127, 14),
+      hold: clamp(step?.hold, 0, 127, 64),
+    };
+  }
+
+  function textureLaneLength(lane) {
+    const input = lane === 0 ? ui.texLane1Length : ui.texLane2Length;
+    return Math.max(1, Math.min(64, Math.round(Number(input.value) || 16)));
+  }
+
+  function textureCurrentStep() {
+    const steps = textureLanes[selectedTextureLane];
+    return steps[selectedTextureStep] || emptyTextureStep();
+  }
+
+  function textureFlagText(flags) {
+    return [
+      flags & Core.TEXTURE_STEP.GATE ? "G" : "",
+      flags & Core.TEXTURE_STEP.BURST ? "B" : "",
+      flags & Core.TEXTURE_STEP.FILTER ? "F" : "",
+      flags & Core.TEXTURE_STEP.HOLD ? "H" : "",
+    ].filter(Boolean).join("");
+  }
+
+  function buildTextureLaneSteps(lane) {
+    const grid = lane === 0 ? ui.texLane1Steps : ui.texLane2Steps;
+    const length = textureLaneLength(lane);
+    grid.replaceChildren();
+    for (let index = 0; index < length; index += 1) {
+      const step = normalizeTextureStep(textureLanes[lane][index]);
+      textureLanes[lane][index] = step;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.step = String(index);
+      const flags = textureFlagText(step.flags);
+      button.textContent = `${String(index + 1).padStart(2, "0")}${flags ? `\n${flags}` : ""}`;
+      button.classList.toggle("has-notes", step.flags !== 0);
+      button.classList.toggle("current",
+        lane === selectedTextureLane && index === selectedTextureStep);
+      button.disabled = !client;
+      button.addEventListener("click", () => selectTextureStep(lane, index));
+      grid.append(button);
+    }
+  }
+
+  function buildTextureLanes() {
+    buildTextureLaneSteps(0);
+    buildTextureLaneSteps(1);
+  }
+
+  function buildTextureEditor() {
+    selectedTextureLane = Math.max(0, Math.min(1, selectedTextureLane));
+    const length = textureLaneLength(selectedTextureLane);
+    selectedTextureStep = Math.max(0, Math.min(length - 1, selectedTextureStep));
+    ui.texStepLane.value = String(selectedTextureLane);
+    ui.texStepIndex.replaceChildren();
+    for (let index = 0; index < length; index += 1) {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = String(index + 1);
+      ui.texStepIndex.append(option);
+    }
+    ui.texStepIndex.value = String(selectedTextureStep);
+    const step = textureCurrentStep();
+    ui.texStepGate.checked = Boolean(step.flags & Core.TEXTURE_STEP.GATE);
+    ui.texStepBurstFlag.checked = Boolean(step.flags & Core.TEXTURE_STEP.BURST);
+    ui.texStepFilter.checked = Boolean(step.flags & Core.TEXTURE_STEP.FILTER);
+    ui.texStepHold.checked = Boolean(step.flags & Core.TEXTURE_STEP.HOLD);
+    ui.texStepVelocity.value = String(step.velocity);
+    ui.texStepCutoff.value = String(step.cutoff);
+    ui.texStepResonance.value = String(step.resonance);
+    ui.texStepBurst.value = String(step.burst);
+    ui.texStepHoldValue.value = String(step.hold);
+    ui.texStepLabel.textContent =
+      `Lane ${selectedTextureLane + 1} / step ${selectedTextureStep + 1}`;
+  }
+
+  function selectTextureStep(lane, index) {
+    selectedTextureLane = lane;
+    selectedTextureStep = index;
+    buildTextureLanes();
+    buildTextureEditor();
+  }
+
+  function sendTextureStep(lane, index) {
+    const step = normalizeTextureStep(textureLanes[lane][index]);
+    textureLanes[lane][index] = step;
+    sendAction(() => client.setTextureSteps(lane, index, [step]));
+  }
+
+  function updateTextureStep(mutate) {
+    const step = textureCurrentStep();
+    mutate(step);
+    textureLanes[selectedTextureLane][selectedTextureStep] =
+      normalizeTextureStep(step);
+    sendTextureStep(selectedTextureLane, selectedTextureStep);
+    buildTextureLanes();
+    buildTextureEditor();
+  }
+
+  function requestTextureLanes() {
+    if (!client) {
+      return;
+    }
+    for (let lane = 0; lane < Core.TEXTURE_LANE_COUNT; lane += 1) {
+      for (let start = 0; start < 64; start += 16) {
+        sendAction(() => client.getTextureLane(lane, start, 16));
+      }
+    }
+  }
+
   function isDroneMode() {
     return ui.harmonicMode.value === "2";
   }
@@ -1977,6 +2546,68 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     for (const button of ui.laneSteps.querySelectorAll("button")) {
       const index = Number(button.dataset.step);
       button.classList.toggle("current", index === selectedStep);
+    }
+
+    setIfIdle(ui.texLevel, Core.levelPercent(state.textureLevel ?? 24576));
+    setIfIdle(ui.texWidth, Math.round(((state.textureWidth ?? 16384) / 32767) * 200));
+    setIfIdle(ui.texFxSend, Core.levelPercent(state.textureFxSend ?? 0));
+    setIfIdle(ui.texColor, state.textureColor ?? 1);
+    setIfIdle(ui.texFilterMode, state.textureFilterMode ?? 1);
+    setIfIdle(ui.texRouting, state.textureFilterRouting ?? 1);
+    setIfIdle(ui.texCutoff, state.textureCutoffHz ?? 1200);
+    setIfIdle(ui.texResonance,
+      Math.round(((state.textureResonance ?? 12000) / 32767) * 100));
+    setIfIdle(ui.texDecorrelation,
+      Math.round(((state.textureDecorrelation ?? 24576) / 32767) * 100));
+    setIfIdle(ui.texDustDensity,
+      Math.round(((state.textureDustDensity ?? 0) / 32767) * 100));
+    setIfIdle(ui.texDustLevel,
+      Math.round(((state.textureDustLevel ?? 0) / 32767) * 100));
+    setIfIdle(ui.texAmDepth,
+      Math.round(((state.textureAmDepth ?? 0) / 32767) * 100));
+    setIfIdle(ui.texAmRate, state.textureAmRateMillihz ?? 100);
+    const textureFlags = state.textureFlags ?? 0;
+    ui.textureActivity.textContent = textureFlags & Core.TEXTURE_FLAGS.GATE
+      ? "gate"
+      : textureFlags & Core.TEXTURE_FLAGS.BURST
+        ? "burst"
+        : textureFlags & Core.TEXTURE_FLAGS.ACTIVE ? "active" : "idle";
+    ui.texGate.classList.toggle("active", Boolean(textureFlags & Core.TEXTURE_FLAGS.GATE));
+    const textureLengthBefore = [textureLaneLength(0), textureLaneLength(1)];
+    for (let lane = 0; lane < Core.TEXTURE_LANE_COUNT; lane += 1) {
+      const enabled = state.textureLaneEnabled?.[lane] ?? 1;
+      const length = state.textureLaneLength?.[lane] ?? 16;
+      const division = state.textureLaneDivision?.[lane] ?? 5;
+      const direction = state.textureLaneDirection?.[lane] ?? 0;
+      const step = state.textureLaneStep?.[lane] ?? 0;
+      const enabledInput = lane === 0 ? ui.texLane1Enabled : ui.texLane2Enabled;
+      const lengthInput = lane === 0 ? ui.texLane1Length : ui.texLane2Length;
+      const divisionInput = lane === 0 ? ui.texLane1Division : ui.texLane2Division;
+      const directionInput = lane === 0 ? ui.texLane1Direction : ui.texLane2Direction;
+      const position = lane === 0 ? ui.texLane1Position : ui.texLane2Position;
+      if (document.activeElement !== enabledInput) {
+        enabledInput.checked = Boolean(enabled);
+      }
+      if (document.activeElement !== lengthInput) {
+        lengthInput.value = String(length);
+      }
+      setIfIdle(divisionInput, division);
+      setIfIdle(directionInput, direction);
+      position.textContent = `${step + 1} / ${length}`;
+    }
+    if (textureLengthBefore[0] !== textureLaneLength(0) ||
+        textureLengthBefore[1] !== textureLaneLength(1)) {
+      buildTextureLanes();
+      buildTextureEditor();
+    } else {
+      for (const [lane, grid] of [[0, ui.texLane1Steps],
+                                  [1, ui.texLane2Steps]]) {
+        for (const button of grid.querySelectorAll("button")) {
+          const index = Number(button.dataset.step);
+          button.classList.toggle("current",
+            lane === selectedTextureLane && index === selectedTextureStep);
+        }
+      }
     }
 
     while (ui.diag.firstChild) {
@@ -2227,6 +2858,17 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         buildLaneSteps();
         buildStepEditor();
       },
+      onTextureLane: (chunk) => {
+        for (let index = 0; index < chunk.count; index += 1) {
+          const target = chunk.start + index;
+          if (target < Core.TEXTURE_MAX_STEPS) {
+            textureLanes[chunk.lane][target] =
+              normalizeTextureStep(chunk.steps[index]);
+          }
+        }
+        buildTextureLanes();
+        buildTextureEditor();
+      },
     });
     setControls(true);
     setStatus(`Connecting ${label}`, "warn");
@@ -2237,6 +2879,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       await client.requestState();
     }
     requestLane();
+    requestTextureLanes();
     setStatus(`${label} connected`, "live");
     log(`Connected over ${label}`, "good");
   }
@@ -2350,6 +2993,185 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     buildStepNotes();
     sendAction(() => client.clearLane(0));
   });
+  function texturePercentQ15(value) {
+    return Math.max(0, Math.min(32767,
+      Math.round((Math.max(0, Math.min(100, Number(value) || 0)) * 32767) / 100)));
+  }
+
+  function textureWidthQ15(value) {
+    return Math.max(0, Math.min(32767,
+      Math.round((Math.max(0, Math.min(200, Number(value) || 0)) * 32767) / 200)));
+  }
+
+  function sendTexturePercent(param, value) {
+    sendAction(() => client.setParam(param, texturePercentQ15(value)));
+  }
+
+  ui.texLevel.addEventListener("change", () => {
+    sendTexturePercent(Core.PARAM.TEXTURE_LEVEL, ui.texLevel.value);
+  });
+  ui.texWidth.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_WIDTH,
+      textureWidthQ15(ui.texWidth.value)));
+  });
+  ui.texFxSend.addEventListener("change", () => {
+    sendTexturePercent(Core.PARAM.TEXTURE_FX_SEND, ui.texFxSend.value);
+  });
+  ui.texColor.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_COLOR,
+      Number(ui.texColor.value)));
+  });
+  ui.texFilterMode.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_FILTER_MODE,
+      Number(ui.texFilterMode.value)));
+  });
+  ui.texRouting.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_FILTER_ROUTING,
+      Number(ui.texRouting.value)));
+  });
+  ui.texCutoff.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_CUTOFF_HZ,
+      Number(ui.texCutoff.value)));
+  });
+  ui.texResonance.addEventListener("change", () => {
+    sendTexturePercent(Core.PARAM.TEXTURE_RESONANCE, ui.texResonance.value);
+  });
+  ui.texDecorrelation.addEventListener("change", () => {
+    sendTexturePercent(Core.PARAM.TEXTURE_DECORRELATION,
+      ui.texDecorrelation.value);
+  });
+  ui.texDustDensity.addEventListener("change", () => {
+    sendTexturePercent(Core.PARAM.TEXTURE_DUST_DENSITY,
+      ui.texDustDensity.value);
+  });
+  ui.texDustLevel.addEventListener("change", () => {
+    sendTexturePercent(Core.PARAM.TEXTURE_DUST_LEVEL, ui.texDustLevel.value);
+  });
+  ui.texAmDepth.addEventListener("change", () => {
+    sendTexturePercent(Core.PARAM.TEXTURE_AM_DEPTH, ui.texAmDepth.value);
+  });
+  ui.texAmRate.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_AM_RATE_MILLIHZ,
+      Number(ui.texAmRate.value)));
+  });
+  ui.texBurstMs.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_BURST_MS,
+      Number(ui.texBurstMs.value)));
+  });
+  ui.texGate.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    ui.texGate.setPointerCapture?.(event.pointerId);
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_GATE, 127));
+  });
+  const releaseTextureGate = () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_GATE, 0));
+  };
+  ui.texGate.addEventListener("pointerup", releaseTextureGate);
+  ui.texGate.addEventListener("pointercancel", releaseTextureGate);
+  ui.texGate.addEventListener("pointerleave", releaseTextureGate);
+  ui.texBurst.addEventListener("click", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_BURST, 110));
+  });
+  ui.texAllOff.addEventListener("click", () => {
+    sendAction(() => client.setParam(Core.PARAM.TEXTURE_GATE, 0));
+  });
+
+  function setTextureLaneSetting(lane, field, value) {
+    sendAction(() => client.setTextureLaneSetting(lane, field, value));
+  }
+
+  for (const [lane, enabled, length, division, direction, clear] of [
+    [0, ui.texLane1Enabled, ui.texLane1Length, ui.texLane1Division,
+      ui.texLane1Direction, ui.texLane1Clear],
+    [1, ui.texLane2Enabled, ui.texLane2Length, ui.texLane2Division,
+      ui.texLane2Direction, ui.texLane2Clear],
+  ]) {
+    enabled.addEventListener("change", () => {
+      setTextureLaneSetting(lane, Core.LANE.ENABLED, enabled.checked ? 1 : 0);
+    });
+    length.addEventListener("change", () => {
+      const value = Math.max(1, Math.min(64, Math.round(Number(length.value) || 16)));
+      length.value = String(value);
+      if (lane === selectedTextureLane) {
+        selectedTextureStep = Math.min(selectedTextureStep, value - 1);
+      }
+      buildTextureLanes();
+      buildTextureEditor();
+      setTextureLaneSetting(lane, Core.LANE.LENGTH, value);
+    });
+    division.addEventListener("change", () => {
+      setTextureLaneSetting(lane, Core.LANE.DIVISION, Number(division.value));
+    });
+    direction.addEventListener("change", () => {
+      setTextureLaneSetting(lane, Core.LANE.DIRECTION, Number(direction.value));
+    });
+    clear.addEventListener("click", () => {
+      textureLanes[lane].fill(emptyTextureStep());
+      buildTextureLanes();
+      buildTextureEditor();
+      sendAction(() => client.clearTextureLane(lane));
+    });
+  }
+
+  ui.texStepLane.addEventListener("change", () => {
+    selectTextureStep(Number(ui.texStepLane.value), selectedTextureStep);
+  });
+  ui.texStepIndex.addEventListener("change", () => {
+    selectTextureStep(selectedTextureLane, Number(ui.texStepIndex.value));
+  });
+  ui.texStepGate.addEventListener("change", () => {
+    updateTextureStep((step) => {
+      step.flags = ui.texStepGate.checked
+        ? step.flags | Core.TEXTURE_STEP.GATE
+        : step.flags & ~Core.TEXTURE_STEP.GATE;
+    });
+  });
+  ui.texStepBurstFlag.addEventListener("change", () => {
+    updateTextureStep((step) => {
+      step.flags = ui.texStepBurstFlag.checked
+        ? step.flags | Core.TEXTURE_STEP.BURST
+        : step.flags & ~Core.TEXTURE_STEP.BURST;
+    });
+  });
+  ui.texStepFilter.addEventListener("change", () => {
+    updateTextureStep((step) => {
+      step.flags = ui.texStepFilter.checked
+        ? step.flags | Core.TEXTURE_STEP.FILTER
+        : step.flags & ~Core.TEXTURE_STEP.FILTER;
+    });
+  });
+  ui.texStepHold.addEventListener("change", () => {
+    updateTextureStep((step) => {
+      step.flags = ui.texStepHold.checked
+        ? step.flags | Core.TEXTURE_STEP.HOLD
+        : step.flags & ~Core.TEXTURE_STEP.HOLD;
+    });
+  });
+  ui.texStepVelocity.addEventListener("change", () => {
+    updateTextureStep((step) => {
+      step.velocity = Math.max(1, Math.min(127,
+        Math.round(Number(ui.texStepVelocity.value) || 100)));
+    });
+  });
+  for (const [element, field] of [
+    [ui.texStepCutoff, "cutoff"],
+    [ui.texStepResonance, "resonance"],
+    [ui.texStepBurst, "burst"],
+    [ui.texStepHoldValue, "hold"],
+  ]) {
+    element.addEventListener("change", () => {
+      updateTextureStep((step) => {
+        step[field] = Math.max(0, Math.min(127,
+          Math.round(Number(element.value) || 0)));
+      });
+    });
+  }
+  ui.texStepClear.addEventListener("click", () => {
+    updateTextureStep((step) => {
+      step.flags = 0;
+    });
+  });
+
   ui.play.addEventListener("click", () => sendAction(() => client.play()));
   ui.stop.addEventListener("click", () => {
     soundingNotes.clear();

@@ -5,16 +5,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 6u
+#define DRIFT_PROTOCOL_VERSION 7u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
-#define DRIFT_PROTOCOL_MAX_PAYLOAD 192u
+#define DRIFT_PROTOCOL_MAX_PAYLOAD 256u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
-#define DRIFT_STATE_PAYLOAD_SIZE 168u
+#define DRIFT_STATE_PAYLOAD_SIZE 208u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 8u
+#define DRIFT_FW_VERSION_MINOR 9u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -24,6 +24,7 @@
 #define DRIFT_STATE_FLAG_TONE 0x02u
 #define DRIFT_STATE_FLAG_BLE_CONNECTED 0x04u
 #define DRIFT_STATE_FLAG_HARMONIC 0x08u
+#define DRIFT_STATE_FLAG_TEXTURE 0x10u
 
 #define DRIFT_LANE_COUNT 8u
 #define DRIFT_LANE_STEP_BYTES 6u
@@ -35,9 +36,22 @@
 #define DRIFT_LANE_PARAM_DIVISION 2u
 #define DRIFT_LANE_PARAM_DIRECTION 3u
 
+#define DRIFT_TEXTURE_LANE_COUNT 2u
+#define DRIFT_TEXTURE_STEP_BYTES 6u
+#define DRIFT_TEXTURE_MAX_CHUNK 16u
+#define DRIFT_TEXTURE_STEP_GATE 0x01u
+#define DRIFT_TEXTURE_STEP_BURST 0x02u
+#define DRIFT_TEXTURE_STEP_FILTER 0x04u
+#define DRIFT_TEXTURE_STEP_HOLD 0x08u
+#define DRIFT_TEXTURE_STEP_ACCENT 0x10u
+
 #define DRIFT_HARMONIC_FLAG_GATE 0x01u
 #define DRIFT_HARMONIC_FLAG_ACTIVE 0x02u
 #define DRIFT_HARMONIC_FLAG_SUSTAIN 0x04u
+
+#define DRIFT_TEXTURE_FLAG_GATE 0x01u
+#define DRIFT_TEXTURE_FLAG_BURST 0x02u
+#define DRIFT_TEXTURE_FLAG_ACTIVE 0x04u
 
 typedef enum {
     DRIFT_OP_HELLO = 0x01,
@@ -51,11 +65,15 @@ typedef enum {
     DRIFT_OP_GET_LANE = 0x16,
     DRIFT_OP_SET_LANE_STEPS = 0x17,
     DRIFT_OP_CLEAR_LANE = 0x18,
+    DRIFT_OP_GET_TEXTURE_LANE = 0x19,
+    DRIFT_OP_SET_TEXTURE_STEPS = 0x1a,
+    DRIFT_OP_CLEAR_TEXTURE_LANE = 0x1b,
     DRIFT_OP_HELLO_REPLY = 0x80,
     DRIFT_OP_ACK = 0x81,
     DRIFT_OP_STATE = 0x82,
     DRIFT_OP_STATE_CHUNK = 0x83,
     DRIFT_OP_LANE_DATA = 0x84,
+    DRIFT_OP_TEXTURE_LANE_DATA = 0x85,
 } drift_opcode_t;
 
 typedef enum {
@@ -103,6 +121,22 @@ typedef enum {
     DRIFT_PARAM_LANE_LENGTH = 0x0301,
     DRIFT_PARAM_LANE_DIVISION = 0x0302,
     DRIFT_PARAM_LANE_DIRECTION = 0x0303,
+    DRIFT_PARAM_TEXTURE_LEVEL = 0x0400,
+    DRIFT_PARAM_TEXTURE_WIDTH = 0x0401,
+    DRIFT_PARAM_TEXTURE_FX_SEND = 0x0402,
+    DRIFT_PARAM_TEXTURE_COLOR = 0x0403,
+    DRIFT_PARAM_TEXTURE_FILTER_MODE = 0x0404,
+    DRIFT_PARAM_TEXTURE_FILTER_ROUTING = 0x0405,
+    DRIFT_PARAM_TEXTURE_CUTOFF_HZ = 0x0406,
+    DRIFT_PARAM_TEXTURE_RESONANCE = 0x0407,
+    DRIFT_PARAM_TEXTURE_DECORRELATION = 0x0408,
+    DRIFT_PARAM_TEXTURE_DUST_DENSITY = 0x0409,
+    DRIFT_PARAM_TEXTURE_DUST_LEVEL = 0x040a,
+    DRIFT_PARAM_TEXTURE_AM_DEPTH = 0x040b,
+    DRIFT_PARAM_TEXTURE_AM_RATE_MILLIHZ = 0x040c,
+    DRIFT_PARAM_TEXTURE_GATE = 0x040d,
+    DRIFT_PARAM_TEXTURE_BURST = 0x040e,
+    DRIFT_PARAM_TEXTURE_BURST_MS = 0x040f,
 } drift_param_id_t;
 
 typedef enum {
@@ -126,6 +160,9 @@ typedef enum {
     DRIFT_CMD_GET_LANE,
     DRIFT_CMD_SET_LANE_STEPS,
     DRIFT_CMD_CLEAR_LANE,
+    DRIFT_CMD_GET_TEXTURE_LANE,
+    DRIFT_CMD_SET_TEXTURE_STEPS,
+    DRIFT_CMD_CLEAR_TEXTURE_LANE,
 } drift_command_kind_t;
 
 typedef struct {
@@ -230,6 +267,28 @@ typedef struct {
     uint8_t lane_step;
     uint8_t lane_notes;
     uint16_t lane_reserved;
+    uint16_t texture_level_q15;
+    uint16_t texture_width_q15;
+    uint16_t texture_fx_send_q15;
+    uint8_t texture_color;
+    uint8_t texture_filter_mode;
+    uint8_t texture_filter_routing;
+    uint8_t texture_reserved0;
+    uint16_t texture_cutoff_hz;
+    int16_t texture_resonance_q15;
+    int16_t texture_decorrelation_q15;
+    int16_t texture_dust_density_q15;
+    int16_t texture_dust_level_q15;
+    int16_t texture_am_depth_q15;
+    uint16_t texture_am_rate_millihz;
+    uint8_t texture_flags;
+    uint8_t texture_lane_enabled[2];
+    uint8_t texture_lane_length[2];
+    uint8_t texture_lane_division[2];
+    uint8_t texture_lane_direction[2];
+    uint8_t texture_lane_step[2];
+    uint8_t texture_lane_flags[2];
+    uint8_t texture_reserved[3];
 } drift_state_t;
 
 typedef struct {
@@ -289,6 +348,18 @@ size_t drift_protocol_encode_set_lane_steps(uint8_t seq, uint8_t lane,
                                             uint8_t *out, size_t capacity);
 size_t drift_protocol_encode_clear_lane(uint8_t seq, uint8_t lane,
                                         uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_get_texture_lane(uint8_t seq, uint8_t lane,
+                                              uint8_t start, uint8_t count,
+                                              uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_texture_lane_data(
+    uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
+    const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_set_texture_steps(
+    uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
+    const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_clear_texture_lane(uint8_t seq, uint8_t lane,
+                                                uint8_t *out,
+                                                size_t capacity);
 size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,
                                          size_t capacity);
 size_t drift_protocol_encode_ack(uint8_t seq, uint8_t acked_opcode,

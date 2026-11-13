@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 6,
+    schema: 7,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -100,6 +100,26 @@ function sampleState(overrides = {}) {
     laneStep: 7,
     laneNotes: 3,
     laneReserved: 0,
+    textureLevel: 24000,
+    textureWidth: 20000,
+    textureFxSend: 12000,
+    textureColor: 2,
+    textureFilterMode: 1,
+    textureFilterRouting: 1,
+    textureCutoffHz: 2400,
+    textureResonance: 16000,
+    textureDecorrelation: 22000,
+    textureDustDensity: 9000,
+    textureDustLevel: 14000,
+    textureAmDepth: 8000,
+    textureAmRateMillihz: 250,
+    textureFlags: Core.TEXTURE_FLAGS.GATE | Core.TEXTURE_FLAGS.ACTIVE,
+    textureLaneEnabled: [1, 0],
+    textureLaneLength: [16, 8],
+    textureLaneDivision: [5, 3],
+    textureLaneDirection: [0, 2],
+    textureLaneStep: [3, 1],
+    textureLaneFlags: [Core.TEXTURE_STEP.GATE, Core.TEXTURE_STEP.BURST],
     ...overrides,
   };
 }
@@ -305,6 +325,64 @@ test("lane chunks encode steps and settings", async () => {
   assert.equal(Core.directionName(1), "Reverse");
 });
 
+test("texture lanes encode steps and settings", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const lanes = [];
+  client.handlers.onTextureLane = (lane) => lanes.push(lane);
+
+  await client.getTextureLane(1, 8, 4);
+  assert.equal(transport.frames[0].opcode, Core.OP.GET_TEXTURE_LANE);
+  assert.deepEqual(Array.from(transport.frames[0].payload), [1, 8, 4]);
+
+  const steps = [
+    { flags: Core.TEXTURE_STEP.GATE, velocity: 100, cutoff: 64,
+      resonance: 48, burst: 14, hold: 64 },
+    { flags: Core.TEXTURE_STEP.BURST | Core.TEXTURE_STEP.FILTER,
+      velocity: 90, cutoff: 80, resonance: 40, burst: 20, hold: 64 },
+    { flags: 0, velocity: 100, cutoff: 64, resonance: 48, burst: 14,
+      hold: 64 },
+    { flags: Core.TEXTURE_STEP.HOLD, velocity: 110, cutoff: 64,
+      resonance: 48, burst: 14, hold: 96 },
+  ];
+  await client.setTextureSteps(0, 8, steps);
+  const set = transport.frames[1];
+  assert.equal(set.opcode, Core.OP.SET_TEXTURE_STEPS);
+  assert.deepEqual(Array.from(set.payload.slice(0, 3)), [0, 8, 4]);
+  assert.deepEqual(Array.from(set.payload.slice(3, 9)),
+    [Core.TEXTURE_STEP.GATE, 100, 64, 48, 14, 64]);
+  assert.deepEqual(Array.from(set.payload.slice(9, 15)),
+    [Core.TEXTURE_STEP.BURST | Core.TEXTURE_STEP.FILTER, 90, 80, 40, 20, 64]);
+
+  await client.setTextureLaneSetting(1, Core.LANE.LENGTH, 8);
+  const setting = payloadView(transport.frames[2].payload);
+  assert.equal(setting.getUint16(0, true),
+    Core.textureLaneParam(1, Core.LANE.LENGTH));
+  assert.equal(setting.getInt32(2, true), 8);
+
+  await client.clearTextureLane(1);
+  assert.equal(transport.frames[3].opcode, Core.OP.CLEAR_TEXTURE_LANE);
+  assert.deepEqual(Array.from(transport.frames[3].payload), [1]);
+
+  const bytes = new Uint8Array(3 + steps.length * Core.TEXTURE_STEP_BYTES);
+  bytes[0] = 1;
+  bytes[1] = 8;
+  bytes[2] = 4;
+  steps.forEach((step, index) => bytes.set(Core.encodeTextureStep(step),
+    3 + index * Core.TEXTURE_STEP_BYTES));
+  transport.emitFrame(Core.OP.TEXTURE_LANE_DATA, 8, bytes);
+  assert.equal(lanes.length, 1);
+  assert.equal(lanes[0].lane, 1);
+  assert.equal(lanes[0].steps[0].flags, Core.TEXTURE_STEP.GATE);
+  assert.equal(lanes[0].steps[1].cutoff, 80);
+  assert.equal(lanes[0].steps[3].hold, 96);
+
+  assert.equal(Core.textureLaneParam(0, Core.LANE.ENABLED), 0x0310);
+  assert.throws(() => client.getTextureLane(2, 0, 4), /texture lane chunk/);
+  assert.throws(() => client.setTextureSteps(0, 0, []), /texture lane steps/);
+  assert.throws(() => Core.encodeTextureStep({ flags: 0x20 }), /0\.\.31/);
+});
+
 test("state frames update diagnostics without polling", () => {
   const transport = mockTransport();
   const states = [];
@@ -343,6 +421,24 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].laneDirection, 2);
   assert.equal(states[0].laneStep, 7);
   assert.equal(states[0].laneNotes, 3);
+  assert.equal(states[0].textureLevel, 24000);
+  assert.equal(states[0].textureWidth, 20000);
+  assert.equal(states[0].textureFxSend, 12000);
+  assert.equal(states[0].textureColor, 2);
+  assert.equal(states[0].textureFilterMode, 1);
+  assert.equal(states[0].textureFilterRouting, 1);
+  assert.equal(states[0].textureCutoffHz, 2400);
+  assert.equal(states[0].textureResonance, 16000);
+  assert.equal(states[0].textureDecorrelation, 22000);
+  assert.equal(states[0].textureDustDensity, 9000);
+  assert.equal(states[0].textureDustLevel, 14000);
+  assert.equal(states[0].textureAmDepth, 8000);
+  assert.equal(states[0].textureAmRateMillihz, 250);
+  assert.equal(states[0].textureFlags, Core.TEXTURE_FLAGS.GATE |
+    Core.TEXTURE_FLAGS.ACTIVE);
+  assert.deepEqual(Array.from(states[0].textureLaneEnabled), [1, 0]);
+  assert.deepEqual(Array.from(states[0].textureLaneLength), [16, 8]);
+  assert.deepEqual(Array.from(states[0].textureLaneStep), [3, 1]);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {
@@ -398,6 +494,9 @@ test("diagnostics formatting reports health and faults", () => {
   assert.equal(byLabel.get("Pattern").value, "8/32");
   assert.equal(byLabel.get("Division").value, "1/16");
   assert.equal(byLabel.get("Direction").value, "Ping-pong");
+  assert.equal(byLabel.get("Colour").value, "Brown");
+  assert.equal(byLabel.get("Filter").value, "BP parallel");
+  assert.equal(byLabel.get("Lane 1").value, "on, 4/16");
   assert.equal(byLabel.get("Underruns").value, "2");
   assert.equal(byLabel.get("Underruns").bad, true);
   assert.equal(byLabel.get("Queue overflows").value, "1");

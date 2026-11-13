@@ -357,6 +357,46 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             if (value < -100 || value > 100) {
                 return DRIFT_RESULT_RANGE;
             }
+        } else if (param == DRIFT_PARAM_TEXTURE_LEVEL ||
+                   param == DRIFT_PARAM_TEXTURE_WIDTH ||
+                   param == DRIFT_PARAM_TEXTURE_FX_SEND ||
+                   param == DRIFT_PARAM_TEXTURE_RESONANCE ||
+                   param == DRIFT_PARAM_TEXTURE_DECORRELATION ||
+                   param == DRIFT_PARAM_TEXTURE_DUST_DENSITY ||
+                   param == DRIFT_PARAM_TEXTURE_DUST_LEVEL ||
+                   param == DRIFT_PARAM_TEXTURE_AM_DEPTH) {
+            if (value < 0 || value > 32767) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_TEXTURE_COLOR ||
+                   param == DRIFT_PARAM_TEXTURE_FILTER_MODE) {
+            if (value < 0 || value > 2) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_TEXTURE_FILTER_ROUTING) {
+            if (value < 0 || value > 1) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_TEXTURE_GATE) {
+            if (value < 0 || value > 127) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_TEXTURE_CUTOFF_HZ) {
+            if (value < 20 || value > 18000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_TEXTURE_AM_RATE_MILLIHZ) {
+            if (value < 10 || value > 5000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_TEXTURE_BURST) {
+            if (value < 0 || value > 127) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_TEXTURE_BURST_MS) {
+            if (value < 10 || value > 2000) {
+                return DRIFT_RESULT_RANGE;
+            }
         } else {
             return DRIFT_RESULT_UNSUPPORTED;
         }
@@ -480,6 +520,69 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
         command->lane = frame->payload[0];
         return DRIFT_RESULT_OK;
     }
+    if (frame->opcode == DRIFT_OP_GET_TEXTURE_LANE) {
+        if (frame->payload_len != 3u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint8_t lane = frame->payload[0];
+        uint8_t start = frame->payload[1];
+        uint8_t count = frame->payload[2];
+        if (lane >= DRIFT_TEXTURE_LANE_COUNT || count < 1u ||
+            count > DRIFT_TEXTURE_MAX_CHUNK ||
+            (uint16_t)start + count > 64u) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_GET_TEXTURE_LANE;
+        command->seq = frame->seq;
+        command->lane = lane;
+        command->start = start;
+        command->count = count;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_SET_TEXTURE_STEPS) {
+        if (frame->payload_len < 9u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint8_t lane = frame->payload[0];
+        uint8_t start = frame->payload[1];
+        uint8_t count = frame->payload[2];
+        uint16_t steps_len = (uint16_t)count * DRIFT_TEXTURE_STEP_BYTES;
+        if (lane >= DRIFT_TEXTURE_LANE_COUNT || count < 1u ||
+            count > DRIFT_TEXTURE_MAX_CHUNK ||
+            (uint16_t)start + count > 64u ||
+            frame->payload_len != 3u + steps_len) {
+            return DRIFT_RESULT_RANGE;
+        }
+        const uint8_t *steps = frame->payload + 3;
+        for (uint8_t i = 0u; i < count; ++i) {
+            const uint8_t *step = steps + (uint16_t)i * DRIFT_TEXTURE_STEP_BYTES;
+            if ((step[0] & (uint8_t)~0x1fu) != 0u || step[1] == 0u ||
+                step[1] > 127u || step[2] > 127u || step[3] > 127u ||
+                step[4] > 127u || step[5] > 127u) {
+                return DRIFT_RESULT_RANGE;
+            }
+        }
+        command->kind = DRIFT_CMD_SET_TEXTURE_STEPS;
+        command->seq = frame->seq;
+        command->lane = lane;
+        command->start = start;
+        command->count = count;
+        command->data_len = steps_len;
+        memcpy(command->data, steps, steps_len);
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_CLEAR_TEXTURE_LANE) {
+        if (frame->payload_len != 1u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        if (frame->payload[0] >= DRIFT_TEXTURE_LANE_COUNT) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_CLEAR_TEXTURE_LANE;
+        command->seq = frame->seq;
+        command->lane = frame->payload[0];
+        return DRIFT_RESULT_OK;
+    }
     return DRIFT_RESULT_UNSUPPORTED;
 }
 
@@ -599,6 +702,57 @@ size_t drift_protocol_encode_clear_lane(uint8_t seq, uint8_t lane,
                                  capacity);
 }
 
+size_t drift_protocol_encode_get_texture_lane(uint8_t seq, uint8_t lane,
+                                              uint8_t start, uint8_t count,
+                                              uint8_t *out, size_t capacity)
+{
+    uint8_t payload[3] = {lane, start, count};
+    return drift_protocol_encode(DRIFT_OP_GET_TEXTURE_LANE, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_texture_lane_data(
+    uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
+    const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity)
+{
+    if (!steps || count < 1u || count > DRIFT_TEXTURE_MAX_CHUNK ||
+        steps_len != (uint16_t)count * DRIFT_TEXTURE_STEP_BYTES) {
+        return 0u;
+    }
+    uint8_t payload[3u + DRIFT_TEXTURE_MAX_CHUNK * DRIFT_TEXTURE_STEP_BYTES];
+    payload[0] = lane;
+    payload[1] = start;
+    payload[2] = count;
+    memcpy(payload + 3, steps, steps_len);
+    return drift_protocol_encode(DRIFT_OP_TEXTURE_LANE_DATA, seq, payload,
+                                 3u + steps_len, out, capacity);
+}
+
+size_t drift_protocol_encode_set_texture_steps(
+    uint8_t seq, uint8_t lane, uint8_t start, uint8_t count,
+    const uint8_t *steps, uint16_t steps_len, uint8_t *out, size_t capacity)
+{
+    if (!steps || count < 1u || count > DRIFT_TEXTURE_MAX_CHUNK ||
+        steps_len != (uint16_t)count * DRIFT_TEXTURE_STEP_BYTES) {
+        return 0u;
+    }
+    uint8_t payload[3u + DRIFT_TEXTURE_MAX_CHUNK * DRIFT_TEXTURE_STEP_BYTES];
+    payload[0] = lane;
+    payload[1] = start;
+    payload[2] = count;
+    memcpy(payload + 3, steps, steps_len);
+    return drift_protocol_encode(DRIFT_OP_SET_TEXTURE_STEPS, seq, payload,
+                                 3u + steps_len, out, capacity);
+}
+
+size_t drift_protocol_encode_clear_texture_lane(uint8_t seq, uint8_t lane,
+                                                uint8_t *out,
+                                                size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_CLEAR_TEXTURE_LANE, seq, &lane, 1u,
+                                 out, capacity);
+}
+
 size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,
                                          size_t capacity)
 {
@@ -707,6 +861,36 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     out[147] = state->lane_step;
     out[148] = state->lane_notes;
     put_u16(out + 149, state->lane_reserved);
+    put_u16(out + 168, state->texture_level_q15);
+    put_u16(out + 170, state->texture_width_q15);
+    put_u16(out + 172, state->texture_fx_send_q15);
+    out[174] = state->texture_color;
+    out[175] = state->texture_filter_mode;
+    out[176] = state->texture_filter_routing;
+    out[177] = state->texture_reserved0;
+    put_u16(out + 178, state->texture_cutoff_hz);
+    put_u16(out + 180, (uint16_t)state->texture_resonance_q15);
+    put_u16(out + 182, (uint16_t)state->texture_decorrelation_q15);
+    put_u16(out + 184, (uint16_t)state->texture_dust_density_q15);
+    put_u16(out + 186, (uint16_t)state->texture_dust_level_q15);
+    put_u16(out + 188, (uint16_t)state->texture_am_depth_q15);
+    put_u16(out + 190, state->texture_am_rate_millihz);
+    out[192] = state->texture_flags;
+    out[193] = state->texture_lane_enabled[0];
+    out[194] = state->texture_lane_length[0];
+    out[195] = state->texture_lane_division[0];
+    out[196] = state->texture_lane_direction[0];
+    out[197] = state->texture_lane_step[0];
+    out[198] = state->texture_lane_flags[0];
+    out[199] = state->texture_lane_enabled[1];
+    out[200] = state->texture_lane_length[1];
+    out[201] = state->texture_lane_division[1];
+    out[202] = state->texture_lane_direction[1];
+    out[203] = state->texture_lane_step[1];
+    out[204] = state->texture_lane_flags[1];
+    out[205] = state->texture_reserved[0];
+    out[206] = state->texture_reserved[1];
+    out[207] = state->texture_reserved[2];
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -794,6 +978,36 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     state->lane_step = payload[147];
     state->lane_notes = payload[148];
     state->lane_reserved = get_u16(payload + 149);
+    state->texture_level_q15 = get_u16(payload + 168);
+    state->texture_width_q15 = get_u16(payload + 170);
+    state->texture_fx_send_q15 = get_u16(payload + 172);
+    state->texture_color = payload[174];
+    state->texture_filter_mode = payload[175];
+    state->texture_filter_routing = payload[176];
+    state->texture_reserved0 = payload[177];
+    state->texture_cutoff_hz = get_u16(payload + 178);
+    state->texture_resonance_q15 = (int16_t)get_u16(payload + 180);
+    state->texture_decorrelation_q15 = (int16_t)get_u16(payload + 182);
+    state->texture_dust_density_q15 = (int16_t)get_u16(payload + 184);
+    state->texture_dust_level_q15 = (int16_t)get_u16(payload + 186);
+    state->texture_am_depth_q15 = (int16_t)get_u16(payload + 188);
+    state->texture_am_rate_millihz = get_u16(payload + 190);
+    state->texture_flags = payload[192];
+    state->texture_lane_enabled[0] = payload[193];
+    state->texture_lane_length[0] = payload[194];
+    state->texture_lane_division[0] = payload[195];
+    state->texture_lane_direction[0] = payload[196];
+    state->texture_lane_step[0] = payload[197];
+    state->texture_lane_flags[0] = payload[198];
+    state->texture_lane_enabled[1] = payload[199];
+    state->texture_lane_length[1] = payload[200];
+    state->texture_lane_division[1] = payload[201];
+    state->texture_lane_direction[1] = payload[202];
+    state->texture_lane_step[1] = payload[203];
+    state->texture_lane_flags[1] = payload[204];
+    state->texture_reserved[0] = payload[205];
+    state->texture_reserved[1] = payload[206];
+    state->texture_reserved[2] = payload[207];
     return true;
 }
 

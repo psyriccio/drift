@@ -353,7 +353,7 @@ static void test_harmonic_params(void)
 static void test_state_roundtrip(void)
 {
     drift_state_t state = {
-        .schema = 6u,
+        .schema = 7u,
         .bpm = 137u,
         .metronome_level_q15 = 20000u,
         .flags = DRIFT_STATE_FLAG_PLAYING | DRIFT_STATE_FLAG_TONE |
@@ -432,6 +432,28 @@ static void test_state_roundtrip(void)
         .lane_step = 7u,
         .lane_notes = 3u,
         .lane_reserved = 0u,
+        .texture_level_q15 = 24000u,
+        .texture_width_q15 = 20000u,
+        .texture_fx_send_q15 = 12000u,
+        .texture_color = 2u,
+        .texture_filter_mode = 1u,
+        .texture_filter_routing = 1u,
+        .texture_cutoff_hz = 2400u,
+        .texture_resonance_q15 = 16000,
+        .texture_decorrelation_q15 = 22000,
+        .texture_dust_density_q15 = 9000,
+        .texture_dust_level_q15 = 14000,
+        .texture_am_depth_q15 = 8000,
+        .texture_am_rate_millihz = 250u,
+        .texture_flags = DRIFT_TEXTURE_FLAG_GATE |
+                         DRIFT_TEXTURE_FLAG_ACTIVE,
+        .texture_lane_enabled = {1u, 0u},
+        .texture_lane_length = {16u, 8u},
+        .texture_lane_division = {5u, 3u},
+        .texture_lane_direction = {0u, 2u},
+        .texture_lane_step = {3u, 1u},
+        .texture_lane_flags = {DRIFT_TEXTURE_FLAG_GATE,
+                               DRIFT_TEXTURE_FLAG_BURST},
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -517,6 +539,35 @@ static void test_state_roundtrip(void)
     CHECK(decoded.lane_direction == state.lane_direction);
     CHECK(decoded.lane_step == state.lane_step);
     CHECK(decoded.lane_notes == state.lane_notes);
+    CHECK(decoded.texture_level_q15 == state.texture_level_q15);
+    CHECK(decoded.texture_width_q15 == state.texture_width_q15);
+    CHECK(decoded.texture_fx_send_q15 == state.texture_fx_send_q15);
+    CHECK(decoded.texture_color == state.texture_color);
+    CHECK(decoded.texture_filter_mode == state.texture_filter_mode);
+    CHECK(decoded.texture_filter_routing == state.texture_filter_routing);
+    CHECK(decoded.texture_cutoff_hz == state.texture_cutoff_hz);
+    CHECK(decoded.texture_resonance_q15 == state.texture_resonance_q15);
+    CHECK(decoded.texture_decorrelation_q15 ==
+          state.texture_decorrelation_q15);
+    CHECK(decoded.texture_dust_density_q15 ==
+          state.texture_dust_density_q15);
+    CHECK(decoded.texture_dust_level_q15 == state.texture_dust_level_q15);
+    CHECK(decoded.texture_am_depth_q15 == state.texture_am_depth_q15);
+    CHECK(decoded.texture_am_rate_millihz == state.texture_am_rate_millihz);
+    CHECK(decoded.texture_flags == state.texture_flags);
+    for (uint8_t i = 0u; i < 2u; ++i) {
+        CHECK(decoded.texture_lane_enabled[i] ==
+              state.texture_lane_enabled[i]);
+        CHECK(decoded.texture_lane_length[i] ==
+              state.texture_lane_length[i]);
+        CHECK(decoded.texture_lane_division[i] ==
+              state.texture_lane_division[i]);
+        CHECK(decoded.texture_lane_direction[i] ==
+              state.texture_lane_direction[i]);
+        CHECK(decoded.texture_lane_step[i] == state.texture_lane_step[i]);
+        CHECK(decoded.texture_lane_flags[i] ==
+              state.texture_lane_flags[i]);
+    }
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
@@ -613,6 +664,105 @@ static void test_lane_commands(void)
           DRIFT_RESULT_RANGE);
 }
 
+static void test_texture_commands(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+
+    size_t len = drift_protocol_encode_get_texture_lane(31u, 1u, 20u, 4u,
+                                                        buffer,
+                                                        sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_GET_TEXTURE_LANE);
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_GET_TEXTURE_LANE);
+    CHECK(command.lane == 1u);
+    CHECK(command.start == 20u);
+    CHECK(command.count == 4u);
+
+    uint8_t steps[4u * DRIFT_TEXTURE_STEP_BYTES] = {
+        DRIFT_TEXTURE_STEP_GATE, 100u, 64u, 48u, 14u, 64u,
+        DRIFT_TEXTURE_STEP_BURST | DRIFT_TEXTURE_STEP_FILTER,
+        90u, 80u, 40u, 20u, 64u,
+        0u, 100u, 64u, 48u, 14u, 64u,
+        DRIFT_TEXTURE_STEP_HOLD, 110u, 64u, 48u, 14u, 96u,
+    };
+    len = drift_protocol_encode_set_texture_steps(32u, 0u, 8u, 4u, steps,
+                                                  sizeof(steps), buffer,
+                                                  sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_SET_TEXTURE_STEPS);
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SET_TEXTURE_STEPS);
+    CHECK(command.lane == 0u);
+    CHECK(command.start == 8u);
+    CHECK(command.count == 4u);
+    CHECK(command.data_len == sizeof(steps));
+    CHECK(command.data[0] == DRIFT_TEXTURE_STEP_GATE);
+    CHECK(command.data[6] ==
+          (DRIFT_TEXTURE_STEP_BURST | DRIFT_TEXTURE_STEP_FILTER));
+
+    len = drift_protocol_encode_texture_lane_data(33u, 1u, 8u, 4u, steps,
+                                                  sizeof(steps), buffer,
+                                                  sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_TEXTURE_LANE_DATA);
+    CHECK(frame.payload_len == 3u + sizeof(steps));
+
+    len = drift_protocol_encode_clear_texture_lane(34u, 1u, buffer,
+                                                   sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_CLEAR_TEXTURE_LANE);
+    CHECK(command.lane == 1u);
+
+    len = drift_protocol_encode_get_texture_lane(35u, 2u, 0u, 4u, buffer,
+                                                 sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_texture_steps(36u, 0u, 0u, 1u, steps,
+                                                  DRIFT_TEXTURE_STEP_BYTES,
+                                                  buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    steps[0] = 0x80u;
+    len = drift_protocol_encode_set_texture_steps(37u, 0u, 0u, 1u, steps,
+                                                  DRIFT_TEXTURE_STEP_BYTES,
+                                                  buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(38u, DRIFT_PARAM_TEXTURE_LEVEL,
+                                          32767, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.param == DRIFT_PARAM_TEXTURE_LEVEL);
+
+    len = drift_protocol_encode_set_param(39u, DRIFT_PARAM_TEXTURE_GATE,
+                                          128, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(
+        40u, DRIFT_PARAM_TEXTURE_AM_RATE_MILLIHZ, 5001, buffer,
+        sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+}
+
 static void test_hello_and_ack(void)
 {
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
@@ -623,7 +773,9 @@ static void test_hello_and_ack(void)
     CHECK(frame.opcode == DRIFT_OP_HELLO_REPLY);
     CHECK(frame.payload_len == 12u);
     CHECK(frame.payload[0] == DRIFT_PROTOCOL_VERSION);
-    CHECK(frame.payload[10] == DRIFT_PROTOCOL_MAX_PAYLOAD);
+    CHECK((uint16_t)(frame.payload[10] |
+                     ((uint16_t)frame.payload[11] << 8)) ==
+          DRIFT_PROTOCOL_MAX_PAYLOAD);
 
     len = drift_protocol_encode_ack(6u, DRIFT_OP_SET_TRANSPORT,
                                     DRIFT_RESULT_OK, buffer, sizeof(buffer));
@@ -662,6 +814,7 @@ int main(void)
     test_harmonic_params();
     test_state_roundtrip();
     test_lane_commands();
+    test_texture_commands();
     test_hello_and_ack();
     test_state_chunk();
 

@@ -20,6 +20,7 @@ add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/oscillator.c"
     "${DRIFT_AUDIO_DIR}/sequencer.c"
     "${DRIFT_AUDIO_DIR}/svf.c"
+    "${DRIFT_AUDIO_DIR}/texture.c"
     "${DRIFT_AUDIO_DIR}/tone.c"
     "${DRIFT_AUDIO_DIR}/transport.c")
 target_include_directories(drift_audio PUBLIC "${DRIFT_FIRMWARE_DIR}/src")
@@ -89,6 +90,22 @@ else()
     target_compile_options(drift_filter_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 
+add_executable(drift_texture_tests test_texture.c)
+target_link_libraries(drift_texture_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_texture_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_texture_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_executable(drift_texture_render render_texture.c)
+target_link_libraries(drift_texture_render PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_texture_render PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_texture_render PRIVATE -Wall -Wextra -Werror)
+endif()
+
 add_executable(drift_drone_render render_drone.c)
 target_link_libraries(drift_drone_render PRIVATE drift_audio)
 if(MSVC)
@@ -144,3 +161,4 @@ add_test(NAME harmonic_field COMMAND drift_field_tests)
 add_test(NAME harmonic_performer COMMAND drift_performer_tests)
 add_test(NAME resonant_filter COMMAND drift_filter_tests)
 add_test(NAME ble_midi COMMAND drift_midi_tests)
+add_test(NAME texture_engine COMMAND drift_texture_tests)

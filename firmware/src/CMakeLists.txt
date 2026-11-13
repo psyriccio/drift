@@ -12,6 +12,7 @@ idf_component_register(
         "audio/oscillator.c"
     "audio/sequencer.c"
         "audio/svf.c"
+        "audio/texture.c"
         "audio/tone.c"
         "audio/transport.c"
         "control/ble_control.c"
