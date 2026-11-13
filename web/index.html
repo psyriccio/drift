@@ -74,6 +74,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 .note-pads { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .note-pads button { padding: 11px 4px; font-size: 12px; font-weight: 650; }
 .note-pads button.active { border-color: var(--accent-2); background: #31264a; outline: 2px solid var(--accent-2); }
+.step-grid {
+  display: grid; grid-template-columns: repeat(16, minmax(42px, 1fr)); gap: 4px;
+  overflow-x: auto; padding-bottom: 5px;
+}
+.step-grid button {
+  min-width: 42px; min-height: 44px; padding: 5px 2px; font-size: 10px;
+  line-height: 1.25; border-radius: 8px; white-space: pre-line;
+}
+.step-grid button.has-notes { border-color: #4d7d68; background: #17251f; }
+.step-grid button.current { outline: 2px solid var(--accent); outline-offset: 1px; }
 .inline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .hint { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 10px 0 0; }
 .toggle { display: inline-flex; align-items: center; gap: 9px; user-select: none; }
@@ -123,6 +133,60 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       <div class="transport">
         <button id="play" disabled>Play</button>
         <button id="stop" disabled>Stop</button>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Harmonic sequencer lane</label>
+          <output id="lanePosition">1 / 16</output>
+        </div>
+        <div class="inline">
+          <label class="toggle"><input id="laneEnabled" type="checkbox" checked disabled> Enabled</label>
+          <label class="toggle">Length <input id="laneLength" type="number" min="1" max="64" step="1" value="16" disabled></label>
+          <label class="toggle">Division
+            <select id="laneDivision" disabled>
+              <option value="0">1/1</option>
+              <option value="1">1/2</option>
+              <option value="2">1/4</option>
+              <option value="3">1/8</option>
+              <option value="4">1/8T</option>
+              <option value="5" selected>1/16</option>
+              <option value="6">1/16T</option>
+              <option value="7">1/32</option>
+            </select>
+          </label>
+          <label class="toggle">Direction
+            <select id="laneDirection" disabled>
+              <option value="0" selected>Forward</option>
+              <option value="1">Reverse</option>
+              <option value="2">Ping-pong</option>
+            </select>
+          </label>
+        </div>
+        <div id="laneSteps" class="step-grid" style="margin-top:10px"></div>
+        <div class="inline" style="margin-top:8px">
+          <label class="toggle">Step
+            <select id="stepIndex" disabled></select>
+          </label>
+          <label class="toggle">Octave
+            <select id="stepOctave" disabled>
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <label class="toggle">Velocity
+            <input id="stepVelocity" type="number" min="1" max="127" step="1" value="100" disabled>
+          </label>
+        </div>
+        <div id="stepNotes" class="note-pads" style="margin-top:8px"></div>
+        <div class="inline" style="margin-top:8px">
+          <button id="stepClear" disabled>Clear step</button>
+          <button id="stepAudition" disabled>Audition step</button>
+          <button id="laneClear" class="danger" disabled>Clear lane</button>
+        </div>
+        <p class="hint">Click a step, then toggle up to four notes for a chord. Empty steps are rests. Playback follows the global transport and the current Harmonic field.</p>
       </div>
 
       <div class="control">
@@ -428,11 +492,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 5;
+  const VERSION = 6;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 192;
-  const STATE_SIZE = 160;
+  const STATE_SIZE = 168;
   const SAMPLE_RATE = 44100;
 
   const OP = Object.freeze({
@@ -444,10 +508,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     NOTE_OFF: 0x13,
     ALL_NOTES_OFF: 0x14,
     PITCH_BEND: 0x15,
+    GET_LANE: 0x16,
+    SET_LANE_STEPS: 0x17,
+    CLEAR_LANE: 0x18,
     HELLO_REPLY: 0x80,
     ACK: 0x81,
     STATE: 0x82,
     STATE_CHUNK: 0x83,
+    LANE_DATA: 0x84,
   });
 
   const PARAM = Object.freeze({
@@ -505,6 +573,33 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ACTIVE: 0x02,
     SUSTAIN: 0x04,
   });
+
+  const LANE = Object.freeze({
+    ENABLED: 0,
+    LENGTH: 1,
+    DIVISION: 2,
+    DIRECTION: 3,
+  });
+  const LANE_BASE = 0x0300;
+  const LANE_STRIDE = 0x10;
+  const LANE_COUNT = 8;
+  const LANE_MAX_STEPS = 64;
+  const LANE_MAX_CHUNK = 16;
+  const LANE_STEP_BYTES = 6;
+  const DIVISION_NAMES = Object.freeze([
+    "1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32",
+  ]);
+  const DIRECTION_NAMES = Object.freeze(["Forward", "Reverse", "Ping-pong"]);
+
+  function laneParam(lane, field) {
+    if (!Number.isInteger(lane) || lane < 0 || lane >= LANE_COUNT) {
+      throw new RangeError("lane must be 0..7");
+    }
+    if (!Number.isInteger(field) || field < LANE.ENABLED || field > LANE.DIRECTION) {
+      throw new RangeError("lane field must be 0..3");
+    }
+    return LANE_BASE + lane * LANE_STRIDE + field;
+  }
 
   const SERVICE = "44524946-5403-4a11-8a2b-445249465403";
   const COMMAND = "44524946-5404-4a11-8a2b-445249465403";
@@ -704,6 +799,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     view.setUint8(139, state.harmonicRangeLow ?? 36);
     view.setUint8(140, state.harmonicRangeHigh ?? 96);
     writeU16(view, 141, state.harmonicUserScale ?? 0x0ab5);
+    view.setUint8(143, state.laneEnabled ?? 0);
+    view.setUint8(144, state.laneLength ?? 16);
+    view.setUint8(145, state.laneDivision ?? 5);
+    view.setUint8(146, state.laneDirection ?? 0);
+    view.setUint8(147, state.laneStep ?? 0);
+    view.setUint8(148, state.laneNotes ?? 0);
+    writeU16(view, 149, state.laneReserved ?? 0);
     return new Uint8Array(buffer);
   }
 
@@ -784,6 +886,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       harmonicRangeLow: view.getUint8(139),
       harmonicRangeHigh: view.getUint8(140),
       harmonicUserScale: view.getUint16(141, true),
+      laneEnabled: view.getUint8(143),
+      laneLength: view.getUint8(144),
+      laneDivision: view.getUint8(145),
+      laneDirection: view.getUint8(146),
+      laneStep: view.getUint8(147),
+      laneNotes: view.getUint8(148),
+      laneReserved: view.getUint16(149, true),
     };
   }
 
@@ -910,6 +1019,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         }
         return;
       }
+      if (frame.opcode === OP.LANE_DATA) {
+        const lane = this.decodeLaneData(frame.payload);
+        if (lane && this.handlers.onLane) {
+          this.handlers.onLane(lane);
+        }
+        return;
+      }
       if (frame.opcode === OP.ACK && this.handlers.onAck) {
         this.handlers.onAck({ opcode: frame.payload[0], result: frame.payload[1] });
       }
@@ -961,6 +1077,70 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       return this.send(encodeFrame(OP.SET_PARAM, this.nextSeq(), payload));
     }
 
+    decodeLaneData(payload) {
+      if (!payload || payload.length < 9) {
+        return null;
+      }
+      const lane = payload[0];
+      const start = payload[1];
+      const count = payload[2];
+      if (lane >= LANE_COUNT || count < 1 || count > LANE_MAX_CHUNK ||
+          start + count > LANE_MAX_STEPS ||
+          payload.length !== 3 + count * LANE_STEP_BYTES) {
+        return null;
+      }
+      const steps = [];
+      for (let index = 0; index < count; index += 1) {
+        const offset = 3 + index * LANE_STEP_BYTES;
+        steps.push(decodeLaneStep(payload, offset));
+      }
+      return { lane, start, count, steps };
+    }
+
+    setLaneSetting(lane, field, value) {
+      return this.setParam(laneParam(lane, field), value);
+    }
+
+    getLane(lane = 0, start = 0, count = 16) {
+      const l = Math.round(Number(lane));
+      const s = Math.round(Number(start));
+      const c = Math.round(Number(count));
+      if (!Number.isInteger(l) || l < 0 || l >= LANE_COUNT ||
+          !Number.isInteger(s) || s < 0 || !Number.isInteger(c) ||
+          c < 1 || c > LANE_MAX_CHUNK || s + c > LANE_MAX_STEPS) {
+        throw new RangeError("invalid lane chunk");
+      }
+      return this.send(encodeFrame(OP.GET_LANE, this.nextSeq(),
+        Uint8Array.of(l, s, c)));
+    }
+
+    setLaneSteps(lane, start, steps) {
+      const l = Math.round(Number(lane));
+      const s = Math.round(Number(start));
+      if (!Number.isInteger(l) || l < 0 || l >= LANE_COUNT ||
+          !Number.isInteger(s) || s < 0 || !Array.isArray(steps) ||
+          steps.length < 1 || steps.length > LANE_MAX_CHUNK ||
+          s + steps.length > LANE_MAX_STEPS) {
+        throw new RangeError("invalid lane steps");
+      }
+      const payload = new Uint8Array(3 + steps.length * LANE_STEP_BYTES);
+      payload[0] = l;
+      payload[1] = s;
+      payload[2] = steps.length;
+      for (let index = 0; index < steps.length; index += 1) {
+        payload.set(encodeLaneStep(steps[index]), 3 + index * LANE_STEP_BYTES);
+      }
+      return this.send(encodeFrame(OP.SET_LANE_STEPS, this.nextSeq(), payload));
+    }
+
+    clearLane(lane = 0) {
+      const l = Math.round(Number(lane));
+      if (!Number.isInteger(l) || l < 0 || l >= LANE_COUNT) {
+        throw new RangeError("lane must be 0..7");
+      }
+      return this.send(encodeFrame(OP.CLEAR_LANE, this.nextSeq(), Uint8Array.of(l)));
+    }
+
     setParam(param, value) {
       const payload = new Uint8Array(6);
       const view = new DataView(payload.buffer);
@@ -996,6 +1176,54 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       new DataView(payload.buffer).setInt16(0, bend, true);
       return this.send(encodeFrame(OP.PITCH_BEND, this.nextSeq(), payload));
     }
+  }
+
+  function encodeLaneStep(step) {
+    const input = step && Array.isArray(step.notes) ? step.notes : [];
+    const notes = [];
+    for (const value of input) {
+      const note = Math.round(Number(value));
+      if (!Number.isInteger(note) || note < 0 || note > 127) {
+        throw new RangeError("lane notes must be 0..127");
+      }
+      if (!notes.includes(note) && notes.length < 4) {
+        notes.push(note);
+      }
+    }
+    notes.sort((a, b) => a - b);
+    const velocity = Math.round(Number(step?.velocity ?? 100));
+    if (!Number.isInteger(velocity) || velocity < 1 || velocity > 127) {
+      throw new RangeError("lane velocity must be 1..127");
+    }
+    const out = new Uint8Array(LANE_STEP_BYTES);
+    out.fill(0xff, 0, 4);
+    for (let index = 0; index < notes.length; index += 1) {
+      out[index] = notes[index];
+    }
+    out[4] = velocity;
+    return out;
+  }
+
+  function decodeLaneStep(bytes, offset = 0) {
+    if (!bytes || offset < 0 || offset + LANE_STEP_BYTES > bytes.length) {
+      throw new RangeError("invalid lane step bytes");
+    }
+    const notes = [];
+    for (let index = 0; index < 4; index += 1) {
+      const note = bytes[offset + index];
+      if (note !== 0xff && note <= 127) {
+        notes.push(note);
+      }
+    }
+    return { notes, velocity: bytes[offset + 4] || 100, flags: bytes[offset + 5] };
+  }
+
+  function divisionName(division) {
+    return DIVISION_NAMES[division] || DIVISION_NAMES[5];
+  }
+
+  function directionName(direction) {
+    return DIRECTION_NAMES[direction] || DIRECTION_NAMES[0];
   }
 
   function formatDuration(seconds) {
@@ -1106,6 +1334,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         ],
       },
       {
+        title: "Sequencer",
+        rows: [
+          { label: "Lane", value: state.laneEnabled ? "Enabled" : "Disabled" },
+          { label: "Pattern", value: `${state.laneStep + 1}/${state.laneLength}` },
+          { label: "Division", value: divisionName(state.laneDivision) },
+          { label: "Direction", value: directionName(state.laneDirection) },
+          { label: "Chord", value: String(state.laneNotes) + (state.laneNotes === 1 ? " note" : " notes") },
+        ],
+      },
+      {
         title: "Audio clock",
         rows: [
           { label: "Running for", value: clock },
@@ -1170,6 +1408,17 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     waveName,
     ratioName,
     scaleName,
+    laneParam,
+    encodeLaneStep,
+    decodeLaneStep,
+    divisionName,
+    directionName,
+    LANE,
+    LANE_COUNT,
+    LANE_MAX_STEPS,
+    LANE_MAX_CHUNK,
+    DIVISION_NAMES,
+    DIRECTION_NAMES,
   });
 })(globalThis);
 </script>
@@ -1187,6 +1436,19 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     disconnect: document.getElementById("disconnect"),
     play: document.getElementById("play"),
     stop: document.getElementById("stop"),
+    lanePosition: document.getElementById("lanePosition"),
+    laneEnabled: document.getElementById("laneEnabled"),
+    laneLength: document.getElementById("laneLength"),
+    laneDivision: document.getElementById("laneDivision"),
+    laneDirection: document.getElementById("laneDirection"),
+    laneSteps: document.getElementById("laneSteps"),
+    stepIndex: document.getElementById("stepIndex"),
+    stepOctave: document.getElementById("stepOctave"),
+    stepVelocity: document.getElementById("stepVelocity"),
+    stepNotes: document.getElementById("stepNotes"),
+    stepClear: document.getElementById("stepClear"),
+    stepAudition: document.getElementById("stepAudition"),
+    laneClear: document.getElementById("laneClear"),
     notePads: document.getElementById("notePads"),
     noteOut: document.getElementById("noteOut"),
     harmonicMode: document.getElementById("harmonicMode"),
@@ -1272,6 +1534,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   let lastKind = null;
   const soundingNotes = new Set();
   const pressedNotes = new Set();
+  const laneSteps = Array.from({ length: 64 }, () => ({ notes: [], velocity: 100 }));
+  let selectedStep = 0;
   const parameterTimers = new Map();
   let clientState = null;
   let bendTimer = null;
@@ -1300,8 +1564,17 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.filterSustain, ui.filterRelease, ui.driveEnable, ui.foldEnable,
       ui.syncEnable, ui.driveAmount, ui.foldAmount, ui.pitchDrift,
       ui.filterDrift, ui.driftRate, ui.dissonance, ui.bend,
+      ui.laneEnabled, ui.laneLength, ui.laneDivision, ui.laneDirection,
+      ui.stepIndex, ui.stepOctave, ui.stepVelocity, ui.stepClear,
+      ui.stepAudition, ui.laneClear,
     ]) {
       element.disabled = !enabled;
+    }
+    for (const button of ui.laneSteps.querySelectorAll("button")) {
+      button.disabled = !enabled;
+    }
+    for (const button of ui.stepNotes.querySelectorAll("button")) {
+      button.disabled = !enabled;
     }
     for (const button of ui.notePads.querySelectorAll("button")) {
       button.disabled = !enabled;
@@ -1313,6 +1586,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.disconnect.disabled = !enabled;
     ui.reconnect.disabled = !lastKind;
     updateOsc2CoarseState();
+    buildLaneSteps();
+    buildStepEditor();
   }
 
   function updateOsc2CoarseState() {
@@ -1412,6 +1687,127 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         sendAction(() => client.setParam(Core.PARAM.HARMONIC_USER_SCALE, userMask));
       });
       ui.userScale.append(button);
+    }
+  }
+
+  function stepLength() {
+    return Math.max(1, Math.min(64, Math.round(Number(ui.laneLength.value) || 16)));
+  }
+
+  function emptyStep() {
+    return { notes: [], velocity: 100 };
+  }
+
+  function normalizeStep(step) {
+    const notes = [];
+    if (step && Array.isArray(step.notes)) {
+      for (const value of step.notes) {
+        const note = Math.round(Number(value));
+        if (note >= 0 && note <= 127 && !notes.includes(note) && notes.length < 4) {
+          notes.push(note);
+        }
+      }
+    }
+    notes.sort((a, b) => a - b);
+    const velocity = Math.round(Number(step?.velocity ?? 100));
+    return {
+      notes,
+      velocity: Math.max(1, Math.min(127, Number.isFinite(velocity) ? velocity : 100)),
+    };
+  }
+
+  function currentStep() {
+    if (!laneSteps[selectedStep]) {
+      laneSteps[selectedStep] = emptyStep();
+    }
+    return laneSteps[selectedStep];
+  }
+
+  function buildLaneSteps() {
+    const length = stepLength();
+    ui.laneSteps.replaceChildren();
+    for (let index = 0; index < length; index += 1) {
+      const step = normalizeStep(laneSteps[index]);
+      laneSteps[index] = step;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.step = String(index);
+      button.textContent = `${String(index + 1).padStart(2, "0")}${step.notes.length
+        ? `\n${step.notes.map(Core.noteName).join(" ")}`
+        : ""}`;
+      button.classList.toggle("has-notes", step.notes.length > 0);
+      button.classList.toggle("current", index === selectedStep);
+      button.disabled = !client;
+      button.addEventListener("click", () => selectStep(index));
+      ui.laneSteps.append(button);
+    }
+  }
+
+  function buildStepNotes() {
+    const step = currentStep();
+    const base = (Number(ui.stepOctave.value) + 1) * 12;
+    const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    ui.stepNotes.replaceChildren();
+    for (let degree = 0; degree < 12; degree += 1) {
+      const note = base + degree;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `${names[degree]}${ui.stepOctave.value}`;
+      button.classList.toggle("active", step.notes.includes(note));
+      button.disabled = !client || (!step.notes.includes(note) && step.notes.length >= 4);
+      button.addEventListener("click", () => toggleStepNote(note));
+      ui.stepNotes.append(button);
+    }
+    ui.stepVelocity.value = String(step.velocity);
+    ui.stepIndex.value = String(selectedStep);
+  }
+
+  function buildStepEditor() {
+    const length = stepLength();
+    selectedStep = Math.max(0, Math.min(length - 1, selectedStep));
+    ui.stepIndex.replaceChildren();
+    for (let index = 0; index < length; index += 1) {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = String(index + 1);
+      ui.stepIndex.append(option);
+    }
+    ui.stepIndex.value = String(selectedStep);
+    ui.stepIndex.disabled = !client;
+    buildStepNotes();
+  }
+
+  function selectStep(index) {
+    selectedStep = index;
+    buildLaneSteps();
+    buildStepEditor();
+  }
+
+  function sendLaneStep(index) {
+    const step = normalizeStep(laneSteps[index]);
+    laneSteps[index] = step;
+    sendAction(() => client.setLaneSteps(0, index, [step]));
+  }
+
+  function toggleStepNote(note) {
+    const step = currentStep();
+    if (step.notes.includes(note)) {
+      step.notes = step.notes.filter((value) => value !== note);
+    } else if (step.notes.length < 4) {
+      step.notes = [...step.notes, note].sort((a, b) => a - b);
+    }
+    step.velocity = Math.max(1, Math.min(127, Math.round(Number(ui.stepVelocity.value) || 100)));
+    sendLaneStep(selectedStep);
+    buildLaneSteps();
+    buildStepNotes();
+  }
+
+  function requestLane() {
+    if (!client) {
+      return;
+    }
+    for (let start = 0; start < 64; start += 16) {
+      sendAction(() => client.getLane(0, start, 16));
     }
   }
 
@@ -1563,6 +1959,25 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ].filter(Boolean).join(" + ") || "Clean";
     ui.bendOut.textContent = `${((state.pitchBend / 8192) * 2).toFixed(2)} st`;
     refreshNotePads();
+
+    const previousLength = stepLength();
+    if (document.activeElement !== ui.laneEnabled) {
+      ui.laneEnabled.checked = Boolean(state.laneEnabled);
+    }
+    if (document.activeElement !== ui.laneLength) {
+      ui.laneLength.value = String(state.laneLength ?? 16);
+    }
+    setIfIdle(ui.laneDivision, state.laneDivision ?? 5);
+    setIfIdle(ui.laneDirection, state.laneDirection ?? 0);
+    ui.lanePosition.textContent = `${state.laneStep + 1} / ${state.laneLength}`;
+    if (previousLength !== stepLength()) {
+      buildLaneSteps();
+      buildStepEditor();
+    }
+    for (const button of ui.laneSteps.querySelectorAll("button")) {
+      const index = Number(button.dataset.step);
+      button.classList.toggle("current", index === selectedStep);
+    }
 
     while (ui.diag.firstChild) {
       ui.diag.firstChild.remove();
@@ -1802,6 +2217,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           log(`Command rejected (result ${ack.result})`, "bad");
         }
       },
+      onLane: (chunk) => {
+        for (let index = 0; index < chunk.count; index += 1) {
+          const target = chunk.start + index;
+          if (target < laneSteps.length) {
+            laneSteps[target] = normalizeStep(chunk.steps[index]);
+          }
+        }
+        buildLaneSteps();
+        buildStepEditor();
+      },
     });
     setControls(true);
     setStatus(`Connecting ${label}`, "warn");
@@ -1811,6 +2236,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       await client.hello();
       await client.requestState();
     }
+    requestLane();
     setStatus(`${label} connected`, "live");
     log(`Connected over ${label}`, "good");
   }
@@ -1871,6 +2297,58 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   ui.disconnect.addEventListener("click", async () => {
     await disconnectCurrent();
     log("Disconnected without stopping audio");
+  });
+  ui.laneEnabled.addEventListener("change", () => {
+    sendAction(() => client.setLaneSetting(0, Core.LANE.ENABLED, ui.laneEnabled.checked ? 1 : 0));
+  });
+  ui.laneLength.addEventListener("change", () => {
+    const length = stepLength();
+    ui.laneLength.value = String(length);
+    selectedStep = Math.min(selectedStep, length - 1);
+    buildLaneSteps();
+    buildStepEditor();
+    sendAction(() => client.setLaneSetting(0, Core.LANE.LENGTH, length));
+  });
+  ui.laneDivision.addEventListener("change", () => {
+    sendAction(() => client.setLaneSetting(0, Core.LANE.DIVISION, Number(ui.laneDivision.value)));
+  });
+  ui.laneDirection.addEventListener("change", () => {
+    sendAction(() => client.setLaneSetting(0, Core.LANE.DIRECTION, Number(ui.laneDirection.value)));
+  });
+  ui.stepIndex.addEventListener("change", () => selectStep(Number(ui.stepIndex.value)));
+  ui.stepOctave.addEventListener("change", buildStepNotes);
+  ui.stepVelocity.addEventListener("change", () => {
+    const step = currentStep();
+    step.velocity = Math.max(1, Math.min(127, Math.round(Number(ui.stepVelocity.value) || 100)));
+    sendLaneStep(selectedStep);
+  });
+  ui.stepClear.addEventListener("click", () => {
+    laneSteps[selectedStep] = emptyStep();
+    sendLaneStep(selectedStep);
+    buildLaneSteps();
+    buildStepNotes();
+  });
+  ui.stepAudition.addEventListener("click", () => {
+    const step = currentStep();
+    if (!client || step.notes.length === 0) {
+      return;
+    }
+    for (const note of step.notes) {
+      sendAction(() => client.noteOn(note, step.velocity));
+    }
+    setTimeout(() => {
+      for (const note of step.notes) {
+        sendAction(() => client.noteOff(note));
+      }
+    }, 350);
+  });
+  ui.laneClear.addEventListener("click", () => {
+    for (let index = 0; index < laneSteps.length; index += 1) {
+      laneSteps[index] = emptyStep();
+    }
+    buildLaneSteps();
+    buildStepNotes();
+    sendAction(() => client.clearLane(0));
   });
   ui.play.addEventListener("click", () => sendAction(() => client.play()));
   ui.stop.addEventListener("click", () => {
@@ -2144,6 +2622,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   ui.releaseOut.textContent = "2500 ms";
   buildUserScale();
   buildNotePads();
+  buildLaneSteps();
+  buildStepEditor();
   setStatus("Disconnected");
   log("Ready. Connect over Bluetooth or Serial.");
 })();

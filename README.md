@@ -3,8 +3,9 @@
 DRIFT is an ESP32-C3 + PCM5102A instrument for ambient, noise, drone and IDM.
 The current firmware provides a sample-accurate transport, an audible metronome,
 two independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
-Drone modes, a root/scale harmonic field with optional MIDI quantization and
-user-scale editing, exact ratio intervals, detune and dissonance, long envelopes,
+Drone modes, an editable sample-offset Harmonic sequencer lane, a root/scale
+harmonic field with optional MIDI quantization and user-scale editing, exact ratio
+intervals, detune and dissonance, long envelopes,
 band-limited saw/square waves, a resonant multimode filter, filter envelope, drift
 and optional sync/fold/drive, BLE-MIDI channel 1, Serial and Bluetooth control,
 live diagnostics, a diagnostic stereo tone, and
@@ -57,6 +58,11 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 - Tempo changes cancel stale future beats and reschedule from the current phase.
 - Stop cancels future beats; the current 28 ms click tail is allowed to finish.
 - Accented clicks occur every fourth beat.
+- The sequencer uses the same sample clock and rational phase accumulator. Its
+  ticks are planned two blocks ahead, and each tick is applied at its exact sample
+  offset by splitting the Harmonic render. Pattern data is read when the tick
+  fires, so note, chord, length and direction edits take effect on the next step
+  boundary without moving the global audio-clock phase.
 
 ## Harmonic performance
 
@@ -108,6 +114,29 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   active/gate voice counts, capacity, glide and harmonic field for browser
   diagnostics.
 
+## Harmonic sequencer
+
+- Lane 0 is the first Harmonic lane; the representation is an eight-lane array so
+  later Texture and Percussion lanes use the same pattern and scheduler model.
+- A pattern has 1 to 64 steps, a rational tempo division (1/1, 1/2, 1/4, 1/8,
+  1/8T, 1/16, 1/16T or 1/32), forward, reverse or ping-pong direction, and an
+  enable switch.
+- Each step holds a rest or a chord of up to four MIDI notes and one velocity.
+  Notes are sorted and deduplicated. A step lasts until the next boundary; rests
+  release the previous chord, so envelope release tails overlap naturally.
+- Chord notes pass through the current harmonic field, then through the Poly,
+  Mono or Drone allocator. Quantization can collapse a chord to fewer selected
+  notes. Poly chords above capacity follow the existing stealing rule; a chord
+  does not silence an unrelated chord in advance.
+- Drone steps replace the previous latched set at each boundary. Mono steps use the
+  existing last-note priority. Stop and lane disable release all lane-owned notes.
+- Browser editing supports step selection, four-note chord editing, velocity,
+  audition, clear step, clear lane and length/division/direction controls. Lane
+  chunks are 16 steps and use the same binary contract as Serial.
+- Live pattern edits are committed to the audio task at the next render block;
+  the next scheduled tick reads the new pattern. The scheduler never rewinds the
+  transport phase or discards queued note-off protection.
+
 ### Harmonic profiling
 
 Steady-state measurements on the ESP32-C3 at 44.1 kHz with 128-frame blocks,
@@ -121,7 +150,9 @@ reported against the 2902 us block period:
   with zero underruns, deadline misses or I2S queue overflows;
 - two-voice Poly with 7:4 ratio, 100-cent dissonance, maximum resonance, filter
   envelope, hard sync, wavefold, drive and maximum pitch/filter drift: 41.6% CPU,
-  1208 us average, 1405 us maximum, with zero underruns and deadline misses.
+  1208 us average, 1405 us maximum, with zero underruns and deadline misses;
+- one Harmonic lane retriggering a two-note chord every 1/8 step: 17.2% CPU,
+  500 us average, 1599 us maximum, with zero underruns and deadline misses.
 
 Hard sync resets oscillator B on oscillator A's wrap; wavefolding adds folded
 upper harmonics before the filter; drive applies pre-gain and a cubic soft clip.
@@ -189,11 +220,11 @@ required.
 
 The page provides English transport, tempo, metronome-level, tone, Harmonic note
 pads, Poly/Mono/Drone mode, glide, root/scale selection, chromatic or quantized
-input, register bounds, user-scale degree editing, octave, velocity, oscillator
-balance and waveform, semitone or ratio intervals, coarse/fine tuning,
-dissonance, pulse width, filter mode/cutoff/resonance, filter
-envelope, drive, wavefold, hard sync, pitch/filter drift, attack/release, level,
-pan, pitch bend and diagnostics over both transports. Bluetooth devices are
+input, register bounds, user-scale degree editing, octave, velocity, a 64-step
+Harmonic sequencer with four-note chords, oscillator balance and waveform,
+semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
+mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
+drift, attack/release, level, pan, pitch bend and diagnostics over both transports. Bluetooth devices are
 advertised as `DRIFT-C3`. Connecting, disconnecting or reconnecting the page never
 sends Stop, and the firmware never stops audio because a control link changed.
 Note pads trigger on pointer down and release on pointer up in Poly and Mono. In
@@ -206,7 +237,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.7.0 uses protocol version 5. Frames use little-endian fields:
+Firmware 0.8.0 uses protocol version 6. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -225,22 +256,31 @@ opcodes:
 | `0x13` | client to device | NOTE_OFF, note `0..127` |
 | `0x14` | client to device | ALL_NOTES_OFF |
 | `0x15` | client to device | PITCH_BEND, `i16` in `-8192..8191` |
+| `0x16` | client to device | GET_LANE, lane, start, count |
+| `0x17` | client to device | SET_LANE_STEPS, lane, start, count and step bytes |
+| `0x18` | client to device | CLEAR_LANE, lane |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode and result |
 | `0x82` | device to client | STATE |
 | `0x83` | device to client | STATE_CHUNK |
+| `0x84` | device to client | LANE_DATA, lane, start, count and step bytes |
 
 Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
-`0x0102` diagnostic tone enable, and `0x0200..0x0224` for Harmonic level, pan,
+`0x0102` diagnostic tone enable, `0x0200..0x0224` for Harmonic level, pan,
 attack, release, oscillator levels, coarse/fine tuning, waveforms, pulse width,
 filter cutoff/resonance/mode, filter envelope, drive, wavefold, hard sync, drift,
 performance mode (`0x021b`), glide (`0x021c`), oscillator-B ratio (`0x021d`),
 dissonance (`0x021e`), root (`0x021f`), scale (`0x0220`), quantize (`0x0221`),
-user scale mask (`0x0222`), register low (`0x0223`) and register high (`0x0224`).
-The 160-byte STATE payload contains transport, audio clock, render timing, heap,
+user scale mask (`0x0222`), register low (`0x0223`) and register high (`0x0224`),
+and `0x0300..0x0303` for lane 0 enabled, length, division and direction. Lane
+parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover all eight
+lanes. Step bytes are four notes (`0xff` is an empty slot), velocity and reserved
+flags. A chunk carries at most 16 steps to fit every supported control link.
+The 168-byte STATE payload contains transport, audio clock, render timing, heap,
 task stack high-water marks, fault counters, Harmonic voice state, performance
-mode, active/gate voice counts, capacity, glide, ratio, dissonance and the harmonic
-field (root, scale, quantize flag, register bounds and 12-bit user mask).
+mode, active/gate voice counts, capacity, glide, ratio, dissonance, the harmonic
+field (root, scale, quantize flag, register bounds and 12-bit user mask), and the
+lane 0 enabled/length/division/direction/current-step/chord-note fields.
 
 Bluetooth GATT UUIDs:
 
@@ -271,8 +311,8 @@ ignored.
 ## Host verification
 
 The host harness compiles the same tone generator, Harmonic voice and performer,
-resonant filter, event queue, beat clock, transport, metronome, audio clock,
-BLE-MIDI parser and control protocol used by the firmware.
+harmonic field, sequencer, resonant filter, event queue, beat clock, transport,
+metronome, audio clock, BLE-MIDI parser and control protocol used by the firmware.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/host/run.ps1
@@ -300,8 +340,12 @@ The tests cover:
   quiet/old voice stealing, short allocation fades and release completion;
 - stereo pan, bounded output and low DC;
 - BLE-MIDI note, running-status, pitch-bend, sustain, CC71/CC74 and panic parsing;
+- every sequencer lane length, forward/reverse/ping-pong order, direction changes,
+  chord allocation, field-quantized chord deduplication and rest release;
+- 10,000 non-integer 1/16T steps at 137 BPM with bounded rounding error;
+- sample-offset sequencer ticks, live pattern replacement and disable/enable;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
-- transport, Harmonic parameter and diagnostics state encoding;
+- lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
 
 The browser tests use a mock control transport and extract the inline

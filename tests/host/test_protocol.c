@@ -353,7 +353,7 @@ static void test_harmonic_params(void)
 static void test_state_roundtrip(void)
 {
     drift_state_t state = {
-        .schema = 5u,
+        .schema = 6u,
         .bpm = 137u,
         .metronome_level_q15 = 20000u,
         .flags = DRIFT_STATE_FLAG_PLAYING | DRIFT_STATE_FLAG_TONE |
@@ -425,6 +425,13 @@ static void test_state_roundtrip(void)
         .harmonic_range_low = 40u,
         .harmonic_range_high = 88u,
         .harmonic_user_scale = 0x0ab5u,
+        .lane_enabled = 1u,
+        .lane_length = 32u,
+        .lane_division = 5u,
+        .lane_direction = 2u,
+        .lane_step = 7u,
+        .lane_notes = 3u,
+        .lane_reserved = 0u,
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -504,6 +511,12 @@ static void test_state_roundtrip(void)
     CHECK(decoded.harmonic_range_low == state.harmonic_range_low);
     CHECK(decoded.harmonic_range_high == state.harmonic_range_high);
     CHECK(decoded.harmonic_user_scale == state.harmonic_user_scale);
+    CHECK(decoded.lane_enabled == state.lane_enabled);
+    CHECK(decoded.lane_length == state.lane_length);
+    CHECK(decoded.lane_division == state.lane_division);
+    CHECK(decoded.lane_direction == state.lane_direction);
+    CHECK(decoded.lane_step == state.lane_step);
+    CHECK(decoded.lane_notes == state.lane_notes);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
@@ -514,6 +527,90 @@ static void test_state_roundtrip(void)
     CHECK(frame.opcode == DRIFT_OP_STATE);
     CHECK(frame.seq == 12u);
     CHECK(frame.payload_len == DRIFT_STATE_PAYLOAD_SIZE);
+}
+
+static void test_lane_commands(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t len = drift_protocol_encode_get_lane(21u, 0u, 16u, 4u, buffer,
+                                                sizeof(buffer));
+    CHECK(len > 0u);
+    drift_frame_t frame;
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_GET_LANE);
+    drift_command_t command;
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_GET_LANE);
+    CHECK(command.lane == 0u);
+    CHECK(command.start == 16u);
+    CHECK(command.count == 4u);
+
+    uint8_t steps[4u * DRIFT_LANE_STEP_BYTES] = {
+        60u, 64u, 67u, 0xffu, 100u, 0u,
+        62u, 0xffu, 0xffu, 0xffu, 90u, 0u,
+        0xffu, 0xffu, 0xffu, 0xffu, 100u, 0u,
+        72u, 69u, 65u, 0xffu, 110u, 0u,
+    };
+    len = drift_protocol_encode_set_lane_steps(22u, 1u, 8u, 4u, steps,
+                                               sizeof(steps), buffer,
+                                               sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_SET_LANE_STEPS);
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SET_LANE_STEPS);
+    CHECK(command.lane == 1u);
+    CHECK(command.start == 8u);
+    CHECK(command.count == 4u);
+    CHECK(command.data_len == sizeof(steps));
+    CHECK(command.data[0] == 60u);
+    CHECK(command.data[12] == 0xffu);
+    CHECK(command.data[16] == 100u);
+
+    len = drift_protocol_encode_lane_data(23u, 1u, 8u, 4u, steps,
+                                          sizeof(steps), buffer,
+                                          sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_LANE_DATA);
+    CHECK(frame.payload_len == 3u + sizeof(steps));
+
+    len = drift_protocol_encode_clear_lane(24u, 1u, buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_CLEAR_LANE);
+    CHECK(command.lane == 1u);
+
+    len = drift_protocol_encode_get_lane(25u, 8u, 0u, 4u, buffer,
+                                         sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_lane_steps(26u, 0u, 0u, 32u, steps,
+                                               sizeof(steps), buffer,
+                                               sizeof(buffer));
+    CHECK(len == 0u);
+
+    len = drift_protocol_encode_set_param(
+        27u, DRIFT_PARAM_LANE_LENGTH, 64, buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_OK);
+    CHECK(command.param == DRIFT_PARAM_LANE_LENGTH);
+
+    len = drift_protocol_encode_set_param(
+        28u, DRIFT_PARAM_LANE_LENGTH, 65, buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
 }
 
 static void test_hello_and_ack(void)
@@ -564,6 +661,7 @@ int main(void)
     test_note_and_bend_commands();
     test_harmonic_params();
     test_state_roundtrip();
+    test_lane_commands();
     test_hello_and_ack();
     test_state_chunk();
 

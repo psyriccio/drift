@@ -12,6 +12,7 @@ static uint8_t event_priority(event_type_t type)
         return 3u;
     case EVENT_NOTE_ON:
     case EVENT_METRONOME:
+    case EVENT_SEQ_TICK:
         return 2u;
     case EVENT_CONTROL:
     default:
@@ -164,6 +165,24 @@ size_t event_queue_remove_type_from(event_queue_t *queue, event_type_t type,
     size_t removed = 0u;
     for (size_t i = 0u; i < queue->count;) {
         if (queue->items[i].type == type &&
+            queue->items[i].sample_time >= from_sample) {
+            remove_index(queue, i);
+            ++removed;
+        } else {
+            ++i;
+        }
+    }
+    return removed;
+}
+
+size_t event_queue_remove_type_target_from(event_queue_t *queue,
+                                           event_type_t type, uint16_t target,
+                                           uint64_t from_sample)
+{
+    size_t removed = 0u;
+    for (size_t i = 0u; i < queue->count;) {
+        if (queue->items[i].type == type &&
+            queue->items[i].target == target &&
             queue->items[i].sample_time >= from_sample) {
             remove_index(queue, i);
             ++removed;

@@ -5,16 +5,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 5u
+#define DRIFT_PROTOCOL_VERSION 6u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 192u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
-#define DRIFT_STATE_PAYLOAD_SIZE 160u
+#define DRIFT_STATE_PAYLOAD_SIZE 168u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 7u
+#define DRIFT_FW_VERSION_MINOR 8u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -24,6 +24,16 @@
 #define DRIFT_STATE_FLAG_TONE 0x02u
 #define DRIFT_STATE_FLAG_BLE_CONNECTED 0x04u
 #define DRIFT_STATE_FLAG_HARMONIC 0x08u
+
+#define DRIFT_LANE_COUNT 8u
+#define DRIFT_LANE_STEP_BYTES 6u
+#define DRIFT_LANE_MAX_CHUNK 16u
+#define DRIFT_LANE_PARAM_BASE 0x0300u
+#define DRIFT_LANE_PARAM_STRIDE 0x0010u
+#define DRIFT_LANE_PARAM_ENABLED 0u
+#define DRIFT_LANE_PARAM_LENGTH 1u
+#define DRIFT_LANE_PARAM_DIVISION 2u
+#define DRIFT_LANE_PARAM_DIRECTION 3u
 
 #define DRIFT_HARMONIC_FLAG_GATE 0x01u
 #define DRIFT_HARMONIC_FLAG_ACTIVE 0x02u
@@ -38,10 +48,14 @@ typedef enum {
     DRIFT_OP_NOTE_OFF = 0x13,
     DRIFT_OP_ALL_NOTES_OFF = 0x14,
     DRIFT_OP_PITCH_BEND = 0x15,
+    DRIFT_OP_GET_LANE = 0x16,
+    DRIFT_OP_SET_LANE_STEPS = 0x17,
+    DRIFT_OP_CLEAR_LANE = 0x18,
     DRIFT_OP_HELLO_REPLY = 0x80,
     DRIFT_OP_ACK = 0x81,
     DRIFT_OP_STATE = 0x82,
     DRIFT_OP_STATE_CHUNK = 0x83,
+    DRIFT_OP_LANE_DATA = 0x84,
 } drift_opcode_t;
 
 typedef enum {
@@ -85,6 +99,10 @@ typedef enum {
     DRIFT_PARAM_HARMONIC_USER_SCALE = 0x0222,
     DRIFT_PARAM_HARMONIC_RANGE_LOW = 0x0223,
     DRIFT_PARAM_HARMONIC_RANGE_HIGH = 0x0224,
+    DRIFT_PARAM_LANE_ENABLED = 0x0300,
+    DRIFT_PARAM_LANE_LENGTH = 0x0301,
+    DRIFT_PARAM_LANE_DIVISION = 0x0302,
+    DRIFT_PARAM_LANE_DIRECTION = 0x0303,
 } drift_param_id_t;
 
 typedef enum {
@@ -105,6 +123,9 @@ typedef enum {
     DRIFT_CMD_NOTE_OFF,
     DRIFT_CMD_ALL_NOTES_OFF,
     DRIFT_CMD_PITCH_BEND,
+    DRIFT_CMD_GET_LANE,
+    DRIFT_CMD_SET_LANE_STEPS,
+    DRIFT_CMD_CLEAR_LANE,
 } drift_command_kind_t;
 
 typedef struct {
@@ -123,6 +144,11 @@ typedef struct {
     uint8_t note;
     uint8_t velocity;
     int16_t bend;
+    uint8_t lane;
+    uint8_t start;
+    uint8_t count;
+    uint16_t data_len;
+    uint8_t data[DRIFT_PROTOCOL_MAX_PAYLOAD];
 } drift_command_t;
 
 typedef struct {
@@ -197,6 +223,13 @@ typedef struct {
     uint8_t harmonic_range_low;
     uint8_t harmonic_range_high;
     uint16_t harmonic_user_scale;
+    uint8_t lane_enabled;
+    uint8_t lane_length;
+    uint8_t lane_division;
+    uint8_t lane_direction;
+    uint8_t lane_step;
+    uint8_t lane_notes;
+    uint16_t lane_reserved;
 } drift_state_t;
 
 typedef struct {
@@ -241,6 +274,21 @@ size_t drift_protocol_encode_all_notes_off(uint8_t seq, uint8_t *out,
                                            size_t capacity);
 size_t drift_protocol_encode_pitch_bend(uint8_t seq, int16_t bend, uint8_t *out,
                                         size_t capacity);
+size_t drift_protocol_encode_get_lane(uint8_t seq, uint8_t lane,
+                                      uint8_t start, uint8_t count,
+                                      uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_lane_data(uint8_t seq, uint8_t lane,
+                                       uint8_t start, uint8_t count,
+                                       const uint8_t *steps,
+                                       uint16_t steps_len, uint8_t *out,
+                                       size_t capacity);
+size_t drift_protocol_encode_set_lane_steps(uint8_t seq, uint8_t lane,
+                                            uint8_t start, uint8_t count,
+                                            const uint8_t *steps,
+                                            uint16_t steps_len,
+                                            uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_clear_lane(uint8_t seq, uint8_t lane,
+                                        uint8_t *out, size_t capacity);
 size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,
                                          size_t capacity);
 size_t drift_protocol_encode_ack(uint8_t seq, uint8_t acked_opcode,

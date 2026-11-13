@@ -25,6 +25,7 @@
 #include "audio/harmonic_voice.h"
 #include "audio/i2s_out.h"
 #include "audio/metronome.h"
+#include "audio/sequencer.h"
 #include "audio/tone.h"
 #include "audio/transport.h"
 #include "board_config.h"
@@ -82,6 +83,7 @@ typedef enum {
     CONTROL_USER_SCALE,
     CONTROL_RANGE_LOW,
     CONTROL_RANGE_HIGH,
+    CONTROL_SEQ_RELEASE,
 } control_type_t;
 
 typedef struct {
@@ -115,6 +117,12 @@ typedef struct {
     uint16_t harmonic_glide_ms;
     uint16_t harmonic_filter_env_q15;
     harmonic_field_t harmonic_field;
+    uint8_t lane_enabled;
+    uint8_t lane_length;
+    uint8_t lane_division;
+    uint8_t lane_direction;
+    uint8_t lane_step;
+    uint8_t lane_notes;
 } audio_stats_t;
 
 static QueueHandle_t s_control_queue;
@@ -126,6 +134,9 @@ static TaskHandle_t s_audio_task;
 static TaskHandle_t s_serial_task;
 static TaskHandle_t s_diag_task;
 static TaskHandle_t s_link_task;
+static sequencer_pattern_t s_patterns[SEQUENCER_LANE_COUNT];
+static portMUX_TYPE s_pattern_lock = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t s_pattern_version;
 
 static unsigned stack_hwm(TaskHandle_t task)
 {
@@ -168,6 +179,132 @@ static void clear_note_map(int8_t *map)
     memset(map, 0xff, 128u * sizeof(map[0]));
 }
 
+static void patterns_init(void)
+{
+    portENTER_CRITICAL(&s_pattern_lock);
+    for (uint8_t i = 0u; i < SEQUENCER_LANE_COUNT; ++i) {
+        sequencer_pattern_init(&s_patterns[i]);
+    }
+    ++s_pattern_version;
+    portEXIT_CRITICAL(&s_pattern_lock);
+}
+
+static bool lane_param_decode(uint16_t param, uint8_t *lane, uint8_t *field)
+{
+    if (param < DRIFT_LANE_PARAM_BASE ||
+        param >= DRIFT_LANE_PARAM_BASE +
+                     DRIFT_LANE_COUNT * DRIFT_LANE_PARAM_STRIDE) {
+        return false;
+    }
+    uint16_t offset = (uint16_t)(param - DRIFT_LANE_PARAM_BASE);
+    uint8_t index = (uint8_t)(offset / DRIFT_LANE_PARAM_STRIDE);
+    uint8_t setting = (uint8_t)(offset % DRIFT_LANE_PARAM_STRIDE);
+    if (index >= SEQUENCER_LANE_COUNT ||
+        setting > DRIFT_LANE_PARAM_DIRECTION) {
+        return false;
+    }
+    *lane = index;
+    *field = setting;
+    return true;
+}
+
+static bool lane_param_apply(uint16_t param, int32_t value)
+{
+    uint8_t lane = 0u;
+    uint8_t field = 0u;
+    if (!lane_param_decode(param, &lane, &field)) {
+        return false;
+    }
+    bool applied = true;
+    portENTER_CRITICAL(&s_pattern_lock);
+    sequencer_pattern_t *pattern = &s_patterns[lane];
+    if (field == DRIFT_LANE_PARAM_ENABLED) {
+        pattern->enabled = value != 0;
+    } else if (field == DRIFT_LANE_PARAM_LENGTH) {
+        applied = sequencer_pattern_set_length(pattern, (uint8_t)value);
+    } else if (field == DRIFT_LANE_PARAM_DIVISION) {
+        applied = sequencer_pattern_set_division(pattern, (uint8_t)value);
+    } else {
+        applied = sequencer_pattern_set_direction(pattern, (uint8_t)value);
+    }
+    if (applied) {
+        ++s_pattern_version;
+    }
+    portEXIT_CRITICAL(&s_pattern_lock);
+    return applied;
+}
+
+static void lane_step_to_wire(const sequencer_step_t *step, uint8_t *out)
+{
+    for (uint8_t i = 0u; i < SEQUENCER_CHORD_MAX; ++i) {
+        out[i] = step ? step->notes[i] : SEQUENCER_INVALID_NOTE;
+    }
+    out[4] = step ? step->velocity : 100u;
+    out[5] = step ? step->flags : 0u;
+}
+
+static void lane_steps_snapshot(uint8_t lane, uint8_t start, uint8_t count,
+                                uint8_t *out)
+{
+    portENTER_CRITICAL(&s_pattern_lock);
+    for (uint8_t i = 0u; i < count; ++i) {
+        uint8_t index = (uint8_t)(start + i);
+        const sequencer_step_t *step =
+            index < SEQUENCER_MAX_STEPS ? &s_patterns[lane].steps[index]
+                                        : NULL;
+        lane_step_to_wire(step, out + (uint16_t)i * DRIFT_LANE_STEP_BYTES);
+    }
+    portEXIT_CRITICAL(&s_pattern_lock);
+}
+
+static bool lane_steps_store(uint8_t lane, uint8_t start, uint8_t count,
+                             const uint8_t *data, uint16_t data_len)
+{
+    if (lane >= SEQUENCER_LANE_COUNT || count == 0u ||
+        count > DRIFT_LANE_MAX_CHUNK ||
+        (uint16_t)start + count > SEQUENCER_MAX_STEPS ||
+        data_len != (uint16_t)count * DRIFT_LANE_STEP_BYTES) {
+        return false;
+    }
+    bool stored = true;
+    portENTER_CRITICAL(&s_pattern_lock);
+    for (uint8_t i = 0u; i < count; ++i) {
+        const uint8_t *wire = data + (uint16_t)i * DRIFT_LANE_STEP_BYTES;
+        sequencer_step_t step;
+        sequencer_step_clear(&step);
+        uint8_t notes[SEQUENCER_CHORD_MAX];
+        uint8_t note_count = 0u;
+        for (uint8_t n = 0u; n < SEQUENCER_CHORD_MAX; ++n) {
+            if (wire[n] <= 127u) {
+                notes[note_count++] = wire[n];
+            }
+        }
+        if (!sequencer_step_set(&step, notes, note_count, wire[4])) {
+            stored = false;
+            break;
+        }
+        step.flags = wire[5];
+        s_patterns[lane].steps[start + i] = step;
+    }
+    if (stored) {
+        ++s_pattern_version;
+    }
+    portEXIT_CRITICAL(&s_pattern_lock);
+    return stored;
+}
+
+static void lane_clear(uint8_t lane)
+{
+    if (lane >= SEQUENCER_LANE_COUNT) {
+        return;
+    }
+    portENTER_CRITICAL(&s_pattern_lock);
+    sequencer_pattern_clear(&s_patterns[lane]);
+    ++s_pattern_version;
+    portEXIT_CRITICAL(&s_pattern_lock);
+    (void)queue_control(CONTROL_SEQ_RELEASE, 0);
+}
+
 #define HARMONIC_VOICE_LOOP(performer)                                     \
     for (uint8_t voice_index = 0u;                                          \
          voice_index < harmonic_performer_capacity(performer);              \
@@ -182,6 +319,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
                           uint16_t metronome_level_q15, bool tone_enabled,
                           harmonic_performer_t *performer,
                           harmonic_field_t *field,
+                          const sequencer_lane_t *lane,
                           const transport_t *transport,
                           const event_queue_t *events)
 {
@@ -214,6 +352,13 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     s_stats.harmonic_glide_ms =
         (uint16_t)harmonic_performer_glide_ms(performer);
     s_stats.harmonic_field = *field;
+    s_stats.lane_enabled = lane->pattern.enabled ? 1u : 0u;
+    s_stats.lane_length = lane->pattern.length;
+    s_stats.lane_division = lane->pattern.division;
+    s_stats.lane_direction = lane->pattern.direction;
+    s_stats.lane_step = sequencer_lane_step(lane);
+    s_stats.lane_notes = sequencer_step_note_count(
+        &lane->pattern.steps[s_stats.lane_step % SEQUENCER_MAX_STEPS]);
     for (uint8_t i = 0u; i < harmonic_performer_capacity(performer); ++i) {
         const harmonic_voice_t *voice =
             harmonic_performer_voice(performer, i);
@@ -281,6 +426,10 @@ static void audio_task(void *arg)
     int8_t note_map[128];
     clear_note_map(note_map);
 
+    sequencer_lane_t lane;
+    sequencer_lane_init(&lane, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
+    uint32_t lane_version = 0xffffffffu;
+
     transport_t transport;
     transport_init(&transport, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
     event_queue_init(&s_events);
@@ -298,20 +447,48 @@ static void audio_task(void *arg)
 
     for (;;) {
         uint64_t block_start = audio_clock_frames(&clock);
+
+        uint32_t pattern_version;
+        portENTER_CRITICAL(&s_pattern_lock);
+        pattern_version = s_pattern_version;
+        portEXIT_CRITICAL(&s_pattern_lock);
+        if (pattern_version != lane_version) {
+            sequencer_pattern_t pattern;
+            portENTER_CRITICAL(&s_pattern_lock);
+            pattern = s_patterns[0];
+            portEXIT_CRITICAL(&s_pattern_lock);
+            sequencer_lane_set_pattern(&lane, &pattern, block_start,
+                                       transport_running(&transport));
+            if (!pattern.enabled) {
+                event_queue_remove_type_target_from(
+                    &s_events, EVENT_SEQ_TICK, 0u, block_start);
+                sequencer_lane_release(&lane, &harmonic);
+            }
+            lane_version = pattern_version;
+        }
+
         control_msg_t msg;
         while (xQueueReceive(s_control_queue, &msg, 0) == pdTRUE) {
             switch (msg.type) {
             case CONTROL_PLAY:
                 transport_start(&transport, &s_events, block_start);
+                if (lane.pattern.enabled && !lane.running) {
+                    sequencer_lane_start(&lane, block_start);
+                }
                 break;
             case CONTROL_STOP:
                 transport_stop(&transport, &s_events, block_start);
+                sequencer_lane_stop(&lane);
+                event_queue_remove_type_target_from(
+                    &s_events, EVENT_SEQ_TICK, 0u, block_start);
+                sequencer_lane_release(&lane, &harmonic);
                 harmonic_performer_all_notes_off(&harmonic);
                 clear_note_map(note_map);
                 break;
             case CONTROL_TEMPO:
                 transport_set_bpm(&transport, &s_events, (uint32_t)msg.value,
                                   block_start);
+                sequencer_lane_set_bpm(&lane, (uint32_t)msg.value);
                 break;
             case CONTROL_TONE_ON:
                 tone_set_enabled(&tone, true);
@@ -358,6 +535,7 @@ static void audio_task(void *arg)
             }
             case CONTROL_ALL_NOTES_OFF:
                 harmonic_performer_all_notes_off(&harmonic);
+                sequencer_lane_forget_notes(&lane);
                 clear_note_map(note_map);
                 break;
             case CONTROL_PITCH_BEND:
@@ -486,6 +664,7 @@ static void audio_task(void *arg)
                 break;
             case CONTROL_HARMONIC_MODE:
                 harmonic_performer_set_mode(&harmonic, (uint8_t)msg.value);
+                sequencer_lane_forget_notes(&lane);
                 break;
             case CONTROL_GLIDE:
                 harmonic_performer_set_glide_ms(&harmonic,
@@ -504,58 +683,104 @@ static void audio_task(void *arg)
             case CONTROL_ROOT:
                 harmonic_field_set_root(&field, (uint8_t)msg.value);
                 harmonic_performer_all_notes_off(&harmonic);
+                sequencer_lane_forget_notes(&lane);
                 clear_note_map(note_map);
                 break;
             case CONTROL_SCALE:
                 harmonic_field_set_scale(&field, (uint8_t)msg.value);
                 harmonic_performer_all_notes_off(&harmonic);
+                sequencer_lane_forget_notes(&lane);
                 clear_note_map(note_map);
                 break;
             case CONTROL_QUANTIZE:
                 harmonic_field_set_quantize(&field, msg.value != 0);
                 harmonic_performer_all_notes_off(&harmonic);
+                sequencer_lane_forget_notes(&lane);
                 clear_note_map(note_map);
                 break;
             case CONTROL_USER_SCALE:
                 harmonic_field_set_user_degrees(&field,
                                                 (uint16_t)msg.value);
                 harmonic_performer_all_notes_off(&harmonic);
+                sequencer_lane_forget_notes(&lane);
                 clear_note_map(note_map);
                 break;
             case CONTROL_RANGE_LOW:
                 harmonic_field_set_range(&field, (uint8_t)msg.value,
                                          harmonic_field_high(&field));
                 harmonic_performer_all_notes_off(&harmonic);
+                sequencer_lane_forget_notes(&lane);
                 clear_note_map(note_map);
                 break;
             case CONTROL_RANGE_HIGH:
                 harmonic_field_set_range(&field, harmonic_field_low(&field),
                                          (uint8_t)msg.value);
                 harmonic_performer_all_notes_off(&harmonic);
+                sequencer_lane_forget_notes(&lane);
                 clear_note_map(note_map);
+                break;
+            case CONTROL_SEQ_RELEASE:
+                sequencer_lane_release(&lane, &harmonic);
                 break;
             }
         }
 
-        transport_plan(&transport, &s_events,
-                       block_start +
-                           DRIFT_BLOCK_FRAMES *
-                               DRIFT_SCHEDULER_LOOKAHEAD_BLOCKS);
+        uint64_t horizon =
+            block_start + DRIFT_BLOCK_FRAMES * DRIFT_SCHEDULER_LOOKAHEAD_BLOCKS;
+        transport_plan(&transport, &s_events, horizon);
+        sequencer_lane_plan(&lane, 0u, &s_events, horizon);
 
         int64_t started_us = esp_timer_get_time();
         tone_render(&tone, block, DRIFT_BLOCK_FRAMES);
-        harmonic_performer_render(&harmonic, harmonic_block,
-                                  DRIFT_BLOCK_FRAMES);
 
+        drift_event_t due[32];
+        size_t due_count = event_queue_pop_due(
+            &s_events, block_start + DRIFT_BLOCK_FRAMES, due,
+            sizeof(due) / sizeof(due[0]));
+
+        size_t rendered = 0u;
+        size_t event_index = 0u;
+        while (rendered < DRIFT_BLOCK_FRAMES) {
+            uint64_t now = block_start + rendered;
+            while (event_index < due_count &&
+                   due[event_index].sample_time <= now) {
+                if (due[event_index].type == EVENT_SEQ_TICK &&
+                    due[event_index].target == 0u) {
+                    sequencer_lane_trigger(&lane, &harmonic, &field);
+                }
+                ++event_index;
+            }
+            uint64_t next_event = block_start + DRIFT_BLOCK_FRAMES;
+            for (size_t i = event_index; i < due_count; ++i) {
+                if (due[i].type == EVENT_SEQ_TICK &&
+                    due[i].sample_time < next_event) {
+                    next_event = due[i].sample_time;
+                    break;
+                }
+            }
+            size_t end = DRIFT_BLOCK_FRAMES;
+            if (next_event < block_start + DRIFT_BLOCK_FRAMES) {
+                end = (size_t)(next_event - block_start);
+            }
+            if (end <= rendered) {
+                end = rendered + 1u;
+            }
+            harmonic_performer_render(&harmonic,
+                                      harmonic_block + rendered * 2u,
+                                      end - rendered);
+            rendered = end;
+        }
+
+        size_t click_index = 0u;
         for (size_t i = 0u; i < DRIFT_BLOCK_FRAMES; ++i) {
-            drift_event_t event;
-            while (event_queue_peek(&s_events, &event) &&
-                   event.sample_time <= block_start + i) {
-                event_queue_pop(&s_events, NULL);
-                if (event.type == EVENT_METRONOME) {
-                    metronome_trigger(&metronome, event.value != 0);
+            while (click_index < due_count &&
+                   due[click_index].sample_time <= block_start + i) {
+                if (due[click_index].type == EVENT_METRONOME) {
+                    metronome_trigger(&metronome,
+                                      due[click_index].value != 0);
                     ++click_count;
                 }
+                ++click_index;
             }
             int32_t click = metronome_next(&metronome);
             block[i * 2u] =
@@ -583,7 +808,7 @@ static void audio_task(void *arg)
             publish_stats(audio_clock_frames(&clock), render_us_total, blocks,
                           render_us_max, deadline_misses, click_count,
                           metronome_level_q15, tone_enabled, &harmonic,
-                          &field, &transport, &s_events);
+                          &field, &lane, &transport, &s_events);
         }
     }
 }
@@ -611,7 +836,7 @@ static void build_state(drift_state_t *state)
         avg_us = 65535u;
     }
 
-    state->schema = 5u;
+    state->schema = 6u;
     state->bpm = (uint16_t)stats.bpm;
     state->metronome_level_q15 = stats.metronome_level_q15;
     if (stats.transport_running) {
@@ -728,6 +953,12 @@ static void build_state(drift_state_t *state)
         harmonic_field_high(&stats.harmonic_field);
     state->harmonic_user_scale =
         harmonic_field_user_degrees(&stats.harmonic_field);
+    state->lane_enabled = stats.lane_enabled;
+    state->lane_length = stats.lane_length;
+    state->lane_division = stats.lane_division;
+    state->lane_direction = stats.lane_direction;
+    state->lane_step = stats.lane_step;
+    state->lane_notes = stats.lane_notes;
 }
 
 static bool protocol_submit(const drift_command_t *command)
@@ -752,8 +983,37 @@ static bool protocol_submit(const drift_command_t *command)
     if (command->kind == DRIFT_CMD_PITCH_BEND) {
         return queue_control(CONTROL_PITCH_BEND, command->bend);
     }
+    if (command->kind == DRIFT_CMD_GET_LANE) {
+        uint8_t steps[DRIFT_LANE_MAX_CHUNK * DRIFT_LANE_STEP_BYTES];
+        uint8_t frame[DRIFT_PROTOCOL_MAX_FRAME];
+        lane_steps_snapshot(command->lane, command->start, command->count,
+                            steps);
+        size_t len = drift_protocol_encode_lane_data(
+            command->seq, command->lane, command->start, command->count, steps,
+            (uint16_t)(command->count * DRIFT_LANE_STEP_BYTES), frame,
+            sizeof(frame));
+        if (len) {
+            ble_control_notify_frame(frame, len);
+        }
+        return len != 0u;
+    }
+    if (command->kind == DRIFT_CMD_SET_LANE_STEPS) {
+        return lane_steps_store(command->lane, command->start, command->count,
+                                command->data, command->data_len);
+    }
+    if (command->kind == DRIFT_CMD_CLEAR_LANE) {
+        lane_clear(command->lane);
+        return true;
+    }
     if (command->kind != DRIFT_CMD_SET_PARAM) {
         return false;
+    }
+    uint8_t lane = 0u;
+    uint8_t lane_field = 0u;
+    if (lane_param_decode(command->param, &lane, &lane_field)) {
+        (void)lane;
+        (void)lane_field;
+        return lane_param_apply(command->param, command->value);
     }
     switch (command->param) {
     case DRIFT_PARAM_TEMPO:
@@ -879,6 +1139,20 @@ static void midi_event(const ble_midi_event_t *event)
     }
 }
 
+static void serial_send_lane(uint8_t seq, uint8_t lane, uint8_t start,
+                             uint8_t count)
+{
+    uint8_t steps[DRIFT_LANE_MAX_CHUNK * DRIFT_LANE_STEP_BYTES];
+    uint8_t frame[DRIFT_PROTOCOL_MAX_FRAME];
+    lane_steps_snapshot(lane, start, count, steps);
+    size_t len = drift_protocol_encode_lane_data(
+        seq, lane, start, count, steps,
+        (uint16_t)(count * DRIFT_LANE_STEP_BYTES), frame, sizeof(frame));
+    if (len) {
+        binary_write(frame, len);
+    }
+}
+
 static void serial_send_state(uint8_t seq)
 {
     drift_state_t state;
@@ -913,6 +1187,11 @@ static void serial_process_frame(const drift_frame_t *frame)
     }
     if (command.kind == DRIFT_CMD_GET_STATE) {
         serial_send_state(command.seq);
+        return;
+    }
+    if (command.kind == DRIFT_CMD_GET_LANE) {
+        serial_send_lane(command.seq, command.lane, command.start,
+                         command.count);
         return;
     }
     result = protocol_submit(&command) ? DRIFT_RESULT_OK : DRIFT_RESULT_BUSY;
@@ -1273,6 +1552,13 @@ void app_main(void)
 {
     usb_serial_jtag_vfs_set_tx_line_endings(ESP_LINE_ENDINGS_LF);
     usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_LF);
+    patterns_init();
+    portENTER_CRITICAL(&s_stats_lock);
+    s_stats.lane_enabled = 1u;
+    s_stats.lane_length = 16u;
+    s_stats.lane_division = 5u;
+    s_stats.lane_direction = 0u;
+    portEXIT_CRITICAL(&s_stats_lock);
     s_console_lock = xSemaphoreCreateMutex();
     s_control_queue = xQueueCreate(32, sizeof(control_msg_t));
     if (!s_console_lock || !s_control_queue) {

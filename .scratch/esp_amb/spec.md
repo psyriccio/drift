@@ -1,10 +1,10 @@
 # DRIFT — autonomous ambient/noise/drone/IDM instrument
 
-Status: in-progress — tickets 01–07 complete; ticket 08 next
+Status: in-progress — tickets 01–08 complete; ticket 09 next
 
 ## Implementation Progress
 
-Last updated: 2026-11-13. Firmware `0.7.0`, control protocol `v5`.
+Last updated: 2026-11-13. Firmware `0.8.0`, control protocol `v6`.
 
 | Ticket | Status | Evidence |
 |---|---|---|
@@ -24,7 +24,7 @@ The user needs a new standalone instrument for ambient, noise, drone and IDM, bu
 
 The user does not need another generic groovebox or a MIDI-only sound module. The instrument must be satisfying when switched on by itself, remain controllable during a performance, preserve the user's creative edits, and produce musically coherent variation rather than unconstrained randomness. It must also remain honest about the resource limits of a single-core ESP32-C3 without an FPU or PSRAM.
 
-The repository was empty when this specification was written. There were no existing domain docs, ADRs, application modules or persistent tests to preserve. The new design therefore needs explicit boundaries, deterministic behaviour, resource telemetry and reproducible verification from the beginning rather than inheriting the tightly coupled DSP, sequencer and storage model of ESP-303. Tickets 01–07 now provide that foundation, transport, control/browser layer, Harmonic voice/performance modes and harmonic field.
+The repository was empty when this specification was written. There were no existing domain docs, ADRs, application modules or persistent tests to preserve. The new design therefore needs explicit boundaries, deterministic behaviour, resource telemetry and reproducible verification from the beginning rather than inheriting the tightly coupled DSP, sequencer and storage model of ESP-303. Tickets 01–08 now provide that foundation, transport, control/browser layer, Harmonic voice/performance modes, harmonic field and first sequencer lane.
 
 ## Solution
 
@@ -416,4 +416,4 @@ The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The desig
 - The four factory scenes are both musical content and acceptance fixtures, not disposable demos.
 - The most important architectural differences from ESP-303 are instance-based voices, one sample-based event scheduler, non-destructive generative variation, stable scene IDs, independent random streams and reproducible application-level testing.
 - The main implementation risks are C3 CPU headroom, FX memory, fixed-point filter/reverb stability, BLE control jitter and reproducibility of the NimBLE framework setup. Each has an explicit measurement or containment strategy above.
-- This specification has been decomposed into tracer-bullet implementation tickets following the agreed delivery order. Tickets 01–07 are complete; ticket 08 is next.
+- This specification has been decomposed into tracer-bullet implementation tickets following the agreed delivery order. Tickets 01–08 are complete; ticket 09 is next.

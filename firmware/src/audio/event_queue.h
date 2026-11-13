@@ -13,6 +13,7 @@ typedef enum {
     EVENT_NOTE_OFF = 3,
     EVENT_TRANSPORT = 4,
     EVENT_PANIC = 5,
+    EVENT_SEQ_TICK = 6,
 } event_type_t;
 
 typedef struct {
@@ -38,3 +39,6 @@ size_t event_queue_pop_due(event_queue_t *queue, uint64_t upto_sample,
                            drift_event_t *out, size_t max_events);
 size_t event_queue_remove_type_from(event_queue_t *queue, event_type_t type,
                                     uint64_t from_sample);
+size_t event_queue_remove_type_target_from(event_queue_t *queue,
+                                           event_type_t type, uint16_t target,
+                                           uint64_t from_sample);

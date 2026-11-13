@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 5,
+    schema: 6,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -93,6 +93,13 @@ function sampleState(overrides = {}) {
     harmonicRangeLow: 40,
     harmonicRangeHigh: 88,
     harmonicUserScale: 0x0ab5,
+    laneEnabled: 1,
+    laneLength: 32,
+    laneDivision: 5,
+    laneDirection: 2,
+    laneStep: 7,
+    laneNotes: 3,
+    laneReserved: 0,
     ...overrides,
   };
 }
@@ -248,6 +255,56 @@ test("harmonic notes and parameters encode stable ids", async () => {
   assert.throws(() => client.noteOff(-1), /note must be 0\.\.127/);
 });
 
+test("lane chunks encode steps and settings", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const lanes = [];
+  client.handlers.onLane = (lane) => lanes.push(lane);
+
+  await client.getLane(1, 8, 4);
+  assert.equal(transport.frames[0].opcode, Core.OP.GET_LANE);
+  assert.deepEqual(Array.from(transport.frames[0].payload), [1, 8, 4]);
+
+  const steps = [
+    { notes: [67, 60, 67], velocity: 100 },
+    { notes: [62], velocity: 90 },
+    { notes: [], velocity: 100 },
+    { notes: [72, 69, 65, 60], velocity: 110 },
+  ];
+  await client.setLaneSteps(1, 8, steps);
+  const set = transport.frames[1];
+  assert.equal(set.opcode, Core.OP.SET_LANE_STEPS);
+  assert.deepEqual(Array.from(set.payload.slice(0, 3)), [1, 8, 4]);
+  assert.deepEqual(Array.from(set.payload.slice(3, 9)), [60, 67, 255, 255, 100, 0]);
+  assert.deepEqual(Array.from(set.payload.slice(21, 27)), [60, 65, 69, 72, 110, 0]);
+
+  await client.setLaneSetting(1, Core.LANE.LENGTH, 64);
+  const setting = payloadView(transport.frames[2].payload);
+  assert.equal(setting.getUint16(0, true), Core.laneParam(1, Core.LANE.LENGTH));
+  assert.equal(setting.getInt32(2, true), 64);
+
+  await client.clearLane(1);
+  assert.equal(transport.frames[3].opcode, Core.OP.CLEAR_LANE);
+  assert.deepEqual(Array.from(transport.frames[3].payload), [1]);
+
+  const bytes = new Uint8Array(3 + steps.length * 6);
+  bytes[0] = 1;
+  bytes[1] = 8;
+  bytes[2] = 4;
+  steps.forEach((step, index) => bytes.set(Core.encodeLaneStep(step), 3 + index * 6));
+  transport.emitFrame(Core.OP.LANE_DATA, 7, bytes);
+  assert.equal(lanes.length, 1);
+  assert.equal(lanes[0].lane, 1);
+  assert.deepEqual(Array.from(lanes[0].steps[0].notes), [60, 67]);
+  assert.deepEqual(Array.from(lanes[0].steps[3].notes), [60, 65, 69, 72]);
+
+  assert.throws(() => client.getLane(0, 60, 8), /invalid lane chunk/);
+  assert.throws(() => client.setLaneSteps(0, 0, []), /invalid lane steps/);
+  assert.throws(() => Core.encodeLaneStep({ notes: [128] }), /0\.\.127/);
+  assert.equal(Core.divisionName(4), "1/8T");
+  assert.equal(Core.directionName(1), "Reverse");
+});
+
 test("state frames update diagnostics without polling", () => {
   const transport = mockTransport();
   const states = [];
@@ -280,6 +337,12 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].harmonicRangeLow, 40);
   assert.equal(states[0].harmonicRangeHigh, 88);
   assert.equal(states[0].harmonicUserScale, 0x0ab5);
+  assert.equal(states[0].laneEnabled, 1);
+  assert.equal(states[0].laneLength, 32);
+  assert.equal(states[0].laneDivision, 5);
+  assert.equal(states[0].laneDirection, 2);
+  assert.equal(states[0].laneStep, 7);
+  assert.equal(states[0].laneNotes, 3);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {
@@ -331,6 +394,10 @@ test("diagnostics formatting reports health and faults", () => {
   assert.equal(byLabel.get("Dissonance").value, "42 ct");
   assert.equal(byLabel.get("Field").value, "D Minor, quantized");
   assert.equal(byLabel.get("Register").value, "E2..E6");
+  assert.equal(byLabel.get("Lane").value, "Enabled");
+  assert.equal(byLabel.get("Pattern").value, "8/32");
+  assert.equal(byLabel.get("Division").value, "1/16");
+  assert.equal(byLabel.get("Direction").value, "Ping-pong");
   assert.equal(byLabel.get("Underruns").value, "2");
   assert.equal(byLabel.get("Underruns").bad, true);
   assert.equal(byLabel.get("Queue overflows").value, "1");

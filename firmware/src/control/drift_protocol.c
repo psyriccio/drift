@@ -223,6 +223,29 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             if (value < 30 || value > 300) {
                 return DRIFT_RESULT_RANGE;
             }
+        } else if (param >= DRIFT_LANE_PARAM_BASE &&
+                   param < DRIFT_LANE_PARAM_BASE +
+                               DRIFT_LANE_COUNT * DRIFT_LANE_PARAM_STRIDE) {
+            uint16_t offset = (uint16_t)(param - DRIFT_LANE_PARAM_BASE);
+            uint16_t field = offset % DRIFT_LANE_PARAM_STRIDE;
+            if (field > DRIFT_LANE_PARAM_DIRECTION) {
+                return DRIFT_RESULT_UNSUPPORTED;
+            }
+            if (field == DRIFT_LANE_PARAM_ENABLED) {
+                if (value < 0 || value > 1) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_LANE_PARAM_LENGTH) {
+                if (value < 1 || value > 64) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (field == DRIFT_LANE_PARAM_DIVISION) {
+                if (value < 0 || value > 7) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            } else if (value < 0 || value > 2) {
+                return DRIFT_RESULT_RANGE;
+            }
         } else if (param == DRIFT_PARAM_METRONOME_LEVEL ||
                    param == DRIFT_PARAM_HARMONIC_LEVEL ||
                    param == DRIFT_PARAM_OSC1_LEVEL ||
@@ -391,6 +414,72 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
         command->bend = bend;
         return DRIFT_RESULT_OK;
     }
+    if (frame->opcode == DRIFT_OP_GET_LANE) {
+        if (frame->payload_len != 3u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint8_t lane = frame->payload[0];
+        uint8_t start = frame->payload[1];
+        uint8_t count = frame->payload[2];
+        if (lane >= DRIFT_LANE_COUNT || count < 1u ||
+            count > DRIFT_LANE_MAX_CHUNK ||
+            (uint16_t)start + count > 64u) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_GET_LANE;
+        command->seq = frame->seq;
+        command->lane = lane;
+        command->start = start;
+        command->count = count;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_SET_LANE_STEPS) {
+        if (frame->payload_len < 9u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint8_t lane = frame->payload[0];
+        uint8_t start = frame->payload[1];
+        uint8_t count = frame->payload[2];
+        uint16_t steps_len = (uint16_t)count * DRIFT_LANE_STEP_BYTES;
+        if (lane >= DRIFT_LANE_COUNT || count < 1u ||
+            count > DRIFT_LANE_MAX_CHUNK ||
+            (uint16_t)start + count > 64u ||
+            frame->payload_len != 3u + steps_len) {
+            return DRIFT_RESULT_RANGE;
+        }
+        const uint8_t *steps = frame->payload + 3;
+        for (uint8_t i = 0u; i < count; ++i) {
+            const uint8_t *step = steps + (uint16_t)i * DRIFT_LANE_STEP_BYTES;
+            for (uint8_t note = 0u; note < 4u; ++note) {
+                if (step[note] != 0xffu && step[note] > 127u) {
+                    return DRIFT_RESULT_RANGE;
+                }
+            }
+            if (step[4] == 0u || step[4] > 127u || step[5] != 0u) {
+                return DRIFT_RESULT_RANGE;
+            }
+        }
+        command->kind = DRIFT_CMD_SET_LANE_STEPS;
+        command->seq = frame->seq;
+        command->lane = lane;
+        command->start = start;
+        command->count = count;
+        command->data_len = steps_len;
+        memcpy(command->data, steps, steps_len);
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_CLEAR_LANE) {
+        if (frame->payload_len != 1u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        if (frame->payload[0] >= DRIFT_LANE_COUNT) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_CLEAR_LANE;
+        command->seq = frame->seq;
+        command->lane = frame->payload[0];
+        return DRIFT_RESULT_OK;
+    }
     return DRIFT_RESULT_UNSUPPORTED;
 }
 
@@ -454,6 +543,60 @@ size_t drift_protocol_encode_pitch_bend(uint8_t seq, int16_t bend, uint8_t *out,
     put_u16(payload, (uint16_t)bend);
     return drift_protocol_encode(DRIFT_OP_PITCH_BEND, seq, payload,
                                  sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_get_lane(uint8_t seq, uint8_t lane,
+                                      uint8_t start, uint8_t count,
+                                      uint8_t *out, size_t capacity)
+{
+    uint8_t payload[3] = {lane, start, count};
+    return drift_protocol_encode(DRIFT_OP_GET_LANE, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_lane_data(uint8_t seq, uint8_t lane,
+                                       uint8_t start, uint8_t count,
+                                       const uint8_t *steps,
+                                       uint16_t steps_len, uint8_t *out,
+                                       size_t capacity)
+{
+    if (!steps || count < 1u || count > DRIFT_LANE_MAX_CHUNK ||
+        steps_len != (uint16_t)count * DRIFT_LANE_STEP_BYTES) {
+        return 0u;
+    }
+    uint8_t payload[3u + DRIFT_LANE_MAX_CHUNK * DRIFT_LANE_STEP_BYTES];
+    payload[0] = lane;
+    payload[1] = start;
+    payload[2] = count;
+    memcpy(payload + 3, steps, steps_len);
+    return drift_protocol_encode(DRIFT_OP_LANE_DATA, seq, payload,
+                                 3u + steps_len, out, capacity);
+}
+
+size_t drift_protocol_encode_set_lane_steps(uint8_t seq, uint8_t lane,
+                                            uint8_t start, uint8_t count,
+                                            const uint8_t *steps,
+                                            uint16_t steps_len,
+                                            uint8_t *out, size_t capacity)
+{
+    if (!steps || count < 1u || count > DRIFT_LANE_MAX_CHUNK ||
+        steps_len != (uint16_t)count * DRIFT_LANE_STEP_BYTES) {
+        return 0u;
+    }
+    uint8_t payload[3u + DRIFT_LANE_MAX_CHUNK * DRIFT_LANE_STEP_BYTES];
+    payload[0] = lane;
+    payload[1] = start;
+    payload[2] = count;
+    memcpy(payload + 3, steps, steps_len);
+    return drift_protocol_encode(DRIFT_OP_SET_LANE_STEPS, seq, payload,
+                                 3u + steps_len, out, capacity);
+}
+
+size_t drift_protocol_encode_clear_lane(uint8_t seq, uint8_t lane,
+                                        uint8_t *out, size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_CLEAR_LANE, seq, &lane, 1u, out,
+                                 capacity);
 }
 
 size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,
@@ -557,6 +700,13 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     out[139] = state->harmonic_range_low;
     out[140] = state->harmonic_range_high;
     put_u16(out + 141, state->harmonic_user_scale);
+    out[143] = state->lane_enabled;
+    out[144] = state->lane_length;
+    out[145] = state->lane_division;
+    out[146] = state->lane_direction;
+    out[147] = state->lane_step;
+    out[148] = state->lane_notes;
+    put_u16(out + 149, state->lane_reserved);
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -637,6 +787,13 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     state->harmonic_range_low = payload[139];
     state->harmonic_range_high = payload[140];
     state->harmonic_user_scale = get_u16(payload + 141);
+    state->lane_enabled = payload[143];
+    state->lane_length = payload[144];
+    state->lane_division = payload[145];
+    state->lane_direction = payload[146];
+    state->lane_step = payload[147];
+    state->lane_notes = payload[148];
+    state->lane_reserved = get_u16(payload + 149);
     return true;
 }
 

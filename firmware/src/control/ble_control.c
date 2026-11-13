@@ -319,6 +319,24 @@ static int notify_bytes(uint16_t conn_handle, const uint8_t *data, size_t len)
     return ble_gatts_notify_custom(conn_handle, s_state_handle, om);
 }
 
+esp_err_t ble_control_notify_frame(const uint8_t *data, size_t len)
+{
+    if (!data || len == 0u) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint16_t conn_handle;
+    bool notify_enabled;
+    portENTER_CRITICAL(&s_link_lock);
+    conn_handle = s_conn_handle;
+    notify_enabled = s_notify_enabled;
+    portEXIT_CRITICAL(&s_link_lock);
+    if (conn_handle == BLE_HS_CONN_HANDLE_NONE || !notify_enabled) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    int rc = notify_bytes(conn_handle, data, len);
+    return rc == 0 ? ESP_OK : ESP_FAIL;
+}
+
 void ble_control_publish(const drift_state_t *state)
 {
     if (!state) {
