@@ -18,6 +18,7 @@ add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/harmonic_performer.c"
     "${DRIFT_AUDIO_DIR}/harmonic_voice.c"
     "${DRIFT_AUDIO_DIR}/metronome.c"
+    "${DRIFT_AUDIO_DIR}/modulation.c"
     "${DRIFT_AUDIO_DIR}/oscillator.c"
     "${DRIFT_AUDIO_DIR}/pattern_variation.c"
     "${DRIFT_AUDIO_DIR}/percussion.c"
@@ -135,6 +136,14 @@ else()
     target_compile_options(drift_variation_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 
+add_executable(drift_modulation_tests test_modulation.c)
+target_link_libraries(drift_modulation_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_modulation_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_modulation_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
 add_executable(drift_percussion_tests test_percussion.c)
 target_link_libraries(drift_percussion_tests PRIVATE drift_audio)
 if(MSVC)
@@ -220,3 +229,4 @@ add_test(NAME pattern_variations COMMAND drift_variation_tests)
 add_test(NAME delay_engine COMMAND drift_delay_tests)
 add_test(NAME reverb_engine COMMAND drift_reverb_tests)
 add_test(NAME master_engine COMMAND drift_master_tests)
+add_test(NAME modulation_matrix COMMAND drift_modulation_tests)

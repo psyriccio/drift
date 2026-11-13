@@ -528,6 +528,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
+          <label>Modulation matrix</label>
+          <output id="modActivity">idle</output>
+        </div>
+        <div id="modSources"></div>
+        <div id="modMatrix"></div>
+        <p class="hint">Four LFOs, two smooth random walks, two triggered sample-and-holds, sequencer step values and four MIDI CC sources feed eight routes. Unipolar uses the full 0..1 source range; bipolar centres it. Amount is signed. Matrix output smooths into the destination, and routes never modulate other routes.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
           <label>Rhythm lane</label>
           <output id="rhythmLaneLabel">Lane 1</output>
         </div>
@@ -867,11 +877,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 13;
+  const VERSION = 14;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
-  const MAX_PAYLOAD = 640;
-  const STATE_SIZE = 640;
+  const MAX_PAYLOAD = 1024;
+  const STATE_SIZE = 1024;
   const SAMPLE_RATE = 44100;
 
   const OP = Object.freeze({
@@ -983,6 +993,61 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     REVERB_MOD_RATE_MILLIHZ: 0x0806,
     REVERB_WET: 0x0807,
     MASTER_VOLUME: 0x0900,
+    MOD_LFO_BASE: 0x0a00,
+    MOD_LFO_STRIDE: 0x10,
+    MOD_LFO_RATE: 0,
+    MOD_LFO_SHAPE: 1,
+    MOD_LFO_PHASE: 2,
+    MOD_WALK_BASE: 0x0a40,
+    MOD_WALK_STRIDE: 0x10,
+    MOD_WALK_RATE: 0,
+    MOD_WALK_SEED: 1,
+    MOD_SH_BASE: 0x0a60,
+    MOD_SH_STRIDE: 0x10,
+    MOD_SH_SEED: 0,
+    MOD_CC_BASE: 0x0a80,
+    MOD_CC_STRIDE: 0x10,
+    MOD_CC_NUMBER: 0,
+    MOD_SLOT_BASE: 0x0b00,
+    MOD_SLOT_STRIDE: 0x10,
+    MOD_SLOT_SOURCE: 0,
+    MOD_SLOT_DEST: 1,
+    MOD_SLOT_AMOUNT: 2,
+    MOD_SLOT_BIPOLAR: 3,
+  });
+
+  const MOD_SOURCE = Object.freeze({
+    NONE: 0xff,
+    LFO1: 0,
+    LFO4: 3,
+    WALK1: 4,
+    WALK2: 5,
+    SH1: 6,
+    SH2: 7,
+    SEQ1: 8,
+    SEQ8: 15,
+    CC1: 16,
+    CC4: 19,
+    COUNT: 20,
+  });
+
+  const MOD_DEST = Object.freeze({
+    NONE: 0xff,
+    HARMONIC_PITCH: 0,
+    HARMONIC_CUTOFF: 1,
+    TEXTURE_CUTOFF: 2,
+    TEXTURE_RESONANCE: 3,
+    PERCUSSION_TUNE: 4,
+    PERCUSSION_DECAY: 5,
+    PERCUSSION_DIRT: 6,
+    DELAY_TIME: 7,
+    DELAY_FEEDBACK: 8,
+    DELAY_WET: 9,
+    REVERB_SIZE: 10,
+    REVERB_DAMPING: 11,
+    REVERB_WET: 12,
+    MASTER_VOLUME: 13,
+    COUNT: 14,
   });
 
   const FLAGS = Object.freeze({
@@ -1100,6 +1165,17 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   const VARIATION_STATE_BASE = 552;
   const REVERB_STATE_BASE = 576;
   const MASTER_STATE_BASE = 616;
+  const MOD_SOURCE_STATE_BASE = 640;
+  const MOD_LFO_STATE_BASE = 680;
+  const MOD_LFO_STATE_STRIDE = 8;
+  const MOD_WALK_STATE_BASE = 712;
+  const MOD_WALK_STATE_STRIDE = 8;
+  const MOD_SH_STATE_BASE = 728;
+  const MOD_SH_STATE_STRIDE = 4;
+  const MOD_CC_STATE_BASE = 736;
+  const MOD_SLOT_STATE_BASE = 744;
+  const MOD_SLOT_STATE_STRIDE = 8;
+  const MOD_DEST_STATE_BASE = 808;
   const REVERB_FLAGS = Object.freeze({
     ACTIVE: 0x01,
   });
@@ -1164,6 +1240,52 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       throw new RangeError("percussion field must be 0..10");
     }
     return PERCUSSION_PARAM_BASE + voice * PERCUSSION_PARAM_STRIDE + field;
+  }
+
+  function modLfoParam(index, field) {
+    if (!Number.isInteger(index) || index < 0 || index > 3) {
+      throw new RangeError("LFO must be 0..3");
+    }
+    if (!Number.isInteger(field) || field < 0 || field > 2) {
+      throw new RangeError("LFO field must be 0..2");
+    }
+    return PARAM.MOD_LFO_BASE + index * PARAM.MOD_LFO_STRIDE + field;
+  }
+
+  function modWalkParam(index, field) {
+    if (!Number.isInteger(index) || index < 0 || index > 1) {
+      throw new RangeError("random walk must be 0..1");
+    }
+    if (!Number.isInteger(field) || field < 0 || field > 1) {
+      throw new RangeError("random walk field must be 0..1");
+    }
+    return PARAM.MOD_WALK_BASE + index * PARAM.MOD_WALK_STRIDE + field;
+  }
+
+  function modShParam(index) {
+    if (!Number.isInteger(index) || index < 0 || index > 1) {
+      throw new RangeError("sample and hold must be 0..1");
+    }
+    return PARAM.MOD_SH_BASE + index * PARAM.MOD_SH_STRIDE +
+      PARAM.MOD_SH_SEED;
+  }
+
+  function modCcParam(index) {
+    if (!Number.isInteger(index) || index < 0 || index > 3) {
+      throw new RangeError("MIDI CC source must be 0..3");
+    }
+    return PARAM.MOD_CC_BASE + index * PARAM.MOD_CC_STRIDE +
+      PARAM.MOD_CC_NUMBER;
+  }
+
+  function modSlotParam(slot, field) {
+    if (!Number.isInteger(slot) || slot < 0 || slot > 7) {
+      throw new RangeError("modulation slot must be 0..7");
+    }
+    if (!Number.isInteger(field) || field < 0 || field > 3) {
+      throw new RangeError("modulation slot field must be 0..3");
+    }
+    return PARAM.MOD_SLOT_BASE + slot * PARAM.MOD_SLOT_STRIDE + field;
   }
 
   const SERVICE = "44524946-5403-4a11-8a2b-445249465403";
@@ -1481,6 +1603,43 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     writeU16(view, MASTER_STATE_BASE + 2, state.masterPeak ?? 0);
     writeU16(view, MASTER_STATE_BASE + 4, state.masterSaturated ?? 0);
     view.setUint8(MASTER_STATE_BASE + 6, state.masterFlags ?? 0);
+    for (let index = 0; index < MOD_SOURCE.COUNT; index += 1) {
+      writeU16(view, MOD_SOURCE_STATE_BASE + index * 2,
+        state.modSourceValue?.[index] ?? 0);
+    }
+    for (let index = 0; index < 4; index += 1) {
+      const base = MOD_LFO_STATE_BASE + index * MOD_LFO_STATE_STRIDE;
+      writeU16(view, base, state.modLfoRate?.[index] ?? [50, 73, 110, 157][index]);
+      writeU16(view, base + 2, state.modLfoPhase?.[index] ?? [0, 90, 180, 270][index]);
+      view.setUint8(base + 4, state.modLfoShape?.[index] ?? [0, 1, 2, 4][index]);
+    }
+    for (let index = 0; index < 2; index += 1) {
+      const base = MOD_WALK_STATE_BASE + index * MOD_WALK_STATE_STRIDE;
+      writeU16(view, base, state.modWalkRate?.[index] ?? [40, 67][index]);
+      view.setUint32(base + 2, state.modWalkSeed?.[index] ?? 0, true);
+    }
+    for (let index = 0; index < 2; index += 1) {
+      view.setUint32(MOD_SH_STATE_BASE + index * MOD_SH_STATE_STRIDE,
+        state.modShSeed?.[index] ?? 0, true);
+    }
+    for (let index = 0; index < 4; index += 1) {
+      view.setUint8(MOD_CC_STATE_BASE + index,
+        state.modCcController?.[index] ?? 16 + index);
+      view.setUint8(MOD_CC_STATE_BASE + 4 + index,
+        state.modCcReserved?.[index] ?? 0);
+    }
+    for (let index = 0; index < 8; index += 1) {
+      const base = MOD_SLOT_STATE_BASE + index * MOD_SLOT_STATE_STRIDE;
+      view.setUint8(base, state.modSlotSource?.[index] ?? MOD_SOURCE.NONE);
+      view.setUint8(base + 1,
+        state.modSlotDestination?.[index] ?? MOD_DEST.NONE);
+      view.setInt16(base + 2, state.modSlotAmount?.[index] ?? 0, true);
+      view.setUint8(base + 4, state.modSlotBipolar?.[index] ?? 0);
+    }
+    for (let index = 0; index < MOD_DEST.COUNT; index += 1) {
+      writeU16(view, MOD_DEST_STATE_BASE + index * 2,
+        state.modDestinationValue?.[index] ?? 0);
+    }
     return new Uint8Array(buffer);
   }
 
@@ -1687,6 +1846,42 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       masterPeak: view.getUint16(MASTER_STATE_BASE + 2, true),
       masterSaturated: view.getUint16(MASTER_STATE_BASE + 4, true),
       masterFlags: view.getUint8(MASTER_STATE_BASE + 6),
+      modSourceValue: Array.from({ length: MOD_SOURCE.COUNT }, (_, index) =>
+        view.getInt16(MOD_SOURCE_STATE_BASE + index * 2, true)),
+      modLfoRate: Array.from({ length: 4 }, (_, index) =>
+        view.getUint16(MOD_LFO_STATE_BASE +
+          index * MOD_LFO_STATE_STRIDE, true)),
+      modLfoPhase: Array.from({ length: 4 }, (_, index) =>
+        view.getUint16(MOD_LFO_STATE_BASE +
+          index * MOD_LFO_STATE_STRIDE + 2, true)),
+      modLfoShape: Array.from({ length: 4 }, (_, index) =>
+        view.getUint8(MOD_LFO_STATE_BASE +
+          index * MOD_LFO_STATE_STRIDE + 4)),
+      modWalkRate: Array.from({ length: 2 }, (_, index) =>
+        view.getUint16(MOD_WALK_STATE_BASE +
+          index * MOD_WALK_STATE_STRIDE, true)),
+      modWalkSeed: Array.from({ length: 2 }, (_, index) =>
+        view.getUint32(MOD_WALK_STATE_BASE +
+          index * MOD_WALK_STATE_STRIDE + 2, true)),
+      modShSeed: Array.from({ length: 2 }, (_, index) =>
+        view.getUint32(MOD_SH_STATE_BASE +
+          index * MOD_SH_STATE_STRIDE, true)),
+      modCcController: Array.from({ length: 4 }, (_, index) =>
+        view.getUint8(MOD_CC_STATE_BASE + index)),
+      modSlotSource: Array.from({ length: 8 }, (_, index) =>
+        view.getUint8(MOD_SLOT_STATE_BASE +
+          index * MOD_SLOT_STATE_STRIDE)),
+      modSlotDestination: Array.from({ length: 8 }, (_, index) =>
+        view.getUint8(MOD_SLOT_STATE_BASE +
+          index * MOD_SLOT_STATE_STRIDE + 1)),
+      modSlotAmount: Array.from({ length: 8 }, (_, index) =>
+        view.getInt16(MOD_SLOT_STATE_BASE +
+          index * MOD_SLOT_STATE_STRIDE + 2, true)),
+      modSlotBipolar: Array.from({ length: 8 }, (_, index) =>
+        view.getUint8(MOD_SLOT_STATE_BASE +
+          index * MOD_SLOT_STATE_STRIDE + 4)),
+      modDestinationValue: Array.from({ length: MOD_DEST.COUNT }, (_, index) =>
+        view.getInt16(MOD_DEST_STATE_BASE + index * 2, true)),
     };
   }
 
@@ -1710,7 +1905,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       const snapshot = payload[0];
       const index = payload[1];
       const count = payload[2];
-      if (count < 1 || count > 64 || index >= count) {
+      if (count < 1 || count > 255 || index >= count) {
         return null;
       }
       if (snapshot !== this.snapshot) {
@@ -2482,6 +2677,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     PERCUSSION_FLAGS,
     PERCUSSION_STEP,
     PERCUSSION_PARAM,
+    MOD_SOURCE,
+    MOD_DEST,
+    modLfoParam,
+    modWalkParam,
+    modShParam,
+    modCcParam,
+    modSlotParam,
     SERVICE,
     COMMAND,
     STATE,
@@ -2538,6 +2740,13 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     MASTER_FLAGS,
     REVERB_STATE_BASE,
     MASTER_STATE_BASE,
+    MOD_SOURCE_STATE_BASE,
+    MOD_LFO_STATE_BASE,
+    MOD_WALK_STATE_BASE,
+    MOD_SH_STATE_BASE,
+    MOD_CC_STATE_BASE,
+    MOD_SLOT_STATE_BASE,
+    MOD_DEST_STATE_BASE,
     VARIATION_STATE_BASE,
     VARIATION_COUNT,
     VARIATION_NONE,
@@ -2648,6 +2857,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     reverbWet: document.getElementById("reverbWet"),
     masterActivity: document.getElementById("masterActivity"),
     masterVolume: document.getElementById("masterVolume"),
+    modActivity: document.getElementById("modActivity"),
+    modSourcesHost: document.getElementById("modSources"),
+    modMatrixHost: document.getElementById("modMatrix"),
     texLane1Position: document.getElementById("texLane1Position"),
     texLane1Enabled: document.getElementById("texLane1Enabled"),
     texLane1Length: document.getElementById("texLane1Length"),
@@ -2768,6 +2980,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
   const percussionVoiceControls = [];
   const percussionLaneControls = [];
+  const modLfoControls = [];
+  const modWalkControls = [];
+  const modShControls = [];
+  const modCcControls = [];
+  const modSlotControls = [];
+  const modControls = [];
   let client = null;
   let transport = null;
   let pollTimer = null;
@@ -3067,6 +3285,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.percStepLane, ui.percStepIndex, ui.percStepGate, ui.percStepAccent,
       ui.percStepVelocity, ui.percStepTune, ui.percStepDecay,
       ui.percStepTone, ui.percStepDirt, ui.percStepClear,
+      ...modControls,
     ]) {
       element.disabled = !enabled;
     }
@@ -3738,6 +3957,344 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       `Lane ${selectedPercussionLane + 1} / step ${selectedPercussionStep + 1}`;
   }
 
+  const MOD_SOURCE_NAMES = [
+    "LFO 1", "LFO 2", "LFO 3", "LFO 4",
+    "Walk 1", "Walk 2", "S&H 1", "S&H 2",
+    "Seq 1", "Seq 2", "Seq 3", "Seq 4",
+    "Seq 5", "Seq 6", "Seq 7", "Seq 8",
+    "CC 1", "CC 2", "CC 3", "CC 4",
+  ];
+  const MOD_DEST_NAMES = [
+    "Harmonic pitch", "Harmonic cutoff", "Texture cutoff",
+    "Texture resonance", "Percussion tune", "Percussion decay",
+    "Percussion dirt", "Delay time", "Delay feedback", "Delay wet",
+    "Reverb size", "Reverb damping", "Reverb wet", "Master volume",
+  ];
+  const LFO_SHAPE_NAMES = ["Sine", "Triangle", "Saw up", "Saw down",
+    "Square"];
+
+  function addModControl(element) {
+    modControls.push(element);
+    element.disabled = !client;
+    return element;
+  }
+
+  function buildModulationPanel() {
+    ui.modSourcesHost.replaceChildren();
+    modLfoControls.length = 0;
+    modWalkControls.length = 0;
+    modShControls.length = 0;
+    modCcControls.length = 0;
+    modSlotControls.length = 0;
+    modControls.length = 0;
+
+    for (let index = 0; index < 4; index += 1) {
+      const row = document.createElement("div");
+      row.className = "inline";
+      row.style.marginTop = "8px";
+      const title = document.createElement("span");
+      title.textContent = `LFO ${index + 1}`;
+      row.append(title);
+      const rateLabel = document.createElement("label");
+      rateLabel.className = "toggle";
+      rateLabel.append(document.createTextNode("Rate mHz "));
+      const rate = addModControl(document.createElement("input"));
+      rate.type = "number";
+      rate.min = "1";
+      rate.max = "40000";
+      rate.step = "1";
+      rate.value = String([50, 73, 110, 157][index]);
+      rateLabel.append(rate);
+      row.append(rateLabel);
+      const shapeLabel = document.createElement("label");
+      shapeLabel.className = "toggle";
+      shapeLabel.append(document.createTextNode("Shape "));
+      const shape = addModControl(document.createElement("select"));
+      LFO_SHAPE_NAMES.forEach((name, value) => {
+        const option = document.createElement("option");
+        option.value = String(value);
+        option.textContent = name;
+        shape.append(option);
+      });
+      shape.value = String([0, 1, 2, 4][index]);
+      shapeLabel.append(shape);
+      row.append(shapeLabel);
+      const phaseLabel = document.createElement("label");
+      phaseLabel.className = "toggle";
+      phaseLabel.append(document.createTextNode("Phase "));
+      const phase = addModControl(document.createElement("input"));
+      phase.type = "number";
+      phase.min = "0";
+      phase.max = "359";
+      phase.step = "1";
+      phase.value = String([0, 90, 180, 270][index]);
+      phaseLabel.append(phase);
+      row.append(phaseLabel);
+      const value = document.createElement("output");
+      value.textContent = "0%";
+      row.append(value);
+      rate.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modLfoParam(index, Core.PARAM.MOD_LFO_RATE),
+          Number(rate.value))));
+      shape.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modLfoParam(index, Core.PARAM.MOD_LFO_SHAPE),
+          Number(shape.value))));
+      phase.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modLfoParam(index, Core.PARAM.MOD_LFO_PHASE),
+          Number(phase.value))));
+      ui.modSourcesHost.append(row);
+      modLfoControls.push({ rate, shape, phase, value });
+    }
+
+    for (let index = 0; index < 2; index += 1) {
+      const row = document.createElement("div");
+      row.className = "inline";
+      row.style.marginTop = "8px";
+      const title = document.createElement("span");
+      title.textContent = `Walk ${index + 1}`;
+      row.append(title);
+      const rateLabel = document.createElement("label");
+      rateLabel.className = "toggle";
+      rateLabel.append(document.createTextNode("Rate mHz "));
+      const rate = addModControl(document.createElement("input"));
+      rate.type = "number";
+      rate.min = "1";
+      rate.max = "10000";
+      rate.step = "1";
+      rate.value = String([40, 67][index]);
+      rateLabel.append(rate);
+      row.append(rateLabel);
+      const seedLabel = document.createElement("label");
+      seedLabel.className = "toggle";
+      seedLabel.append(document.createTextNode("Seed "));
+      const seed = addModControl(document.createElement("input"));
+      seed.type = "number";
+      seed.min = "0";
+      seed.max = "4294967295";
+      seed.step = "1";
+      seed.value = "0";
+      seedLabel.append(seed);
+      row.append(seedLabel);
+      const value = document.createElement("output");
+      value.textContent = "0%";
+      row.append(value);
+      rate.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modWalkParam(index, Core.PARAM.MOD_WALK_RATE),
+          Number(rate.value))));
+      seed.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modWalkParam(index, Core.PARAM.MOD_WALK_SEED),
+          Number(seed.value))));
+      ui.modSourcesHost.append(row);
+      modWalkControls.push({ rate, seed, value });
+    }
+
+    for (let index = 0; index < 2; index += 1) {
+      const row = document.createElement("div");
+      row.className = "inline";
+      row.style.marginTop = "8px";
+      const title = document.createElement("span");
+      title.textContent = `S&H ${index + 1}`;
+      row.append(title);
+      const seedLabel = document.createElement("label");
+      seedLabel.className = "toggle";
+      seedLabel.append(document.createTextNode("Seed "));
+      const seed = addModControl(document.createElement("input"));
+      seed.type = "number";
+      seed.min = "0";
+      seed.max = "4294967295";
+      seed.step = "1";
+      seed.value = "0";
+      seedLabel.append(seed);
+      row.append(seedLabel);
+      const value = document.createElement("output");
+      value.textContent = "0%";
+      row.append(value);
+      seed.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modShParam(index), Number(seed.value))));
+      ui.modSourcesHost.append(row);
+      modShControls.push({ seed, value });
+    }
+
+    for (let index = 0; index < 4; index += 1) {
+      const row = document.createElement("div");
+      row.className = "inline";
+      row.style.marginTop = "8px";
+      const title = document.createElement("span");
+      title.textContent = `MIDI CC ${index + 1}`;
+      row.append(title);
+      const numberLabel = document.createElement("label");
+      numberLabel.className = "toggle";
+      numberLabel.append(document.createTextNode("Controller "));
+      const number = addModControl(document.createElement("input"));
+      number.type = "number";
+      number.min = "0";
+      number.max = "127";
+      number.step = "1";
+      number.value = String(16 + index);
+      numberLabel.append(number);
+      row.append(numberLabel);
+      const value = document.createElement("output");
+      value.textContent = "0%";
+      row.append(value);
+      number.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modCcParam(index), Number(number.value))));
+      ui.modSourcesHost.append(row);
+      modCcControls.push({ number, value });
+    }
+
+    const matrix = document.createElement("div");
+    matrix.style.marginTop = "12px";
+    for (let index = 0; index < 8; index += 1) {
+      const row = document.createElement("div");
+      row.className = "inline";
+      row.style.marginTop = "6px";
+      const title = document.createElement("span");
+      title.textContent = `Route ${index + 1}`;
+      row.append(title);
+      const sourceLabel = document.createElement("label");
+      sourceLabel.className = "toggle";
+      sourceLabel.append(document.createTextNode("Source "));
+      const source = addModControl(document.createElement("select"));
+      const noneOption = document.createElement("option");
+      noneOption.value = String(Core.MOD_SOURCE.NONE);
+      noneOption.textContent = "Off";
+      source.append(noneOption);
+      MOD_SOURCE_NAMES.forEach((name, valueIndex) => {
+        const option = document.createElement("option");
+        option.value = String(valueIndex);
+        option.textContent = name;
+        source.append(option);
+      });
+      source.value = String(Core.MOD_SOURCE.NONE);
+      sourceLabel.append(source);
+      row.append(sourceLabel);
+      const destLabel = document.createElement("label");
+      destLabel.className = "toggle";
+      destLabel.append(document.createTextNode("Dest "));
+      const destination = addModControl(document.createElement("select"));
+      const noDest = document.createElement("option");
+      noDest.value = String(Core.MOD_DEST.NONE);
+      noDest.textContent = "Off";
+      destination.append(noDest);
+      MOD_DEST_NAMES.forEach((name, valueIndex) => {
+        const option = document.createElement("option");
+        option.value = String(valueIndex);
+        option.textContent = name;
+        destination.append(option);
+      });
+      destination.value = String(Core.MOD_DEST.NONE);
+      destLabel.append(destination);
+      row.append(destLabel);
+      const amountLabel = document.createElement("label");
+      amountLabel.className = "toggle";
+      amountLabel.append(document.createTextNode("Amount "));
+      const amount = addModControl(document.createElement("input"));
+      amount.type = "number";
+      amount.min = "-100";
+      amount.max = "100";
+      amount.step = "1";
+      amount.value = "0";
+      amountLabel.append(amount);
+      row.append(amountLabel);
+      const bipolarLabel = document.createElement("label");
+      bipolarLabel.className = "toggle";
+      const bipolar = addModControl(document.createElement("input"));
+      bipolar.type = "checkbox";
+      bipolarLabel.append(bipolar, document.createTextNode(" Bipolar"));
+      row.append(bipolarLabel);
+      const value = document.createElement("output");
+      value.textContent = "0%";
+      row.append(value);
+      source.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_SOURCE),
+          Number(source.value))));
+      destination.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_DEST),
+          Number(destination.value))));
+      amount.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_AMOUNT),
+          Math.round((Number(amount.value) / 100) * 32767))));
+      bipolar.addEventListener("change", () => sendAction(() =>
+        client.setParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_BIPOLAR),
+          bipolar.checked ? 1 : 0)));
+      matrix.append(row);
+      modSlotControls.push({ source, destination, amount, bipolar, value });
+    }
+    ui.modMatrixHost.append(matrix);
+  }
+
+  function modulationPercent(value, bipolar) {
+    const q15 = Number(value) || 0;
+    void bipolar;
+    return `${Math.round((q15 / 32767) * 100)}%`;
+  }
+
+  function renderModulation(state) {
+    for (let index = 0; index < 4; index += 1) {
+      const control = modLfoControls[index];
+      if (!control) {
+        continue;
+      }
+      setIfIdle(control.rate, state.modLfoRate?.[index] ?? 50);
+      setIfIdle(control.shape, state.modLfoShape?.[index] ?? 0);
+      setIfIdle(control.phase, state.modLfoPhase?.[index] ?? 0);
+      control.value.textContent = modulationPercent(
+        state.modSourceValue?.[Core.MOD_SOURCE.LFO1 + index], true);
+    }
+    for (let index = 0; index < 2; index += 1) {
+      const control = modWalkControls[index];
+      if (!control) {
+        continue;
+      }
+      setIfIdle(control.rate, state.modWalkRate?.[index] ?? 40);
+      setIfIdle(control.seed, state.modWalkSeed?.[index] ?? 0);
+      control.value.textContent = modulationPercent(
+        state.modSourceValue?.[Core.MOD_SOURCE.WALK1 + index], true);
+    }
+    for (let index = 0; index < 2; index += 1) {
+      const control = modShControls[index];
+      if (!control) {
+        continue;
+      }
+      setIfIdle(control.seed, state.modShSeed?.[index] ?? 0);
+      control.value.textContent = modulationPercent(
+        state.modSourceValue?.[Core.MOD_SOURCE.SH1 + index], true);
+    }
+    for (let index = 0; index < 4; index += 1) {
+      const control = modCcControls[index];
+      if (!control) {
+        continue;
+      }
+      setIfIdle(control.number, state.modCcController?.[index] ?? 16 + index);
+      control.value.textContent = modulationPercent(
+        state.modSourceValue?.[Core.MOD_SOURCE.CC1 + index], false);
+    }
+    let active = 0;
+    for (let index = 0; index < 8; index += 1) {
+      const control = modSlotControls[index];
+      if (!control) {
+        continue;
+      }
+      const source = state.modSlotSource?.[index] ?? Core.MOD_SOURCE.NONE;
+      const destination = state.modSlotDestination?.[index] ?? Core.MOD_DEST.NONE;
+      setIfIdle(control.source, source);
+      setIfIdle(control.destination, destination);
+      setIfIdle(control.amount,
+        Math.round(((state.modSlotAmount?.[index] ?? 0) / 32767) * 100));
+      if (document.activeElement !== control.bipolar) {
+        control.bipolar.checked = Boolean(state.modSlotBipolar?.[index]);
+      }
+      control.value.textContent = modulationPercent(
+        state.modSlotAmount?.[index] ?? 0, true);
+      if (source !== Core.MOD_SOURCE.NONE &&
+          destination !== Core.MOD_DEST.NONE &&
+          (state.modSlotAmount?.[index] ?? 0) !== 0) {
+        active += 1;
+      }
+    }
+    ui.modActivity.textContent = active === 0 ? "idle" : `${active} routes`;
+  }
+
   function selectPercussionStep(lane, index) {
     selectedPercussionLane = lane;
     selectedPercussionStep = index;
@@ -4138,6 +4695,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       : (state.masterPeak ?? 0) > 0
         ? `peak ${state.masterPeak}`
         : "idle";
+    renderModulation(state);
     const lane2LengthBefore = stepLength2();
     const lane2Slot = Core.LANE_HARMONIC_SECOND;
     if (document.activeElement !== ui.lane2Enabled) {
@@ -5397,6 +5955,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   buildTextureEditor();
   buildPercussionLanes();
   buildPercussionEditor();
+  buildModulationPanel();
   setStatus("Disconnected");
   log("Ready. Connect over Bluetooth or Serial.");
 })();

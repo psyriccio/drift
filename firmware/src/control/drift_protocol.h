@@ -5,17 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 13u
+#define DRIFT_PROTOCOL_VERSION 14u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
-#define DRIFT_PROTOCOL_MAX_PAYLOAD 640u
+#define DRIFT_PROTOCOL_MAX_PAYLOAD 1024u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
-#define DRIFT_STATE_PAYLOAD_SIZE 640u
-#define DRIFT_STATE_SCHEMA 13u
+#define DRIFT_STATE_PAYLOAD_SIZE 1024u
+#define DRIFT_STATE_SCHEMA 14u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 15u
+#define DRIFT_FW_VERSION_MINOR 16u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -59,6 +59,50 @@
 
 #define DRIFT_REVERB_FLAG_ACTIVE 0x01u
 #define DRIFT_MASTER_FLAG_ACTIVE 0x01u
+
+#define DRIFT_MOD_LFO_COUNT 4u
+#define DRIFT_MOD_WALK_COUNT 2u
+#define DRIFT_MOD_SH_COUNT 2u
+#define DRIFT_MOD_CC_COUNT 4u
+#define DRIFT_MOD_SLOT_COUNT 8u
+#define DRIFT_MOD_SOURCE_COUNT 20u
+#define DRIFT_MOD_DEST_COUNT 14u
+#define DRIFT_MOD_SOURCE_NONE 0xffu
+#define DRIFT_MOD_DEST_NONE 0xffu
+
+#define DRIFT_MOD_SOURCE_LFO1 0u
+#define DRIFT_MOD_SOURCE_WALK1 4u
+#define DRIFT_MOD_SOURCE_SH1 6u
+#define DRIFT_MOD_SOURCE_SEQ1 8u
+#define DRIFT_MOD_SOURCE_CC1 16u
+
+#define DRIFT_MOD_DEST_HARMONIC_PITCH 0u
+#define DRIFT_MOD_DEST_HARMONIC_CUTOFF 1u
+#define DRIFT_MOD_DEST_TEXTURE_CUTOFF 2u
+#define DRIFT_MOD_DEST_TEXTURE_RESONANCE 3u
+#define DRIFT_MOD_DEST_PERCUSSION_TUNE 4u
+#define DRIFT_MOD_DEST_PERCUSSION_DECAY 5u
+#define DRIFT_MOD_DEST_PERCUSSION_DIRT 6u
+#define DRIFT_MOD_DEST_DELAY_TIME 7u
+#define DRIFT_MOD_DEST_DELAY_FEEDBACK 8u
+#define DRIFT_MOD_DEST_DELAY_WET 9u
+#define DRIFT_MOD_DEST_REVERB_SIZE 10u
+#define DRIFT_MOD_DEST_REVERB_DAMPING 11u
+#define DRIFT_MOD_DEST_REVERB_WET 12u
+#define DRIFT_MOD_DEST_MASTER_VOLUME 13u
+
+#define DRIFT_MOD_SOURCE_STATE_BASE 640u
+#define DRIFT_MOD_LFO_STATE_BASE 680u
+#define DRIFT_MOD_LFO_STATE_STRIDE 8u
+#define DRIFT_MOD_WALK_STATE_BASE 712u
+#define DRIFT_MOD_WALK_STATE_STRIDE 8u
+#define DRIFT_MOD_SH_STATE_BASE 728u
+#define DRIFT_MOD_SH_STATE_STRIDE 4u
+#define DRIFT_MOD_CC_STATE_BASE 736u
+#define DRIFT_MOD_SLOT_STATE_BASE 744u
+#define DRIFT_MOD_SLOT_STATE_STRIDE 8u
+#define DRIFT_MOD_DEST_STATE_BASE 808u
+#define DRIFT_MOD_STATE_BYTES 384u
 
 #define DRIFT_TEXTURE_LANE_COUNT 2u
 #define DRIFT_TEXTURE_STEP_BYTES 6u
@@ -223,6 +267,27 @@ typedef enum {
     DRIFT_PARAM_REVERB_MOD_RATE_MILLIHZ = 0x0806,
     DRIFT_PARAM_REVERB_WET = 0x0807,
     DRIFT_PARAM_MASTER_VOLUME = 0x0900,
+    DRIFT_PARAM_MOD_LFO_BASE = 0x0a00,
+    DRIFT_PARAM_MOD_LFO_STRIDE = 0x0010,
+    DRIFT_PARAM_MOD_LFO_RATE = 0u,
+    DRIFT_PARAM_MOD_LFO_SHAPE = 1u,
+    DRIFT_PARAM_MOD_LFO_PHASE = 2u,
+    DRIFT_PARAM_MOD_WALK_BASE = 0x0a40,
+    DRIFT_PARAM_MOD_WALK_STRIDE = 0x0010,
+    DRIFT_PARAM_MOD_WALK_RATE = 0u,
+    DRIFT_PARAM_MOD_WALK_SEED = 1u,
+    DRIFT_PARAM_MOD_SH_BASE = 0x0a60,
+    DRIFT_PARAM_MOD_SH_STRIDE = 0x0010,
+    DRIFT_PARAM_MOD_SH_SEED = 0u,
+    DRIFT_PARAM_MOD_CC_BASE = 0x0a80,
+    DRIFT_PARAM_MOD_CC_STRIDE = 0x0010,
+    DRIFT_PARAM_MOD_CC_NUMBER = 0u,
+    DRIFT_PARAM_MOD_SLOT_BASE = 0x0b00,
+    DRIFT_PARAM_MOD_SLOT_STRIDE = 0x0010,
+    DRIFT_PARAM_MOD_SLOT_SOURCE = 0u,
+    DRIFT_PARAM_MOD_SLOT_DEST = 1u,
+    DRIFT_PARAM_MOD_SLOT_AMOUNT = 2u,
+    DRIFT_PARAM_MOD_SLOT_BIPOLAR = 3u,
 } drift_param_id_t;
 
 typedef enum {
@@ -451,6 +516,23 @@ typedef struct {
     uint16_t master_saturated;
     uint8_t master_flags;
     uint8_t master_reserved[17];
+    int16_t mod_source_value[20];
+    uint16_t mod_lfo_rate_millihz[4];
+    uint16_t mod_lfo_phase_degrees[4];
+    uint8_t mod_lfo_shape[4];
+    uint8_t mod_lfo_reserved[4];
+    uint16_t mod_walk_rate_millihz[2];
+    uint32_t mod_walk_seed[2];
+    uint32_t mod_sh_seed[2];
+    uint8_t mod_cc_controller[4];
+    uint8_t mod_cc_reserved[4];
+    uint8_t mod_slot_source[8];
+    uint8_t mod_slot_destination[8];
+    int16_t mod_slot_amount_q15[8];
+    uint8_t mod_slot_bipolar[8];
+    uint8_t mod_slot_reserved[24];
+    int16_t mod_destination_value[14];
+    uint8_t mod_reserved[208];
 } drift_state_t;
 
 typedef struct {

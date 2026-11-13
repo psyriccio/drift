@@ -18,7 +18,9 @@ stereo delay with independent
 Harmonic, Texture and Percussion sends, ping-pong and multi-tap modes, filtered
 feedback and interpolated time modulation, a four-line half-rate FDN reverb with
 damping and modulated stereo tails, a protected master stage with soft saturation,
-Master Volume and a fixed ceiling, BLE-MIDI channels 1, 2 and 10, Serial and
+Master Volume and a fixed ceiling, a twenty-source eight-slot modulation matrix with
+four LFOs, random walks, triggered sample-and-hold, sequencer values and MIDI CC,
+BLE-MIDI channels 1, 2 and 10, Serial and
 Bluetooth control, live diagnostics, a diagnostic stereo tone, and
 offline tone/drone/texture/percussion renderers built from the same DSP source as
 the firmware. The dependency-free
@@ -130,6 +132,26 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   settings, ratio, dissonance, filter, character, drift, performance mode,
   active/gate voice counts, capacity, glide and harmonic field for browser
   diagnostics.
+
+## Modulation matrix
+
+- Four LFOs support sine, triangle, saw-up, saw-down and square shapes, editable
+  phase and rates from 1 mHz to 40 Hz. Two random walks and two triggered
+  sample-and-hold generators use independent xorshift streams.
+- Every sequencer lane exposes its current step velocity as a modulation source;
+  Harmonic lane ticks trigger S&H 1 and Percussion lane ticks trigger S&H 2.
+- Four MIDI CC sources have editable controller numbers, defaulting to CC16-19.
+  Any incoming channel can supply them.
+- Eight routes select a source, a destination, a signed Q15 amount and unipolar
+  or bipolar interpretation. Unipolar uses the full source range; bipolar centres
+  it. Sources are never destinations, so modulation-of-modulation is excluded.
+- Destinations cover Harmonic pitch and cutoff, Texture cutoff and resonance,
+  Percussion tune, decay and dirt, Delay time, feedback and wet, Reverb size,
+  damping and wet, and Master Volume.
+- The matrix runs every 16 samples, smooths destination values, and applies
+  click-sensitive parameters at control-rate boundaries while the engines retain
+  their own sample-rate smoothing. Built-in envelopes and pitch/filter drift do
+  not consume routes.
 
 ## Harmonic sequencer
 
@@ -424,7 +446,9 @@ mapping and audition, four Percussion lanes with gate/accent/velocity and
 per-step offsets, a shared stereo Delay panel with layer sends, time, taps,
 ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
 a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
-a Master volume control, a Rhythm lane editor with Euclidean, probability, velocity,
+a Master volume control, a Modulation panel with four LFOs, six random/triggered
+sources, four MIDI CC sources and eight editable routes,
+a Rhythm lane editor with Euclidean, probability, velocity,
 ratchet, swing, microtiming and seed controls, oscillator balance and waveform,
 semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
 mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
@@ -441,7 +465,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.15.0 uses protocol version 13. The maximum payload is 640 bytes. Frames use little-endian fields:
+Firmware 0.16.0 uses protocol version 14. The maximum payload is 1024 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -494,8 +518,12 @@ send, time in ms, taps, mode, feedback, damping, wet mix, modulation depth in ms
 and modulation rate in millihz, `0x0700..0x0703` for variation select,
 variation mode, variation switch probability and variation seed,
 `0x0800..0x0807` for reverb Harmonic, Texture and Percussion sends, size,
-damping, modulation depth in ms, modulation rate in millihz and wet mix, and
-`0x0900` for Master Volume Q15. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+damping, modulation depth in ms, modulation rate in millihz and wet mix,
+`0x0900` for Master Volume Q15, `0x0a00..0x0a32` for four LFO rate, shape and
+phase settings, `0x0a40..0x0a5f` for two random-walk rates and seeds,
+`0x0a60..0x0a7f` for two sample-and-hold seeds, `0x0a80..0x0abf` for four MIDI CC
+source numbers and `0x0b00..0x0b73` for eight modulation-slot source,
+destination, signed amount and bipolar fields. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
 through 6, and the second Harmonic lane uses slot 7. Lane fields are enabled
 (`0`), length (`1`), division (`2`), direction (`3`), probability (`4`),
@@ -511,7 +539,7 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 640-byte schema-13 STATE payload contains transport,
+every supported control link. The 1024-byte schema-14 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
@@ -528,7 +556,11 @@ seed, decision count, switch count and reserved bytes, a 40-byte reverb block at
 offset 576 containing the three sends, size, damping, modulation depth/rate, wet
 mix, effective feedback, total line samples, activity flag and reserved bytes,
 and a 24-byte master block at offset 616 containing volume Q15, last-block peak,
-last-block saturated sample count, activity flag and reserved bytes.
+last-block saturated sample count, activity flag and reserved bytes. The modulation
+state starts at offset 640: twenty signed source values, four 8-byte LFO records,
+two 8-byte random-walk records, two 4-byte sample-and-hold seeds, four CC numbers,
+eight 8-byte route records and fourteen signed destination values. The remaining
+space is reserved for later scene snapshots.
 
 Bluetooth GATT UUIDs:
 
@@ -621,8 +653,10 @@ The tests cover:
   reporting;
 - complete A/B/C/D variation copies, manual and seeded probabilistic bar-boundary
   switching, queued-event cleanup, independent edits and bounded repeatable choices;
-- texture and percussion protocol step chunks, lane settings, delay, reverb and
-  master parameter ranges and schema-13 state encoding;
+- modulation destinations, bipolar/unipolar mapping, smoothing, independent
+  source seeds, invalid/nested routes and LFO configuration;
+- texture and percussion protocol step chunks, lane settings, delay, reverb,
+  master and modulation parameter ranges and schema-14 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.

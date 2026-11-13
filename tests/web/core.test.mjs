@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 13,
+    schema: 14,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -188,6 +188,23 @@ function sampleState(overrides = {}) {
     masterPeak: 21000,
     masterSaturated: 33,
     masterFlags: Core.MASTER_FLAGS.ACTIVE,
+    modSourceValue: Array.from({ length: Core.MOD_SOURCE.COUNT }, (_, index) =>
+      index % 2 === 0 ? index * 100 : -index * 100),
+    modLfoRate: [50, 73, 110, 157],
+    modLfoPhase: [0, 90, 180, 270],
+    modLfoShape: [0, 1, 2, 4],
+    modWalkRate: [40, 67],
+    modWalkSeed: [0x11111111, 0x22222222],
+    modShSeed: [0x33333333, 0x44444444],
+    modCcController: [16, 17, 18, 19],
+    modSlotSource: [0, 4, 6, 8, 16, Core.MOD_SOURCE.NONE,
+      Core.MOD_SOURCE.NONE, Core.MOD_SOURCE.NONE],
+    modSlotDestination: [0, 1, 2, 7, 13, Core.MOD_DEST.NONE,
+      Core.MOD_DEST.NONE, Core.MOD_DEST.NONE],
+    modSlotAmount: [1000, -2000, 3000, -4000, 5000, 0, 0, 0],
+    modSlotBipolar: [0, 1, 0, 1, 0, 0, 0, 0],
+    modDestinationValue: [100, -200, 300, -400, 500, -600, 700,
+      -800, 900, -1000, 1100, -1200, 1300, -1400],
     ...overrides,
   };
 }
@@ -639,6 +656,56 @@ test("reverb and master parameters encode stable ids", async () => {
   assert.equal(defaults.reverbFeedback, 22600);
   assert.equal(defaults.reverbLineSamples, 12288);
   assert.equal(defaults.masterVolume, 32767);
+  assert.equal(defaults.modLfoRate[0], 50);
+  assert.equal(defaults.modLfoPhase[1], 90);
+  assert.equal(defaults.modLfoShape[3], 4);
+  assert.equal(defaults.modWalkRate[1], 67);
+  assert.equal(defaults.modCcController[0], 16);
+  assert.equal(defaults.modSlotSource[0], Core.MOD_SOURCE.NONE);
+  assert.equal(defaults.modSlotDestination[0], Core.MOD_DEST.NONE);
+});
+
+test("modulation parameters encode stable ids", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const entries = [
+    [Core.modLfoParam(3, Core.PARAM.MOD_LFO_RATE), 157],
+    [Core.modLfoParam(2, Core.PARAM.MOD_LFO_SHAPE), 4],
+    [Core.modLfoParam(1, Core.PARAM.MOD_LFO_PHASE), 270],
+    [Core.modWalkParam(1, Core.PARAM.MOD_WALK_RATE), 67],
+    [Core.modWalkParam(0, Core.PARAM.MOD_WALK_SEED), 0x12345678],
+    [Core.modShParam(1), 0x23456789],
+    [Core.modCcParam(2), 74],
+    [Core.modSlotParam(7, Core.PARAM.MOD_SLOT_SOURCE),
+      Core.MOD_SOURCE.CC4],
+    [Core.modSlotParam(7, Core.PARAM.MOD_SLOT_DEST),
+      Core.MOD_DEST.MASTER_VOLUME],
+    [Core.modSlotParam(7, Core.PARAM.MOD_SLOT_AMOUNT), -12000],
+    [Core.modSlotParam(7, Core.PARAM.MOD_SLOT_BIPOLAR), 1],
+  ];
+  for (const [param, value] of entries) {
+    await client.setParam(param, value);
+    const frame = transport.frames.at(-1);
+    assert.equal(frame.opcode, Core.OP.SET_PARAM);
+    const view = payloadView(frame.payload);
+    assert.equal(view.getUint16(0, true), param);
+    assert.equal(view.getInt32(2, true), value);
+  }
+  assert.equal(Core.modLfoParam(0, Core.PARAM.MOD_LFO_RATE), 0x0a00);
+  assert.equal(Core.modWalkParam(0, Core.PARAM.MOD_WALK_RATE), 0x0a40);
+  assert.equal(Core.modShParam(0), 0x0a60);
+  assert.equal(Core.modCcParam(0), 0x0a80);
+  assert.equal(Core.modSlotParam(0, Core.PARAM.MOD_SLOT_SOURCE), 0x0b00);
+  assert.equal(Core.modSlotParam(7, Core.PARAM.MOD_SLOT_BIPOLAR), 0x0b73);
+  assert.equal(Core.MOD_SOURCE.NONE, 0xff);
+  assert.equal(Core.MOD_DEST.NONE, 0xff);
+  assert.equal(Core.MOD_SOURCE.COUNT, 20);
+  assert.equal(Core.MOD_DEST.COUNT, 14);
+  assert.throws(() => Core.modLfoParam(4, 0), /LFO must be/);
+  assert.throws(() => Core.modWalkParam(2, 0), /random walk must be/);
+  assert.throws(() => Core.modShParam(2), /sample and hold must be/);
+  assert.throws(() => Core.modCcParam(4), /MIDI CC source must be/);
+  assert.throws(() => Core.modSlotParam(8, 0), /modulation slot must be/);
 });
 
 test("variation parameters encode stable ids", async () => {
@@ -779,9 +846,44 @@ test("state frames update diagnostics without polling", () => {
   assert.equal(states[0].masterPeak, 21000);
   assert.equal(states[0].masterSaturated, 33);
   assert.equal(states[0].masterFlags, Core.MASTER_FLAGS.ACTIVE);
-  assert.equal(Core.STATE_SIZE, 640);
-  assert.equal(Core.MAX_PAYLOAD, 640);
-  assert.equal(Core.VERSION, 13);
+  assert.equal(states[0].modSourceValue[19], -1900);
+  assert.equal(states[0].modLfoRate[3], 157);
+  assert.equal(states[0].modLfoPhase[2], 180);
+  assert.equal(states[0].modLfoShape[1], 1);
+  assert.equal(states[0].modWalkSeed[1], 0x22222222);
+  assert.equal(states[0].modShSeed[0], 0x33333333);
+  assert.equal(states[0].modCcController[2], 18);
+  assert.equal(states[0].modSlotSource[4], 16);
+  assert.equal(states[0].modSlotDestination[3], 7);
+  assert.equal(states[0].modSlotAmount[1], -2000);
+  assert.equal(states[0].modSlotBipolar[1], 1);
+  assert.equal(states[0].modDestinationValue[13], -1400);
+  assert.equal(Core.STATE_SIZE, 1024);
+  assert.equal(Core.MAX_PAYLOAD, 1024);
+  assert.equal(Core.VERSION, 14);
+});
+
+test("state assembler accepts low-MTU chunk counts above 64", () => {
+  const transport = mockTransport();
+  const states = [];
+  new Core.DriftClient(transport, { onState: (state) => states.push(state) });
+  const frame = Core.encodeFrame(Core.OP.STATE, 1,
+    Core.statePayload(sampleState({ bpm: 191 })));
+  const maxData = 8;
+  const count = Math.ceil(frame.length / maxData);
+  assert.ok(count > 64);
+  for (let index = 0; index < count; index += 1) {
+    const part = frame.slice(index * maxData, (index + 1) * maxData);
+    const chunk = new Uint8Array(4 + part.length);
+    chunk[0] = 1;
+    chunk[1] = index;
+    chunk[2] = count;
+    chunk[3] = 0;
+    chunk.set(part, 4);
+    transport.emitFrame(Core.OP.STATE_CHUNK, index & 0xff, chunk);
+  }
+  assert.equal(states.length, 1);
+  assert.equal(states[0].bpm, 191);
 });
 
 test("chunked notifications reassemble out of order and recover", () => {

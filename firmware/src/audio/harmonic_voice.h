@@ -48,6 +48,7 @@ typedef struct {
     uint8_t osc1_wave;
     uint8_t osc2_wave;
     int16_t pitch_bend;
+    int32_t mod_cents;
     uint8_t pitch_bend_range;
     uint16_t pwm_width_q15;
     uint32_t filter_cutoff_hz;
@@ -136,6 +137,8 @@ void harmonic_voice_set_dissonance_cents(harmonic_voice_t *voice,
 void harmonic_voice_set_osc1_wave(harmonic_voice_t *voice, uint8_t wave);
 void harmonic_voice_set_osc2_wave(harmonic_voice_t *voice, uint8_t wave);
 void harmonic_voice_set_pitch_bend(harmonic_voice_t *voice, int16_t bend);
+void harmonic_voice_set_modulation_cents(harmonic_voice_t *voice,
+                                         int32_t cents);
 void harmonic_voice_set_pwm_width_q15(harmonic_voice_t *voice,
                                       int32_t width_q15);
 void harmonic_voice_set_filter_cutoff_hz(harmonic_voice_t *voice,

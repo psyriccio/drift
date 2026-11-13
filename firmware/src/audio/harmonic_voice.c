@@ -188,6 +188,8 @@ static void update_increments(harmonic_voice_t *voice)
     uint32_t drift = exp2_cents_q16(drift_cents);
     uint32_t common = clamp_phase_inc(((uint64_t)base * bend) >> 16);
     common = clamp_phase_inc(((uint64_t)common * drift) >> 16);
+    common = clamp_phase_inc(
+        ((uint64_t)common * exp2_cents_q16(voice->params.mod_cents)) >> 16);
     int32_t dissonance = voice->params.dissonance_cents;
     int32_t lower_cents = -dissonance / 2;
     int32_t upper_cents = dissonance + lower_cents;
@@ -419,6 +421,7 @@ void harmonic_voice_init(harmonic_voice_t *voice, uint32_t sample_rate_hz)
     voice->params.osc1_wave = HARMONIC_WAVE_SINE;
     voice->params.osc2_wave = HARMONIC_WAVE_SINE;
     voice->params.pitch_bend = 0;
+    voice->params.mod_cents = 0;
     voice->params.pitch_bend_range = 2u;
     voice->params.pwm_width_q15 = 16384u;
     voice->params.filter_cutoff_hz = 10000u;
@@ -488,6 +491,8 @@ void harmonic_voice_set_params(harmonic_voice_t *voice,
             : HARMONIC_WAVE_SINE;
     voice->params.pitch_bend =
         (int16_t)clamp_i32(voice->params.pitch_bend, -8192, 8191);
+    voice->params.mod_cents =
+        clamp_i32(voice->params.mod_cents, -2400, 2400);
     voice->params.pitch_bend_range =
         (uint8_t)clamp_i32(voice->params.pitch_bend_range, 1, 12);
     voice->params.pwm_width_q15 =
@@ -619,6 +624,16 @@ void harmonic_voice_set_pitch_bend(harmonic_voice_t *voice, int16_t bend)
 {
     voice->params.pitch_bend = (int16_t)clamp_i32(bend, -8192, 8191);
     update_increments(voice);
+}
+
+void harmonic_voice_set_modulation_cents(harmonic_voice_t *voice,
+                                         int32_t cents)
+{
+    int32_t clamped = clamp_i32(cents, -2400, 2400);
+    if (voice->params.mod_cents != clamped) {
+        voice->params.mod_cents = clamped;
+        voice->pitch_dirty = true;
+    }
 }
 
 void harmonic_voice_set_pwm_width_q15(harmonic_voice_t *voice,
@@ -1068,7 +1083,7 @@ void harmonic_voice_render(harmonic_voice_t *voice, int16_t *stereo_out,
 
         if ((i & 15u) == 0u) {
             update_filter(voice);
-            if (voice->pitch_dirty ||
+            if (voice->pitch_dirty || voice->params.mod_cents != 0 ||
                 voice->params.pitch_drift_cents != 0u) {
                 update_increments(voice);
                 voice->pitch_dirty = false;

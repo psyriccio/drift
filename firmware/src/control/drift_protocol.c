@@ -6,8 +6,13 @@ _Static_assert(DRIFT_REVERB_STATE_BASE + DRIFT_REVERB_STATE_BYTES ==
                    DRIFT_MASTER_STATE_BASE,
                "reverb state must end at the master block");
 _Static_assert(DRIFT_MASTER_STATE_BASE + DRIFT_MASTER_STATE_BYTES ==
+                   DRIFT_MOD_SOURCE_STATE_BASE,
+               "master state must end at the modulation block");
+_Static_assert(DRIFT_MOD_SOURCE_STATE_BASE + DRIFT_MOD_STATE_BYTES ==
                    DRIFT_STATE_PAYLOAD_SIZE,
-               "master state must end at the payload boundary");
+               "modulation state must end at the payload boundary");
+_Static_assert(sizeof(drift_state_t) == DRIFT_STATE_PAYLOAD_SIZE,
+               "state structure must match the wire payload");
 
 static void put_u16(uint8_t *out, uint16_t value)
 {
@@ -492,6 +497,94 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             }
         } else if (param == DRIFT_PARAM_REVERB_MOD_RATE_MILLIHZ) {
             if (value < 0 || value > 1000) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param >= DRIFT_PARAM_MOD_LFO_BASE &&
+                   param < DRIFT_PARAM_MOD_LFO_BASE +
+                               DRIFT_MOD_LFO_COUNT *
+                                   DRIFT_PARAM_MOD_LFO_STRIDE) {
+            uint16_t offset =
+                (uint16_t)(param - DRIFT_PARAM_MOD_LFO_BASE);
+            uint8_t field = (uint8_t)(offset % DRIFT_PARAM_MOD_LFO_STRIDE);
+            if (field > DRIFT_PARAM_MOD_LFO_PHASE) {
+                return DRIFT_RESULT_UNSUPPORTED;
+            }
+            if (field == DRIFT_PARAM_MOD_LFO_RATE &&
+                (value < 1 || value > 40000)) {
+                return DRIFT_RESULT_RANGE;
+            }
+            if (field == DRIFT_PARAM_MOD_LFO_SHAPE &&
+                (value < 0 || value > 4)) {
+                return DRIFT_RESULT_RANGE;
+            }
+            if (field == DRIFT_PARAM_MOD_LFO_PHASE &&
+                (value < 0 || value > 359)) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param >= DRIFT_PARAM_MOD_WALK_BASE &&
+                   param < DRIFT_PARAM_MOD_WALK_BASE +
+                               DRIFT_MOD_WALK_COUNT *
+                                   DRIFT_PARAM_MOD_WALK_STRIDE) {
+            uint16_t offset =
+                (uint16_t)(param - DRIFT_PARAM_MOD_WALK_BASE);
+            uint8_t field =
+                (uint8_t)(offset % DRIFT_PARAM_MOD_WALK_STRIDE);
+            if (field > DRIFT_PARAM_MOD_WALK_SEED) {
+                return DRIFT_RESULT_UNSUPPORTED;
+            }
+            if (field == DRIFT_PARAM_MOD_WALK_RATE &&
+                (value < 1 || value > 10000)) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param >= DRIFT_PARAM_MOD_SH_BASE &&
+                   param < DRIFT_PARAM_MOD_SH_BASE +
+                               DRIFT_MOD_SH_COUNT *
+                                   DRIFT_PARAM_MOD_SH_STRIDE) {
+            uint16_t offset = (uint16_t)(param - DRIFT_PARAM_MOD_SH_BASE);
+            uint8_t field = (uint8_t)(offset % DRIFT_PARAM_MOD_SH_STRIDE);
+            if (field > DRIFT_PARAM_MOD_SH_SEED) {
+                return DRIFT_RESULT_UNSUPPORTED;
+            }
+        } else if (param >= DRIFT_PARAM_MOD_CC_BASE &&
+                   param < DRIFT_PARAM_MOD_CC_BASE +
+                               DRIFT_MOD_CC_COUNT *
+                                   DRIFT_PARAM_MOD_CC_STRIDE) {
+            uint16_t offset = (uint16_t)(param - DRIFT_PARAM_MOD_CC_BASE);
+            uint8_t field =
+                (uint8_t)(offset % DRIFT_PARAM_MOD_CC_STRIDE);
+            if (field > DRIFT_PARAM_MOD_CC_NUMBER) {
+                return DRIFT_RESULT_UNSUPPORTED;
+            }
+            if (value < 0 || value > 127) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param >= DRIFT_PARAM_MOD_SLOT_BASE &&
+                   param < DRIFT_PARAM_MOD_SLOT_BASE +
+                               DRIFT_MOD_SLOT_COUNT *
+                                   DRIFT_PARAM_MOD_SLOT_STRIDE) {
+            uint16_t offset =
+                (uint16_t)(param - DRIFT_PARAM_MOD_SLOT_BASE);
+            uint8_t field =
+                (uint8_t)(offset % DRIFT_PARAM_MOD_SLOT_STRIDE);
+            if (field > DRIFT_PARAM_MOD_SLOT_BIPOLAR) {
+                return DRIFT_RESULT_UNSUPPORTED;
+            }
+            if (field == DRIFT_PARAM_MOD_SLOT_SOURCE &&
+                !(value == (int32_t)DRIFT_MOD_SOURCE_NONE ||
+                  (value >= 0 && value < (int32_t)DRIFT_MOD_SOURCE_COUNT))) {
+                return DRIFT_RESULT_RANGE;
+            }
+            if (field == DRIFT_PARAM_MOD_SLOT_DEST &&
+                !(value == (int32_t)DRIFT_MOD_DEST_NONE ||
+                  (value >= 0 && value < (int32_t)DRIFT_MOD_DEST_COUNT))) {
+                return DRIFT_RESULT_RANGE;
+            }
+            if (field == DRIFT_PARAM_MOD_SLOT_AMOUNT &&
+                (value < -32767 || value > 32767)) {
+                return DRIFT_RESULT_RANGE;
+            }
+            if (field == DRIFT_PARAM_MOD_SLOT_BIPOLAR &&
+                (value < 0 || value > 1)) {
                 return DRIFT_RESULT_RANGE;
             }
         } else if (param >= DRIFT_PERCUSSION_PARAM_BASE &&
@@ -1278,6 +1371,51 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     for (uint8_t i = 0u; i < 17u; ++i) {
         out[DRIFT_MASTER_STATE_BASE + 7u + i] = state->master_reserved[i];
     }
+    for (uint8_t i = 0u; i < DRIFT_MOD_SOURCE_COUNT; ++i) {
+        put_u16(out + DRIFT_MOD_SOURCE_STATE_BASE + i * 2u,
+                (uint16_t)state->mod_source_value[i]);
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_LFO_COUNT; ++i) {
+        uint16_t base =
+            (uint16_t)(DRIFT_MOD_LFO_STATE_BASE +
+                       i * DRIFT_MOD_LFO_STATE_STRIDE);
+        put_u16(out + base, state->mod_lfo_rate_millihz[i]);
+        put_u16(out + base + 2u, state->mod_lfo_phase_degrees[i]);
+        out[base + 4u] = state->mod_lfo_shape[i];
+        out[base + 5u] = state->mod_lfo_reserved[i];
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_WALK_COUNT; ++i) {
+        uint16_t base =
+            (uint16_t)(DRIFT_MOD_WALK_STATE_BASE +
+                       i * DRIFT_MOD_WALK_STATE_STRIDE);
+        put_u16(out + base, state->mod_walk_rate_millihz[i]);
+        put_u32(out + base + 2u, state->mod_walk_seed[i]);
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_SH_COUNT; ++i) {
+        put_u32(out + DRIFT_MOD_SH_STATE_BASE +
+                    i * DRIFT_MOD_SH_STATE_STRIDE,
+                state->mod_sh_seed[i]);
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_CC_COUNT; ++i) {
+        out[DRIFT_MOD_CC_STATE_BASE + i] = state->mod_cc_controller[i];
+        out[DRIFT_MOD_CC_STATE_BASE + 4u + i] = state->mod_cc_reserved[i];
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_SLOT_COUNT; ++i) {
+        uint16_t base =
+            (uint16_t)(DRIFT_MOD_SLOT_STATE_BASE +
+                       i * DRIFT_MOD_SLOT_STATE_STRIDE);
+        out[base] = state->mod_slot_source[i];
+        out[base + 1u] = state->mod_slot_destination[i];
+        put_u16(out + base + 2u, (uint16_t)state->mod_slot_amount_q15[i]);
+        out[base + 4u] = state->mod_slot_bipolar[i];
+        for (uint8_t j = 0u; j < 3u; ++j) {
+            out[base + 5u + j] = state->mod_slot_reserved[i * 3u + j];
+        }
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_DEST_COUNT; ++i) {
+        put_u16(out + DRIFT_MOD_DEST_STATE_BASE + i * 2u,
+                (uint16_t)state->mod_destination_value[i]);
+    }
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -1517,6 +1655,55 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     for (uint8_t i = 0u; i < 17u; ++i) {
         state->master_reserved[i] =
             payload[DRIFT_MASTER_STATE_BASE + 7u + i];
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_SOURCE_COUNT; ++i) {
+        state->mod_source_value[i] =
+            (int16_t)get_u16(payload + DRIFT_MOD_SOURCE_STATE_BASE + i * 2u);
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_LFO_COUNT; ++i) {
+        uint16_t base =
+            (uint16_t)(DRIFT_MOD_LFO_STATE_BASE +
+                       i * DRIFT_MOD_LFO_STATE_STRIDE);
+        state->mod_lfo_rate_millihz[i] = get_u16(payload + base);
+        state->mod_lfo_phase_degrees[i] = get_u16(payload + base + 2u);
+        state->mod_lfo_shape[i] = payload[base + 4u];
+        state->mod_lfo_reserved[i] = payload[base + 5u];
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_WALK_COUNT; ++i) {
+        uint16_t base =
+            (uint16_t)(DRIFT_MOD_WALK_STATE_BASE +
+                       i * DRIFT_MOD_WALK_STATE_STRIDE);
+        state->mod_walk_rate_millihz[i] = get_u16(payload + base);
+        state->mod_walk_seed[i] = get_u32(payload + base + 2u);
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_SH_COUNT; ++i) {
+        state->mod_sh_seed[i] =
+            get_u32(payload + DRIFT_MOD_SH_STATE_BASE +
+                    i * DRIFT_MOD_SH_STATE_STRIDE);
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_CC_COUNT; ++i) {
+        state->mod_cc_controller[i] =
+            payload[DRIFT_MOD_CC_STATE_BASE + i];
+        state->mod_cc_reserved[i] =
+            payload[DRIFT_MOD_CC_STATE_BASE + 4u + i];
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_SLOT_COUNT; ++i) {
+        uint16_t base =
+            (uint16_t)(DRIFT_MOD_SLOT_STATE_BASE +
+                       i * DRIFT_MOD_SLOT_STATE_STRIDE);
+        state->mod_slot_source[i] = payload[base];
+        state->mod_slot_destination[i] = payload[base + 1u];
+        state->mod_slot_amount_q15[i] =
+            (int16_t)get_u16(payload + base + 2u);
+        state->mod_slot_bipolar[i] = payload[base + 4u];
+        for (uint8_t j = 0u; j < 3u; ++j) {
+            state->mod_slot_reserved[i * 3u + j] =
+                payload[base + 5u + j];
+        }
+    }
+    for (uint8_t i = 0u; i < DRIFT_MOD_DEST_COUNT; ++i) {
+        state->mod_destination_value[i] =
+            (int16_t)get_u16(payload + DRIFT_MOD_DEST_STATE_BASE + i * 2u);
     }
     return true;
 }

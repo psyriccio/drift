@@ -559,6 +559,24 @@ static void test_state_roundtrip(void)
         .master_saturated = 33u,
         .master_flags = DRIFT_MASTER_FLAG_ACTIVE,
         .master_reserved = {7u, 8u, 9u},
+        .mod_source_value = {1, -2, 3, -4, 5, -6, 7, -8, 9, -10,
+                             11, -12, 13, -14, 15, -16, 17, -18, 19, -20},
+        .mod_lfo_rate_millihz = {50u, 73u, 110u, 157u},
+        .mod_lfo_phase_degrees = {0u, 90u, 180u, 270u},
+        .mod_lfo_shape = {0u, 1u, 2u, 4u},
+        .mod_lfo_reserved = {1u, 2u, 3u, 4u},
+        .mod_walk_rate_millihz = {40u, 67u},
+        .mod_walk_seed = {0x11111111u, 0x22222222u},
+        .mod_sh_seed = {0x33333333u, 0x44444444u},
+        .mod_cc_controller = {16u, 17u, 18u, 19u},
+        .mod_cc_reserved = {1u, 2u, 3u, 4u},
+        .mod_slot_source = {0u, 4u, 6u, 8u, 16u, 0xffu, 0xffu, 0xffu},
+        .mod_slot_destination = {0u, 1u, 2u, 7u, 13u, 0xffu, 0xffu, 0xffu},
+        .mod_slot_amount_q15 = {1000, -2000, 3000, -4000, 5000, 0, 0, 0},
+        .mod_slot_bipolar = {0u, 1u, 0u, 1u, 0u, 0u, 0u, 0u},
+        .mod_slot_reserved = {1u, 2u, 3u},
+        .mod_destination_value = {1, -2, 3, -4, 5, -6, 7,
+                                  -8, 9, -10, 11, -12, 13, -14},
     };
     uint8_t payload[DRIFT_STATE_PAYLOAD_SIZE];
     CHECK(drift_protocol_encode_state_payload(&state, payload) ==
@@ -770,10 +788,28 @@ static void test_state_roundtrip(void)
     CHECK(decoded.master_saturated == state.master_saturated);
     CHECK(decoded.master_flags == state.master_flags);
     CHECK(decoded.master_reserved[2] == state.master_reserved[2]);
-    CHECK(DRIFT_STATE_PAYLOAD_SIZE == 640u);
-    CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 640u);
-    CHECK(DRIFT_STATE_SCHEMA == 13u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 13u);
+    CHECK(decoded.mod_source_value[0] == state.mod_source_value[0]);
+    CHECK(decoded.mod_source_value[19] == state.mod_source_value[19]);
+    CHECK(decoded.mod_lfo_rate_millihz[3] ==
+          state.mod_lfo_rate_millihz[3]);
+    CHECK(decoded.mod_lfo_phase_degrees[2] ==
+          state.mod_lfo_phase_degrees[2]);
+    CHECK(decoded.mod_lfo_shape[1] == state.mod_lfo_shape[1]);
+    CHECK(decoded.mod_walk_seed[1] == state.mod_walk_seed[1]);
+    CHECK(decoded.mod_sh_seed[0] == state.mod_sh_seed[0]);
+    CHECK(decoded.mod_cc_controller[2] == state.mod_cc_controller[2]);
+    CHECK(decoded.mod_slot_source[4] == state.mod_slot_source[4]);
+    CHECK(decoded.mod_slot_destination[3] ==
+          state.mod_slot_destination[3]);
+    CHECK(decoded.mod_slot_amount_q15[1] ==
+          state.mod_slot_amount_q15[1]);
+    CHECK(decoded.mod_slot_bipolar[1] == state.mod_slot_bipolar[1]);
+    CHECK(decoded.mod_destination_value[13] ==
+          state.mod_destination_value[13]);
+    CHECK(DRIFT_STATE_PAYLOAD_SIZE == 1024u);
+    CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 1024u);
+    CHECK(DRIFT_STATE_SCHEMA == 14u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 14u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
@@ -1300,6 +1336,67 @@ static void test_reverb_master_params(void)
     }
 }
 
+static void test_modulation_params(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+    uint16_t valid[] = {
+        DRIFT_PARAM_MOD_LFO_BASE + 3u * DRIFT_PARAM_MOD_LFO_STRIDE +
+            DRIFT_PARAM_MOD_LFO_RATE,
+        DRIFT_PARAM_MOD_LFO_BASE + 2u * DRIFT_PARAM_MOD_LFO_STRIDE +
+            DRIFT_PARAM_MOD_LFO_SHAPE,
+        DRIFT_PARAM_MOD_LFO_BASE + DRIFT_PARAM_MOD_LFO_PHASE,
+        DRIFT_PARAM_MOD_WALK_BASE + DRIFT_PARAM_MOD_WALK_RATE,
+        DRIFT_PARAM_MOD_WALK_BASE + DRIFT_PARAM_MOD_WALK_SEED,
+        DRIFT_PARAM_MOD_SH_BASE + DRIFT_PARAM_MOD_SH_SEED,
+        DRIFT_PARAM_MOD_CC_BASE + DRIFT_PARAM_MOD_CC_NUMBER,
+        DRIFT_PARAM_MOD_SLOT_BASE + 7u * DRIFT_PARAM_MOD_SLOT_STRIDE +
+            DRIFT_PARAM_MOD_SLOT_SOURCE,
+        DRIFT_PARAM_MOD_SLOT_BASE + 7u * DRIFT_PARAM_MOD_SLOT_STRIDE +
+            DRIFT_PARAM_MOD_SLOT_DEST,
+        DRIFT_PARAM_MOD_SLOT_BASE + 7u * DRIFT_PARAM_MOD_SLOT_STRIDE +
+            DRIFT_PARAM_MOD_SLOT_AMOUNT,
+        DRIFT_PARAM_MOD_SLOT_BASE + 7u * DRIFT_PARAM_MOD_SLOT_STRIDE +
+            DRIFT_PARAM_MOD_SLOT_BIPOLAR,
+    };
+    int32_t values[] = {157, 4, 270, 67, 0x12345678, 0x23456789,
+                        74, DRIFT_MOD_SOURCE_NONE, DRIFT_MOD_DEST_NONE,
+                        -12000, 1};
+    for (size_t i = 0u; i < sizeof(valid) / sizeof(valid[0]); ++i) {
+        size_t len = drift_protocol_encode_set_param(
+            (uint8_t)(i + 1u), valid[i], values[i], buffer, sizeof(buffer));
+        CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+        CHECK(drift_protocol_decode_command(&frame, &command) ==
+              DRIFT_RESULT_OK);
+        CHECK(command.param == valid[i]);
+        CHECK(command.value == values[i]);
+    }
+
+    size_t len = drift_protocol_encode_set_param(
+        30u, DRIFT_PARAM_MOD_LFO_BASE, 0, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        31u, DRIFT_PARAM_MOD_CC_BASE, 128, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        32u, DRIFT_PARAM_MOD_SLOT_BASE + DRIFT_PARAM_MOD_SLOT_SOURCE,
+        DRIFT_MOD_SOURCE_COUNT, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        33u, DRIFT_PARAM_MOD_SLOT_BASE + DRIFT_PARAM_MOD_SLOT_DEST,
+        DRIFT_MOD_DEST_COUNT, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+}
+
 static void test_hello_and_ack(void)
 {
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
@@ -1355,6 +1452,7 @@ int main(void)
     test_percussion_commands();
     test_delay_params();
     test_reverb_master_params();
+    test_modulation_params();
     test_hello_and_ack();
     test_state_chunk();
 

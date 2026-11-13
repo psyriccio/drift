@@ -27,6 +27,7 @@
 #include "audio/i2s_out.h"
 #include "audio/master.h"
 #include "audio/metronome.h"
+#include "audio/modulation.h"
 #include "audio/pattern_variation.h"
 #include "audio/percussion.h"
 #include "audio/reverb.h"
@@ -39,6 +40,13 @@
 #include "control/drift_protocol.h"
 
 static const char *TAG = "drift";
+
+_Static_assert(MODULATION_SOURCE_COUNT == DRIFT_MOD_SOURCE_COUNT,
+               "modulation source ids must match the protocol");
+_Static_assert(MODULATION_DESTINATION_COUNT == DRIFT_MOD_DEST_COUNT,
+               "modulation destination ids must match the protocol");
+_Static_assert(MODULATION_SLOT_COUNT == DRIFT_MOD_SLOT_COUNT,
+               "modulation slot count must match the protocol");
 
 typedef enum {
     CONTROL_PLAY,
@@ -146,6 +154,18 @@ typedef enum {
     CONTROL_REVERB_MOD_RATE,
     CONTROL_REVERB_WET,
     CONTROL_MASTER_VOLUME,
+    CONTROL_MOD_LFO_RATE,
+    CONTROL_MOD_LFO_SHAPE,
+    CONTROL_MOD_LFO_PHASE,
+    CONTROL_MOD_WALK_RATE,
+    CONTROL_MOD_WALK_SEED,
+    CONTROL_MOD_SH_SEED,
+    CONTROL_MOD_CC_NUMBER,
+    CONTROL_MOD_SLOT_SOURCE,
+    CONTROL_MOD_SLOT_DEST,
+    CONTROL_MOD_SLOT_AMOUNT,
+    CONTROL_MOD_SLOT_BIPOLAR,
+    CONTROL_MOD_CC,
 } control_type_t;
 
 typedef struct {
@@ -216,6 +236,7 @@ typedef struct {
     delay_state_t delay_state;
     reverb_state_t reverb_state;
     master_state_t master_state;
+    modulation_state_t modulation_state;
     uint8_t variation_active;
     uint8_t variation_requested;
     uint8_t variation_mode;
@@ -651,6 +672,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
                           const delay_engine_t *delay,
                           const reverb_engine_t *reverb,
                           const master_engine_t *master,
+                          const modulation_engine_t *modulation,
                           const transport_t *transport,
                           const event_queue_t *events)
 {
@@ -782,6 +804,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     delay_engine_get_state(delay, &s_stats.delay_state);
     reverb_engine_get_state(reverb, &s_stats.reverb_state);
     master_engine_get_state(master, &s_stats.master_state);
+    modulation_engine_get_state(modulation, &s_stats.modulation_state);
     portEXIT_CRITICAL(&s_stats_lock);
 }
 
@@ -855,6 +878,13 @@ static void audio_task(void *arg)
     reverb_engine_init(&reverb, DRIFT_SAMPLE_RATE);
     static master_engine_t master;
     master_engine_init(&master);
+    modulation_engine_t modulation;
+    modulation_engine_init(&modulation, DRIFT_SAMPLE_RATE);
+    modulation_base_t modulation_base;
+    modulation_base_defaults(&modulation_base);
+    modulation_output_t modulation_output;
+    modulation_apply_destinations(modulation.destination_value,
+                                  &modulation_base, &modulation_output);
     uint16_t percussion_fx_send[PERCUSSION_VOICE_COUNT] = {0};
     static int16_t delay_block[DRIFT_BLOCK_SAMPLES];
     static int16_t reverb_block[DRIFT_BLOCK_SAMPLES];
@@ -863,6 +893,7 @@ static void audio_task(void *arg)
     uint8_t variation_switch_target = PATTERN_VARIATION_NONE;
     bool variation_switch_due = false;
     bool variation_restart = false;
+    bool texture_modulation_applied = false;
 
     transport_t transport;
     transport_init(&transport, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
@@ -1179,6 +1210,7 @@ static void audio_task(void *arg)
                     harmonic_voice_set_pwm_width_q15(voice, msg.value);
                 break;
             case CONTROL_FILTER_CUTOFF:
+                modulation_base.harmonic_cutoff_hz = (uint32_t)msg.value;
                 HARMONIC_VOICE_LOOP(&harmonic)
                     harmonic_voice_set_filter_cutoff_hz(voice,
                                                         (uint32_t)msg.value);
@@ -1346,9 +1378,11 @@ static void audio_task(void *arg)
                                                   (uint8_t)msg.value);
                 break;
             case CONTROL_TEXTURE_CUTOFF:
+                modulation_base.texture_cutoff_hz = (uint32_t)msg.value;
                 texture_engine_set_cutoff_hz(&texture, (uint32_t)msg.value);
                 break;
             case CONTROL_TEXTURE_RESONANCE:
+                modulation_base.texture_resonance_q15 = msg.value;
                 texture_engine_set_resonance_q15(&texture, msg.value);
                 break;
             case CONTROL_TEXTURE_DECORRELATION:
@@ -1387,10 +1421,18 @@ static void audio_task(void *arg)
                 texture_engine_all_notes_off(&texture);
                 break;
             case CONTROL_PERCUSSION_TUNE:
+                if (msg.voice < PERCUSSION_VOICE_COUNT) {
+                    modulation_base.percussion_tune_hz[msg.voice] =
+                        (uint16_t)msg.value;
+                }
                 percussion_engine_set_tune_hz(&percussion, msg.voice,
                                               (uint32_t)msg.value);
                 break;
             case CONTROL_PERCUSSION_DECAY:
+                if (msg.voice < PERCUSSION_VOICE_COUNT) {
+                    modulation_base.percussion_decay_ms[msg.voice] =
+                        (uint16_t)msg.value;
+                }
                 percussion_engine_set_decay_ms(&percussion, msg.voice,
                                                (uint32_t)msg.value);
                 break;
@@ -1399,6 +1441,10 @@ static void audio_task(void *arg)
                                            (uint8_t)msg.value);
                 break;
             case CONTROL_PERCUSSION_DIRT:
+                if (msg.voice < PERCUSSION_VOICE_COUNT) {
+                    modulation_base.percussion_dirt[msg.voice] =
+                        (uint8_t)msg.value;
+                }
                 percussion_engine_set_dirt(&percussion, msg.voice,
                                            (uint8_t)msg.value);
                 break;
@@ -1432,6 +1478,10 @@ static void audio_task(void *arg)
             case CONTROL_PERCUSSION_MODEL:
                 percussion_engine_set_model(&percussion, msg.voice,
                                             (uint8_t)msg.value);
+                if (msg.voice < PERCUSSION_VOICE_COUNT) {
+                    modulation_base.percussion_tune_hz[msg.voice] =
+                        percussion.voices[msg.voice].params.tune_hz;
+                }
                 break;
             case CONTROL_PERCUSSION_NOTE:
                 percussion_engine_set_note(&percussion, msg.voice,
@@ -1477,6 +1527,7 @@ static void audio_task(void *arg)
                 break;
             }
             case CONTROL_DELAY_TIME:
+                modulation_base.delay_time_ms = (uint16_t)msg.value;
                 delay_engine_set_time_ms(&delay, (uint32_t)msg.value);
                 break;
             case CONTROL_DELAY_TAPS:
@@ -1486,12 +1537,14 @@ static void audio_task(void *arg)
                 delay_engine_set_mode(&delay, (uint8_t)msg.value);
                 break;
             case CONTROL_DELAY_FEEDBACK:
+                modulation_base.delay_feedback_q15 = (uint16_t)msg.value;
                 delay_engine_set_feedback_q15(&delay, msg.value);
                 break;
             case CONTROL_DELAY_DAMPING:
                 delay_engine_set_damping_q15(&delay, msg.value);
                 break;
             case CONTROL_DELAY_WET:
+                modulation_base.delay_wet_q15 = (uint16_t)msg.value;
                 delay_engine_set_wet_q15(&delay, msg.value);
                 break;
             case CONTROL_DELAY_MOD_DEPTH:
@@ -1511,9 +1564,11 @@ static void audio_task(void *arg)
                 reverb_engine_set_percussion_send_q15(&reverb, msg.value);
                 break;
             case CONTROL_REVERB_SIZE:
+                modulation_base.reverb_size = (uint16_t)msg.value;
                 reverb_engine_set_size(&reverb, (uint32_t)msg.value);
                 break;
             case CONTROL_REVERB_DAMPING:
+                modulation_base.reverb_damping_q15 = (uint16_t)msg.value;
                 reverb_engine_set_damping_q15(&reverb, msg.value);
                 break;
             case CONTROL_REVERB_MOD_DEPTH:
@@ -1525,10 +1580,67 @@ static void audio_task(void *arg)
                                                    (uint32_t)msg.value);
                 break;
             case CONTROL_REVERB_WET:
+                modulation_base.reverb_wet_q15 = (uint16_t)msg.value;
                 reverb_engine_set_wet_q15(&reverb, msg.value);
                 break;
             case CONTROL_MASTER_VOLUME:
+                modulation_base.master_volume_q15 = (uint16_t)msg.value;
                 master_engine_set_volume_q15(&master, msg.value);
+                break;
+            case CONTROL_MOD_LFO_RATE:
+                modulation_engine_set_lfo_rate_millihz(
+                    &modulation, msg.voice, (uint16_t)msg.value);
+                break;
+            case CONTROL_MOD_LFO_SHAPE:
+                modulation_engine_set_lfo_shape(
+                    &modulation, msg.voice, (uint8_t)msg.value);
+                break;
+            case CONTROL_MOD_LFO_PHASE:
+                modulation_engine_set_lfo_phase_degrees(
+                    &modulation, msg.voice, (uint16_t)msg.value);
+                break;
+            case CONTROL_MOD_WALK_RATE:
+                modulation_engine_set_walk_rate_millihz(
+                    &modulation, msg.voice, (uint16_t)msg.value);
+                break;
+            case CONTROL_MOD_WALK_SEED:
+                modulation_engine_set_walk_seed(
+                    &modulation, msg.voice, (uint32_t)msg.value);
+                break;
+            case CONTROL_MOD_SH_SEED:
+                modulation_engine_set_sh_seed(
+                    &modulation, msg.voice, (uint32_t)msg.value);
+                break;
+            case CONTROL_MOD_CC_NUMBER:
+                modulation_engine_set_cc_controller(
+                    &modulation, msg.voice, (uint8_t)msg.value);
+                break;
+            case CONTROL_MOD_SLOT_SOURCE:
+            case CONTROL_MOD_SLOT_DEST:
+            case CONTROL_MOD_SLOT_AMOUNT:
+            case CONTROL_MOD_SLOT_BIPOLAR: {
+                if (msg.voice >= MODULATION_SLOT_COUNT) {
+                    break;
+                }
+                modulation_slot_t slot = modulation.slots[msg.voice];
+                if (msg.type == CONTROL_MOD_SLOT_SOURCE) {
+                    slot.source = (uint8_t)msg.value;
+                } else if (msg.type == CONTROL_MOD_SLOT_DEST) {
+                    slot.destination = (uint8_t)msg.value;
+                } else if (msg.type == CONTROL_MOD_SLOT_AMOUNT) {
+                    slot.amount_q15 = (int16_t)msg.value;
+                } else {
+                    slot.bipolar = msg.value != 0 ? 1u : 0u;
+                }
+                (void)modulation_engine_set_slot(
+                    &modulation, msg.voice, slot.source, slot.destination,
+                    slot.amount_q15, slot.bipolar != 0u);
+                break;
+            }
+            case CONTROL_MOD_CC:
+                modulation_engine_midi_cc(
+                    &modulation, (uint8_t)(msg.value & 0x7f),
+                    (uint8_t)((msg.value >> 8) & 0x7f));
                 break;
             case CONTROL_VARIATION_SELECT:
                 if (transport_running(&transport)) {
@@ -1579,6 +1691,55 @@ static void audio_task(void *arg)
         int64_t started_us = esp_timer_get_time();
         tone_render(&tone, block, DRIFT_BLOCK_FRAMES);
 
+        const sequencer_lane_t *mod_lanes[SEQUENCER_LANE_COUNT] = {
+            &lane, &texture_lanes[0], &texture_lanes[1],
+            &percussion_lanes[0], &percussion_lanes[1],
+            &percussion_lanes[2], &percussion_lanes[3], &lane2,
+        };
+        for (uint8_t i = 0u; i < SEQUENCER_LANE_COUNT; ++i) {
+            uint8_t step = sequencer_lane_step(mod_lanes[i]) %
+                           SEQUENCER_MAX_STEPS;
+            modulation_engine_set_sequencer(
+                &modulation, i, mod_lanes[i]->pattern.steps[step].velocity);
+        }
+
+        bool texture_modulated = false;
+        for (uint8_t i = 0u; i < MODULATION_SLOT_COUNT; ++i) {
+            const modulation_slot_t *slot = &modulation.slots[i];
+            if (slot->amount_q15 != 0 &&
+                (slot->destination == MODULATION_DEST_TEXTURE_CUTOFF ||
+                 slot->destination == MODULATION_DEST_TEXTURE_RESONANCE)) {
+                texture_modulated = true;
+            }
+        }
+        modulation_apply_destinations(modulation.destination_value,
+                                      &modulation_base, &modulation_output);
+        if (texture_modulated || texture_modulation_applied) {
+            texture_engine_set_cutoff_hz(
+                &texture, modulation_output.texture_cutoff_hz);
+            texture_engine_set_resonance_q15(
+                &texture, modulation_output.texture_resonance_q15);
+        }
+        texture_modulation_applied = texture_modulated;
+        for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+            percussion_engine_set_tune_hz(
+                &percussion, i, modulation_output.percussion_tune_hz[i]);
+            percussion_engine_set_decay_ms(
+                &percussion, i, modulation_output.percussion_decay_ms[i]);
+            percussion_engine_set_dirt(
+                &percussion, i, modulation_output.percussion_dirt[i]);
+        }
+        delay_engine_set_time_ms(&delay, modulation_output.delay_time_ms);
+        delay_engine_set_feedback_q15(
+            &delay, modulation_output.delay_feedback_q15);
+        delay_engine_set_wet_q15(&delay, modulation_output.delay_wet_q15);
+        reverb_engine_set_size(&reverb, modulation_output.reverb_size);
+        reverb_engine_set_damping_q15(
+            &reverb, modulation_output.reverb_damping_q15);
+        reverb_engine_set_wet_q15(&reverb, modulation_output.reverb_wet_q15);
+        master_engine_set_volume_q15(&master,
+                                     modulation_output.master_volume_q15);
+
         static drift_event_t due[96];
         size_t due_count = event_queue_pop_due(
             &s_events, block_start + DRIFT_BLOCK_FRAMES, due,
@@ -1599,12 +1760,14 @@ static void audio_task(void *arg)
                             sequencer_lane_ratchet(&lane, &harmonic, &field);
                         } else {
                             sequencer_lane_trigger(&lane, &harmonic, &field);
+                            modulation_engine_trigger_sh(&modulation, 0u);
                         }
                     } else if (due[event_index].target == 7u) {
                         if (ratchet) {
                             sequencer_lane_ratchet(&lane2, &harmonic, &field);
                         } else {
                             sequencer_lane_trigger(&lane2, &harmonic, &field);
+                            modulation_engine_trigger_sh(&modulation, 0u);
                         }
                     } else if (due[event_index].target >= 1u &&
                                due[event_index].target <=
@@ -1643,6 +1806,9 @@ static void audio_task(void *arg)
                                    3u + PERCUSSION_LANE_COUNT) {
                         uint8_t percussion_lane =
                             (uint8_t)(due[event_index].target - 3u);
+                        if (!ratchet) {
+                            modulation_engine_trigger_sh(&modulation, 1u);
+                        }
                         sequencer_hit_t hit;
                         bool fired = false;
                         if (ratchet) {
@@ -1684,11 +1850,28 @@ static void audio_task(void *arg)
                 }
             }
             size_t end = DRIFT_BLOCK_FRAMES;
+            if (rendered + 16u < end) {
+                end = rendered + 16u;
+            }
             if (next_event < block_start + DRIFT_BLOCK_FRAMES) {
-                end = (size_t)(next_event - block_start);
+                size_t event_end = (size_t)(next_event - block_start);
+                if (event_end < end) {
+                    end = event_end;
+                }
             }
             if (end <= rendered) {
                 end = rendered + 1u;
+            }
+            modulation_engine_process(&modulation,
+                                      (uint32_t)(end - rendered));
+            modulation_apply_destinations(modulation.destination_value,
+                                          &modulation_base,
+                                          &modulation_output);
+            HARMONIC_VOICE_LOOP(&harmonic) {
+                harmonic_voice_set_filter_cutoff_hz(
+                    voice, modulation_output.harmonic_cutoff_hz);
+                harmonic_voice_set_modulation_cents(
+                    voice, modulation_output.harmonic_mod_cents);
             }
             harmonic_performer_render(&harmonic,
                                       harmonic_block + rendered * 2u,
@@ -1766,7 +1949,7 @@ static void audio_task(void *arg)
                           &field, &lane, &lane2, &texture, texture_lanes,
                           texture_patterns, &percussion, percussion_lanes,
                           percussion_patterns, &delay, &reverb, &master,
-                          &transport, &s_events);
+                          &modulation, &transport, &s_events);
         }
     }
 }
@@ -2035,6 +2218,43 @@ static void build_state(drift_state_t *state)
     state->master_peak = stats.master_state.peak;
     state->master_saturated = stats.master_state.saturated;
     state->master_flags = stats.master_state.flags;
+    for (uint8_t i = 0u; i < MODULATION_SOURCE_COUNT; ++i) {
+        state->mod_source_value[i] =
+            stats.modulation_state.source_value[i];
+    }
+    for (uint8_t i = 0u; i < MODULATION_LFO_COUNT; ++i) {
+        state->mod_lfo_rate_millihz[i] =
+            stats.modulation_state.lfo_rate_millihz[i];
+        state->mod_lfo_phase_degrees[i] =
+            stats.modulation_state.lfo_phase_degrees[i];
+        state->mod_lfo_shape[i] = stats.modulation_state.lfo_shape[i];
+    }
+    for (uint8_t i = 0u; i < MODULATION_WALK_COUNT; ++i) {
+        state->mod_walk_rate_millihz[i] =
+            stats.modulation_state.walk_rate_millihz[i];
+        state->mod_walk_seed[i] = stats.modulation_state.walk_seed[i];
+    }
+    for (uint8_t i = 0u; i < MODULATION_SH_COUNT; ++i) {
+        state->mod_sh_seed[i] = stats.modulation_state.sh_seed[i];
+    }
+    for (uint8_t i = 0u; i < MODULATION_CC_COUNT; ++i) {
+        state->mod_cc_controller[i] =
+            stats.modulation_state.cc_controller[i];
+    }
+    for (uint8_t i = 0u; i < MODULATION_SLOT_COUNT; ++i) {
+        state->mod_slot_source[i] =
+            stats.modulation_state.slots[i].source;
+        state->mod_slot_destination[i] =
+            stats.modulation_state.slots[i].destination;
+        state->mod_slot_amount_q15[i] =
+            stats.modulation_state.slots[i].amount_q15;
+        state->mod_slot_bipolar[i] =
+            stats.modulation_state.slots[i].bipolar;
+    }
+    for (uint8_t i = 0u; i < MODULATION_DESTINATION_COUNT; ++i) {
+        state->mod_destination_value[i] =
+            stats.modulation_state.destination_value[i];
+    }
 }
 
 static bool protocol_submit(const drift_command_t *command)
@@ -2160,6 +2380,69 @@ static bool protocol_submit(const drift_command_t *command)
         (void)percussion_voice;
         (void)percussion_field;
         return percussion_param_apply(command->param, command->value);
+    }
+    if (command->param >= DRIFT_PARAM_MOD_LFO_BASE &&
+        command->param < DRIFT_PARAM_MOD_LFO_BASE +
+                            DRIFT_MOD_LFO_COUNT *
+                                DRIFT_PARAM_MOD_LFO_STRIDE) {
+        uint16_t offset =
+            (uint16_t)(command->param - DRIFT_PARAM_MOD_LFO_BASE);
+        uint8_t index = (uint8_t)(offset / DRIFT_PARAM_MOD_LFO_STRIDE);
+        uint8_t field = (uint8_t)(offset % DRIFT_PARAM_MOD_LFO_STRIDE);
+        control_type_t type = field == DRIFT_PARAM_MOD_LFO_RATE
+                                  ? CONTROL_MOD_LFO_RATE
+                                  : field == DRIFT_PARAM_MOD_LFO_SHAPE
+                                        ? CONTROL_MOD_LFO_SHAPE
+                                        : CONTROL_MOD_LFO_PHASE;
+        return queue_control_voice(type, index, command->value);
+    }
+    if (command->param >= DRIFT_PARAM_MOD_WALK_BASE &&
+        command->param < DRIFT_PARAM_MOD_WALK_BASE +
+                            DRIFT_MOD_WALK_COUNT *
+                                DRIFT_PARAM_MOD_WALK_STRIDE) {
+        uint16_t offset =
+            (uint16_t)(command->param - DRIFT_PARAM_MOD_WALK_BASE);
+        uint8_t index = (uint8_t)(offset / DRIFT_PARAM_MOD_WALK_STRIDE);
+        uint8_t field = (uint8_t)(offset % DRIFT_PARAM_MOD_WALK_STRIDE);
+        return queue_control_voice(
+            field == DRIFT_PARAM_MOD_WALK_RATE ? CONTROL_MOD_WALK_RATE
+                                               : CONTROL_MOD_WALK_SEED,
+            index, command->value);
+    }
+    if (command->param >= DRIFT_PARAM_MOD_SH_BASE &&
+        command->param < DRIFT_PARAM_MOD_SH_BASE +
+                            DRIFT_MOD_SH_COUNT *
+                                DRIFT_PARAM_MOD_SH_STRIDE) {
+        uint16_t offset = (uint16_t)(command->param - DRIFT_PARAM_MOD_SH_BASE);
+        uint8_t index = (uint8_t)(offset / DRIFT_PARAM_MOD_SH_STRIDE);
+        return queue_control_voice(CONTROL_MOD_SH_SEED, index,
+                                   command->value);
+    }
+    if (command->param >= DRIFT_PARAM_MOD_CC_BASE &&
+        command->param < DRIFT_PARAM_MOD_CC_BASE +
+                            DRIFT_MOD_CC_COUNT *
+                                DRIFT_PARAM_MOD_CC_STRIDE) {
+        uint16_t offset = (uint16_t)(command->param - DRIFT_PARAM_MOD_CC_BASE);
+        uint8_t index = (uint8_t)(offset / DRIFT_PARAM_MOD_CC_STRIDE);
+        return queue_control_voice(CONTROL_MOD_CC_NUMBER, index,
+                                   command->value);
+    }
+    if (command->param >= DRIFT_PARAM_MOD_SLOT_BASE &&
+        command->param < DRIFT_PARAM_MOD_SLOT_BASE +
+                            DRIFT_MOD_SLOT_COUNT *
+                                DRIFT_PARAM_MOD_SLOT_STRIDE) {
+        uint16_t offset =
+            (uint16_t)(command->param - DRIFT_PARAM_MOD_SLOT_BASE);
+        uint8_t index = (uint8_t)(offset / DRIFT_PARAM_MOD_SLOT_STRIDE);
+        uint8_t field = (uint8_t)(offset % DRIFT_PARAM_MOD_SLOT_STRIDE);
+        control_type_t type = field == DRIFT_PARAM_MOD_SLOT_SOURCE
+                                  ? CONTROL_MOD_SLOT_SOURCE
+                                  : field == DRIFT_PARAM_MOD_SLOT_DEST
+                                        ? CONTROL_MOD_SLOT_DEST
+                                        : field == DRIFT_PARAM_MOD_SLOT_AMOUNT
+                                              ? CONTROL_MOD_SLOT_AMOUNT
+                                              : CONTROL_MOD_SLOT_BIPOLAR;
+        return queue_control_voice(type, index, command->value);
     }
     switch (command->param) {
     case DRIFT_PARAM_TEMPO:
@@ -2331,7 +2614,15 @@ static bool protocol_submit(const drift_command_t *command)
 
 static void midi_event(const ble_midi_event_t *event)
 {
-    if (!event || event->channel > 9u) {
+    if (!event) {
+        return;
+    }
+    if (event->type == BLE_MIDI_CONTROL_CHANGE) {
+        (void)queue_control(CONTROL_MOD_CC,
+                            (int32_t)event->controller |
+                                ((int32_t)event->value << 8));
+    }
+    if (event->channel > 9u) {
         return;
     }
     if (event->channel == 9u) {
@@ -3066,9 +3357,9 @@ void app_main(void)
                     configMAX_PRIORITIES - 1, &s_audio_task) != pdPASS ||
         xTaskCreate(diag_task, "diag", 3072, NULL, tskIDLE_PRIORITY,
                     &s_diag_task) != pdPASS ||
-        xTaskCreate(serial_task, "serial", 8192, NULL, 2, &s_serial_task) !=
+        xTaskCreate(serial_task, "serial", 16384, NULL, 2, &s_serial_task) !=
             pdPASS ||
-        xTaskCreate(link_task, "link", 8192, NULL, 1, &s_link_task) !=
+        xTaskCreate(link_task, "link", 16384, NULL, 1, &s_link_task) !=
             pdPASS) {
         ESP_LOGE(TAG, "failed to create tasks");
     }
