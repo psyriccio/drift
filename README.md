@@ -646,7 +646,8 @@ state    44524946-5405-4a11-8a2b-445249465403
 ```
 
 The command characteristic is writable and readable; reading it returns
-HELLO_REPLY. The state characteristic supports read and notify.
+HELLO_REPLY. The state characteristic is notify-only; request a snapshot with
+GET_STATE. Clients must not read the 1024-byte STATE body directly over BLE.
 
 Standard BLE-MIDI input is also exposed on channel 1:
 

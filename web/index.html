@@ -4998,8 +4998,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     async initialize() {
       const hello = await this.command.readValue();
       this.deliver(new Uint8Array(hello.buffer, hello.byteOffset, hello.byteLength));
-      const state = await this.state.readValue();
-      this.deliver(new Uint8Array(state.buffer, state.byteOffset, state.byteLength));
     }
 
     async send(frame) {
@@ -5214,6 +5212,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     setStatus(`Connecting ${label}`, "warn");
     if (nextTransport.initialize) {
       await nextTransport.initialize();
+      await client.requestState();
     } else {
       await client.hello();
       await client.requestState();

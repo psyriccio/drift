@@ -96,7 +96,7 @@ static const struct ble_gatt_svc_def s_services[] = {
                 {
                     .uuid = &s_state_uuid.u,
                     .access_cb = gatt_access,
-                    .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
+                    .flags = BLE_GATT_CHR_F_NOTIFY,
                     .val_handle = &s_state_handle,
                 },
                 {0},
