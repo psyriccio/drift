@@ -5,14 +5,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 20u
+#define DRIFT_PROTOCOL_VERSION 21u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 1024u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
 #define DRIFT_STATE_PAYLOAD_SIZE 1024u
-#define DRIFT_STATE_SCHEMA 18u
+#define DRIFT_STATE_SCHEMA 19u
 #define DRIFT_SCENE_MAX_BYTES 32768u
 #define DRIFT_SCENE_CHUNK_MAX 512u
 #define DRIFT_SCENE_SLOT_COUNT 8u
@@ -20,7 +20,7 @@
 #define DRIFT_SCENE_DATA_HEADER 8u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 22u
+#define DRIFT_FW_VERSION_MINOR 23u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -113,6 +113,7 @@
 #define DRIFT_QUALITY_STATE_BASE 844u
 #define DRIFT_GENERATIVE_STATE_BASE 848u
 #define DRIFT_GENERATIVE_STATE_BYTES 20u
+#define DRIFT_CONTROL_STATE_BASE 868u
 #define DRIFT_MOD_STATE_BYTES 384u
 
 #define DRIFT_TEXTURE_LANE_COUNT 2u
@@ -198,6 +199,7 @@ typedef enum {
     DRIFT_OP_SCENE_SLOT_INFO = 0x2b,
     DRIFT_OP_SCENE_FACTORY_LOAD = 0x2c,
     DRIFT_OP_SCENE_FACTORY_COPY = 0x2d,
+    DRIFT_OP_PANIC = 0x2e,
     DRIFT_OP_HELLO_REPLY = 0x80,
     DRIFT_OP_ACK = 0x81,
     DRIFT_OP_STATE = 0x82,
@@ -381,6 +383,7 @@ typedef enum {
     DRIFT_CMD_SCENE_SLOT_INFO,
     DRIFT_CMD_SCENE_FACTORY_LOAD,
     DRIFT_CMD_SCENE_FACTORY_COPY,
+    DRIFT_CMD_PANIC,
 } drift_command_kind_t;
 
 typedef struct {
@@ -610,7 +613,10 @@ typedef struct {
     uint8_t generative_fill;
     uint8_t generative_note_low;
     uint8_t generative_note_high;
-    uint8_t mod_reserved[170];
+    uint16_t control_dropped;
+    uint16_t control_coalesced;
+    uint16_t control_overflows;
+    uint8_t mod_reserved[164];
 } drift_state_t;
 
 typedef struct {
@@ -653,6 +659,8 @@ size_t drift_protocol_encode_note_off(uint8_t seq, uint8_t note, uint8_t *out,
                                       size_t capacity);
 size_t drift_protocol_encode_all_notes_off(uint8_t seq, uint8_t *out,
                                            size_t capacity);
+size_t drift_protocol_encode_panic(uint8_t seq, uint8_t *out,
+                                   size_t capacity);
 size_t drift_protocol_encode_pitch_bend(uint8_t seq, int16_t bend, uint8_t *out,
                                         size_t capacity);
 size_t drift_protocol_encode_get_lane(uint8_t seq, uint8_t lane,

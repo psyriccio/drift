@@ -23,6 +23,7 @@
 
 #include "audio/audio_clock.h"
 #include "audio/audio_config.h"
+#include "audio/control_queue.h"
 #include "audio/delay.h"
 #include "audio/event_queue.h"
 #include "audio/factory_scenes.h"
@@ -73,6 +74,7 @@ typedef enum {
     CONTROL_NOTE_ON,
     CONTROL_NOTE_OFF,
     CONTROL_ALL_NOTES_OFF,
+    CONTROL_PANIC,
     CONTROL_PITCH_BEND,
     CONTROL_HARMONIC_LEVEL,
     CONTROL_HARMONIC_PAN,
@@ -203,12 +205,6 @@ typedef enum {
 } control_type_t;
 
 typedef struct {
-    control_type_t type;
-    int32_t value;
-    uint8_t voice;
-} control_msg_t;
-
-typedef struct {
     uint64_t sample_counter;
     uint64_t render_us_total;
     uint64_t beat_count;
@@ -219,6 +215,9 @@ typedef struct {
     uint32_t pending_events;
     uint32_t queue_dropped;
     uint32_t queue_coalesced;
+    uint32_t control_dropped;
+    uint32_t control_coalesced;
+    uint32_t control_overflows;
     uint32_t click_count;
     uint16_t metronome_level_q15;
     bool transport_running;
@@ -294,7 +293,8 @@ typedef struct {
     uint8_t generative_note_high;
 } audio_stats_t;
 
-static QueueHandle_t s_control_queue;
+static control_queue_t s_control_queue;
+static SemaphoreHandle_t s_control_lock;
 static SemaphoreHandle_t s_console_lock;
 static event_queue_t s_events;
 static portMUX_TYPE s_stats_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -327,6 +327,8 @@ static SemaphoreHandle_t s_scene_store_lock;
 static bool s_scene_store_busy;
 static volatile bool s_scene_store_capture_ready;
 static QueueHandle_t s_scene_store_queue;
+static volatile bool s_link_lost;
+static volatile TickType_t s_scene_xfer_activity;
 static portMUX_TYPE s_autosave_lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile TickType_t s_autosave_deadline;
 static portMUX_TYPE s_boot_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -395,6 +397,7 @@ static bool control_persistent(control_type_t type)
     case CONTROL_NOTE_ON:
     case CONTROL_NOTE_OFF:
     case CONTROL_ALL_NOTES_OFF:
+    case CONTROL_PANIC:
     case CONTROL_PITCH_BEND:
     case CONTROL_SUSTAIN:
     case CONTROL_TEXTURE_GATE:
@@ -462,11 +465,76 @@ static void console_write(const char *format, ...)
     console_unlock();
 }
 
+static uint8_t control_priority(control_type_t type)
+{
+    switch (type) {
+    case CONTROL_PANIC:
+        return 5u;
+    case CONTROL_ALL_NOTES_OFF:
+    case CONTROL_NOTE_OFF:
+    case CONTROL_PLAY:
+    case CONTROL_STOP:
+    case CONTROL_SCENE_SAVE:
+    case CONTROL_SCENE_RECALL:
+    case CONTROL_SCENE_EXPORT:
+    case CONTROL_SCENE_STORE_CAPTURE:
+        return 4u;
+    case CONTROL_NOTE_ON:
+    case CONTROL_PERCUSSION_TRIGGER:
+    case CONTROL_TEXTURE_BURST:
+        return 3u;
+    default:
+        return 1u;
+    }
+}
+
+static bool control_coalescible(control_type_t type)
+{
+    switch (type) {
+    case CONTROL_NOTE_ON:
+    case CONTROL_NOTE_OFF:
+    case CONTROL_ALL_NOTES_OFF:
+    case CONTROL_PANIC:
+    case CONTROL_PLAY:
+    case CONTROL_STOP:
+    case CONTROL_PERCUSSION_TRIGGER:
+    case CONTROL_TEXTURE_BURST:
+    case CONTROL_SCENE_SAVE:
+    case CONTROL_SCENE_RECALL:
+    case CONTROL_SCENE_EXPORT:
+    case CONTROL_SCENE_STORE_CAPTURE:
+        return false;
+    default:
+        return true;
+    }
+}
+
+static uint16_t control_key(control_type_t type, uint8_t voice, int32_t value)
+{
+    if (type == CONTROL_MOD_CC) {
+        return (uint16_t)(0x8000u | ((uint16_t)(value & 0xff) << 8) | voice);
+    }
+    return (uint16_t)(((uint16_t)type << 8) | voice);
+}
+
 static bool queue_control_voice(control_type_t type, uint8_t voice,
                                 int32_t value)
 {
-    control_msg_t msg = {.type = type, .value = value, .voice = voice};
-    return xQueueSend(s_control_queue, &msg, 0) == pdTRUE;
+    control_event_t msg = {
+        .value = value,
+        .type = (uint16_t)type,
+        .key = control_key(type, voice, value),
+        .voice = voice,
+        .priority = control_priority(type),
+        .coalescible = control_coalescible(type) ? 1u : 0u,
+    };
+    if (!s_control_lock ||
+        xSemaphoreTake(s_control_lock, portMAX_DELAY) != pdTRUE) {
+        return false;
+    }
+    bool queued = control_queue_post(&s_control_queue, &msg);
+    xSemaphoreGive(s_control_lock);
+    return queued;
 }
 
 static bool queue_control(control_type_t type, int32_t value)
@@ -860,7 +928,8 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
                           const performance_macros_t *performance,
                           const quality_config_t *quality,
                           const transport_t *transport,
-                          const event_queue_t *events)
+                          const event_queue_t *events,
+                          const control_queue_t *controls)
 {
     portENTER_CRITICAL(&s_pattern_lock);
     uint8_t variation_active = s_variations.active;
@@ -902,6 +971,9 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     s_stats.pending_events = events->count;
     s_stats.queue_dropped = events->dropped;
     s_stats.queue_coalesced = events->coalesced;
+    s_stats.control_dropped = controls->dropped;
+    s_stats.control_coalesced = controls->coalesced;
+    s_stats.control_overflows = controls->overflows;
     s_stats.click_count = click_count;
     s_stats.metronome_level_q15 = metronome_level_q15;
     s_stats.tone_enabled = tone_enabled;
@@ -1327,9 +1399,18 @@ static void audio_task(void *arg)
             variation_restart = false;
         }
 
-        control_msg_t msg;
-        while (xQueueReceive(s_control_queue, &msg, 0) == pdTRUE) {
-            switch (msg.type) {
+        for (;;) {
+            control_event_t msg;
+            if (!s_control_lock ||
+                xSemaphoreTake(s_control_lock, portMAX_DELAY) != pdTRUE) {
+                break;
+            }
+            bool available = control_queue_pop(&s_control_queue, &msg);
+            xSemaphoreGive(s_control_lock);
+            if (!available) {
+                break;
+            }
+            switch ((control_type_t)msg.type) {
             case CONTROL_PLAY:
                 bar_index = 0u;
                 generative_phrase = 0u;
@@ -1459,6 +1540,18 @@ static void audio_task(void *arg)
                 sequencer_lane_forget_notes(&lane2);
                 texture_engine_all_notes_off(&texture);
                 percussion_engine_all_notes_off(&percussion);
+                clear_note_map(note_map);
+                break;
+            case CONTROL_PANIC:
+                harmonic_performer_panic(&harmonic, 5u);
+                sequencer_lane_forget_notes(&lane);
+                sequencer_lane_forget_notes(&lane2);
+                texture_engine_all_notes_off(&texture);
+                percussion_engine_all_notes_off(&percussion);
+                delay_engine_panic(&delay);
+                reverb_engine_panic(&reverb);
+                HARMONIC_VOICE_LOOP(&harmonic)
+                    harmonic_voice_set_pitch_bend(voice, 0);
                 clear_note_map(note_map);
                 break;
             case CONTROL_PITCH_BEND:
@@ -2580,7 +2673,7 @@ static void audio_task(void *arg)
                           texture_patterns, &percussion, percussion_lanes,
                           percussion_patterns, &delay, &reverb, &master,
                           &modulation, &performance, &quality, &transport,
-                          &s_events);
+                          &s_events, &s_control_queue);
         }
     }
 }
@@ -2658,6 +2751,15 @@ static void build_state(drift_state_t *state)
     state->queue_coalesced =
         stats.queue_coalesced > 65535u ? 65535u
                                        : (uint16_t)stats.queue_coalesced;
+    state->control_dropped =
+        stats.control_dropped > 65535u ? 65535u
+                                        : (uint16_t)stats.control_dropped;
+    state->control_coalesced =
+        stats.control_coalesced > 65535u ? 65535u
+                                          : (uint16_t)stats.control_coalesced;
+    state->control_overflows =
+        stats.control_overflows > 65535u ? 65535u
+                                          : (uint16_t)stats.control_overflows;
     state->pending_events =
         stats.pending_events > 65535u ? 65535u
                                       : (uint16_t)stats.pending_events;
@@ -2907,6 +3009,38 @@ static void build_state(drift_state_t *state)
     }
 }
 
+#define SCENE_TRANSFER_TIMEOUT_MS 15000u
+
+static void link_changed(bool connected)
+{
+    if (!connected) {
+        s_link_lost = true;
+    }
+}
+
+static void scene_xfer_touch(void)
+{
+    s_scene_xfer_activity = xTaskGetTickCount();
+}
+
+static bool scene_xfer_stale(void)
+{
+    if (!scene_transfer_active(&s_scene_transfer)) {
+        return false;
+    }
+    TickType_t elapsed =
+        xTaskGetTickCount() - s_scene_xfer_activity;
+    return elapsed > pdMS_TO_TICKS(SCENE_TRANSFER_TIMEOUT_MS);
+}
+
+static void scene_xfer_expire_locked(void)
+{
+    if (scene_xfer_stale()) {
+        scene_transfer_abort(&s_scene_transfer);
+        s_scene_xfer_activity = 0u;
+    }
+}
+
 static void scene_error_set(scene_xfer_result_t result)
 {
     s_scene_error_detail = (uint16_t)result;
@@ -2922,12 +3056,18 @@ static scene_xfer_result_t scene_import_begin(const drift_command_t *command)
     scene_xfer_result_t result = SCENE_XFER_ERR_STATE;
     if (s_scene_lock &&
         xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+        if (scene_xfer_stale()) {
+            scene_transfer_abort(&s_scene_transfer);
+        }
         if (!s_scene_store_busy && !s_scene_export_ready &&
             !s_scene_export_pending &&
             !scene_transfer_active(&s_scene_transfer)) {
             result = scene_transfer_begin(
                 &s_scene_transfer, (uint16_t)command->param,
                 (uint32_t)command->value);
+            if (result == SCENE_XFER_OK) {
+                scene_xfer_touch();
+            }
         }
         scene_error_set(result);
         xSemaphoreGive(s_scene_lock);
@@ -2940,13 +3080,21 @@ static bool scene_import_append(const drift_command_t *command, bool base64)
     bool ok = false;
     if (s_scene_lock &&
         xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
-        scene_xfer_result_t result =
-            base64 ? scene_transfer_append_base64(
-                         &s_scene_transfer, (uint16_t)command->param,
-                         (const char *)command->data, command->data_len)
-                   : scene_transfer_append(
-                         &s_scene_transfer, (uint16_t)command->param,
-                         command->data, command->data_len);
+        scene_xfer_result_t result = SCENE_XFER_ERR_STATE;
+        if (scene_xfer_stale()) {
+            scene_transfer_abort(&s_scene_transfer);
+        } else {
+            result = base64 ? scene_transfer_append_base64(
+                                  &s_scene_transfer, (uint16_t)command->param,
+                                  (const char *)command->data,
+                                  command->data_len)
+                            : scene_transfer_append(
+                                  &s_scene_transfer, (uint16_t)command->param,
+                                  command->data, command->data_len);
+            if (result == SCENE_XFER_OK) {
+                scene_xfer_touch();
+            }
+        }
         scene_error_set(result);
         ok = result == SCENE_XFER_OK;
         xSemaphoreGive(s_scene_lock);
@@ -2959,8 +3107,13 @@ static bool scene_import_commit(void)
     bool ok = false;
     if (s_scene_lock &&
         xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
-        scene_xfer_result_t result = scene_transfer_commit(
-            &s_scene_transfer, &s_scene_incoming);
+        scene_xfer_result_t result = SCENE_XFER_ERR_STATE;
+        if (scene_xfer_stale()) {
+            scene_transfer_abort(&s_scene_transfer);
+        } else {
+            result = scene_transfer_commit(
+                &s_scene_transfer, &s_scene_incoming);
+        }
         scene_error_set(result);
         if (result == SCENE_XFER_OK) {
             s_scene = s_scene_incoming;
@@ -2979,6 +3132,7 @@ static bool scene_import_abort(void)
     if (s_scene_lock &&
         xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
         scene_transfer_abort(&s_scene_transfer);
+        s_scene_xfer_activity = 0u;
         scene_error_set(SCENE_XFER_OK);
         xSemaphoreGive(s_scene_lock);
     }
@@ -3009,6 +3163,7 @@ static bool scene_export_begin(void)
         xSemaphoreTake(s_scene_lock, pdMS_TO_TICKS(200)) != pdTRUE) {
         return false;
     }
+    scene_xfer_expire_locked();
     if ((s_scene_export_ready || s_scene_export_pending) &&
         (TickType_t)(xTaskGetTickCount() - s_scene_export_tick) >
             pdMS_TO_TICKS(5000)) {
@@ -3056,6 +3211,7 @@ static bool scene_store_reserve(void)
         xSemaphoreTake(s_scene_lock, pdMS_TO_TICKS(200)) != pdTRUE) {
         return false;
     }
+    scene_xfer_expire_locked();
     if ((s_scene_export_ready || s_scene_export_pending) &&
         (TickType_t)(xTaskGetTickCount() - s_scene_export_tick) >
             pdMS_TO_TICKS(5000)) {
@@ -3145,6 +3301,7 @@ static scene_store_result_t scene_store_read_and_apply(uint8_t slot,
         xSemaphoreTake(s_scene_lock, portMAX_DELAY) != pdTRUE) {
         return SCENE_STORE_ERR_BUSY;
     }
+    scene_xfer_expire_locked();
     bool reserved = !s_scene_store_busy &&
                     !scene_transfer_active(&s_scene_transfer) &&
                     !s_scene_export_ready && !s_scene_export_pending;
@@ -3524,6 +3681,9 @@ static bool protocol_submit(const drift_command_t *command)
     }
     if (command->kind == DRIFT_CMD_ALL_NOTES_OFF) {
         return queue_control(CONTROL_ALL_NOTES_OFF, 0);
+    }
+    if (command->kind == DRIFT_CMD_PANIC) {
+        return queue_control(CONTROL_PANIC, 0);
     }
     if (command->kind == DRIFT_CMD_PITCH_BEND) {
         return queue_control(CONTROL_PITCH_BEND, command->bend);
@@ -3933,6 +4093,10 @@ static void midi_event(const ble_midi_event_t *event)
                                     ((int32_t)event->value << 8));
         }
     }
+    if (event->type == BLE_MIDI_ALL_SOUND_OFF) {
+        (void)queue_control(CONTROL_PANIC, 0);
+        return;
+    }
     if (event->channel > 9u) {
         return;
     }
@@ -3944,7 +4108,6 @@ static void midi_event(const ble_midi_event_t *event)
                                     ((int32_t)event->velocity << 8));
             break;
         case BLE_MIDI_ALL_NOTES_OFF:
-        case BLE_MIDI_ALL_SOUND_OFF:
             (void)queue_control(CONTROL_PERCUSSION_ALL_OFF, 0);
             break;
         default:
@@ -3969,8 +4132,9 @@ static void midi_event(const ble_midi_event_t *event)
             (void)queue_control(CONTROL_SUSTAIN, event->value);
             break;
         case BLE_MIDI_ALL_NOTES_OFF:
-        case BLE_MIDI_ALL_SOUND_OFF:
             (void)queue_control(CONTROL_ALL_NOTES_OFF, 0);
+            break;
+        case BLE_MIDI_ALL_SOUND_OFF:
             break;
         case BLE_MIDI_CONTROL_CHANGE:
             if (event->controller == 71u) {
@@ -3999,8 +4163,9 @@ static void midi_event(const ble_midi_event_t *event)
         (void)queue_control(CONTROL_TEXTURE_GATE, 0);
         break;
     case BLE_MIDI_ALL_NOTES_OFF:
-    case BLE_MIDI_ALL_SOUND_OFF:
         (void)queue_control(CONTROL_TEXTURE_ALL_OFF, 0);
+        break;
+    case BLE_MIDI_ALL_SOUND_OFF:
         break;
     case BLE_MIDI_CONTROL_CHANGE:
         if (event->controller == 7u) {
@@ -4262,6 +4427,7 @@ static void print_status(void)
         (uint32_t)((avg_us * 1000u) / DRIFT_BLOCK_PERIOD_US);
 
     console_lock();
+    printf("system: reset_reason=%d\r\n", (int)esp_reset_reason());
     printf("clock=%llu frames blocks=%u\r\n",
            (unsigned long long)stats.sample_counter, (unsigned)stats.blocks);
     printf("render: avg=%llu us max=%u us block=%llu us cpu=%u.%u%% "
@@ -4447,11 +4613,14 @@ static void print_status(void)
            (unsigned)stats.master_state.saturated,
            (unsigned)(stats.master_state.flags & MASTER_FLAG_ACTIVE));
     printf("transport: %s bpm=%u beat=%llu clicks=%u pending=%u "
-           "dropped=%u coalesced=%u level=%u tone=%s\r\n",
+           "dropped=%u coalesced=%u control=%u/%u/%u level=%u tone=%s\r\n",
            stats.transport_running ? "playing" : "stopped",
            (unsigned)stats.bpm, (unsigned long long)stats.beat_count,
            (unsigned)stats.click_count, (unsigned)stats.pending_events,
            (unsigned)stats.queue_dropped, (unsigned)stats.queue_coalesced,
+           (unsigned)stats.control_dropped,
+           (unsigned)stats.control_coalesced,
+           (unsigned)stats.control_overflows,
            level_percent, stats.tone_enabled ? "on" : "off");
     printf("i2s: blocks=%u dma_sent=%u underruns=%u queue_overflows=%u\r\n",
            (unsigned)i2s_out_blocks_written(),
@@ -4487,6 +4656,11 @@ static void store_task(void *arg)
 {
     (void)arg;
     for (;;) {
+        if (s_link_lost) {
+            s_link_lost = false;
+            scene_import_abort();
+            scene_export_cancel();
+        }
         uint8_t slot = 0u;
         if (xQueueReceive(s_scene_store_queue, &slot,
                           pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -4533,14 +4707,18 @@ static void diag_task(void *arg)
         console_lock();
         ESP_LOGI(TAG,
                  "audio clock=%llu render=%llu/%u us cpu=%u.%u%% "
-                 "underruns=%u deadline=%u bpm=%u beat=%llu pending=%u",
+                 "underruns=%u deadline=%u bpm=%u beat=%llu pending=%u "
+                 "control=%u/%u/%u",
                  (unsigned long long)stats.sample_counter,
                  (unsigned long long)avg_us, (unsigned)stats.render_us_max,
                  (unsigned)(cpu_tenths / 10u), (unsigned)(cpu_tenths % 10u),
                  (unsigned)i2s_out_underruns(),
                  (unsigned)stats.deadline_misses, (unsigned)stats.bpm,
                  (unsigned long long)stats.beat_count,
-                 (unsigned)stats.pending_events);
+                 (unsigned)stats.pending_events,
+                 (unsigned)stats.control_dropped,
+                 (unsigned)stats.control_coalesced,
+                 (unsigned)stats.control_overflows);
         console_unlock();
     }
 }
@@ -4634,10 +4812,37 @@ static void handle_text_line(char *line)
             } else {
                 console_write("off <0..127>\r\n");
             }
-        } else if (strcmp(cmd, "panic") == 0) {
+        } else if (strcmp(cmd, "notesoff") == 0) {
             console_write("%s\r\n", queue_control(CONTROL_ALL_NOTES_OFF, 0)
                                        ? "all notes off"
                                        : "busy");
+        } else if (strcmp(cmd, "panic") == 0) {
+            console_write("%s\r\n", queue_control(CONTROL_PANIC, 0)
+                                       ? "panic"
+                                       : "busy");
+        } else if (strcmp(cmd, "qstress") == 0) {
+            char *end = NULL;
+            long count = arg_value ? strtol(arg_value, &end, 10) : 200;
+            if (arg_value && *arg_value != '\0' && end && *end == '\0' &&
+                count >= 1 && count <= 255) {
+                int32_t level = stats_snapshot().metronome_level_q15;
+                uint32_t accepted = 0u;
+                for (long i = 0; i < count; ++i) {
+                    if (queue_control_voice(CONTROL_LEVEL, (uint8_t)i,
+                                            level)) {
+                        ++accepted;
+                    }
+                }
+                vTaskDelay(pdMS_TO_TICKS(100));
+                audio_stats_t stats = stats_snapshot();
+                console_write("qstress accepted=%u/%ld control=%u/%u/%u\r\n",
+                              (unsigned)accepted, count,
+                              (unsigned)stats.control_dropped,
+                              (unsigned)stats.control_coalesced,
+                              (unsigned)stats.control_overflows);
+            } else {
+                console_write("qstress <1..255>\r\n");
+            }
         } else if (strcmp(cmd, "mode") == 0) {
             int32_t mode = -1;
             if (arg_value && strcmp(arg_value, "poly") == 0) {
@@ -4672,9 +4877,10 @@ static void handle_text_line(char *line)
             print_status();
         } else if (strcmp(cmd, "help") == 0) {
             console_write("play | stop | note <0..127> [velocity] | off "
-                          "<0..127> | panic | mode <poly|mono|drone> | "
-                          "glide <0..5000> | tempo <30..300> | level "
-                          "<0..100> | tone <on|off> | status\r\n");
+                          "<0..127> | notesoff | panic | qstress "
+                          "<1..255> | mode <poly|mono|drone> | glide "
+                          "<0..5000> | tempo <30..300> | level <0..100> | "
+                          "tone <on|off> | status\r\n");
     } else {
         console_write("? %s\r\n", cmd);
     }
@@ -4702,11 +4908,11 @@ static void serial_task(void *arg)
 
     console_write("DRIFT harmonic + texture + percussion + transport\r\n");
     console_write("commands: help | play | stop | note <0..127> [velocity] | "
-                  "off <0..127> | panic | mode <poly|mono|drone> | "
-                  "glide <0..5000> | tempo <30..300> | level <0..100> | "
-                  "tone <on|off> | status\r\n");
+                  "off <0..127> | notesoff | panic | qstress <1..255> | "
+                  "mode <poly|mono|drone> | glide <0..5000> | tempo "
+                  "<30..300> | level <0..100> | tone <on|off> | status\r\n");
     console_write("browser link: BLE DRIFT, BLE-MIDI ch 1/2/10, or Web Serial "
-                  "binary v20\r\n");
+                  "binary v21\r\n");
 
     for (;;) {
         uint8_t byte;
@@ -4794,10 +5000,11 @@ void app_main(void)
     s_console_lock = xSemaphoreCreateMutex();
     s_scene_lock = xSemaphoreCreateMutex();
     s_scene_store_lock = xSemaphoreCreateMutex();
-    s_control_queue = xQueueCreate(32, sizeof(control_msg_t));
+    s_control_lock = xSemaphoreCreateMutex();
     s_scene_store_queue = xQueueCreate(4, sizeof(uint8_t));
+    control_queue_init(&s_control_queue);
     if (!s_console_lock || !s_scene_lock || !s_scene_store_lock ||
-        !s_control_queue || !s_scene_store_queue) {
+        !s_control_lock || !s_scene_store_queue) {
         ESP_LOGE(TAG, "failed to create queues or locks");
         return;
     }
@@ -4851,6 +5058,7 @@ void app_main(void)
     }
 
     if (nvs == ESP_OK) {
+        ble_control_set_link_handler(link_changed);
         esp_err_t ble =
             ble_control_init(protocol_submit, build_state, midi_event);
         if (ble == ESP_OK) {

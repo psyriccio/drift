@@ -73,6 +73,10 @@ typedef struct {
     uint32_t decimation_phase;
     uint32_t idle_ticks;
     uint32_t quiet_ticks;
+
+    uint32_t panic_remaining;
+    int32_t panic_gain_q15;
+    uint16_t panic_step_q15;
 } reverb_engine_t;
 
 void reverb_engine_init(reverb_engine_t *engine, uint32_t sample_rate_hz);
@@ -87,6 +91,8 @@ void reverb_engine_set_mod_depth_ms(reverb_engine_t *engine, uint32_t value);
 void reverb_engine_set_mod_rate_millihz(reverb_engine_t *engine,
                                         uint32_t value);
 void reverb_engine_set_wet_q15(reverb_engine_t *engine, int32_t value);
+
+void reverb_engine_panic(reverb_engine_t *engine);
 
 void reverb_engine_process(reverb_engine_t *engine,
                            const int16_t *harmonic,

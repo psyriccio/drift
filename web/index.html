@@ -709,6 +709,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
             </select>
           </label>
           <button id="allNotes" class="danger" disabled>All notes off</button>
+          <button id="panic" class="danger" disabled>Panic</button>
         </div>
         <div class="inline" style="margin-bottom:8px">
           <label class="toggle">Root
@@ -990,7 +991,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 20;
+  const VERSION = 21;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 1024;
@@ -1028,6 +1029,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     SCENE_SLOT_SAVE: 0x29,
     SCENE_SLOT_LOAD: 0x2a,
     SCENE_SLOT_INFO: 0x2b,
+    PANIC: 0x2e,
     SCENE_FACTORY_LOAD: 0x2c,
     SCENE_FACTORY_COPY: 0x2d,
     HELLO_REPLY: 0x80,
@@ -1338,6 +1340,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   const MACRO_STATE_BYTES = 8;
   const QUALITY_STATE_BASE = 844;
   const GENERATIVE_STATE_BASE = 848;
+  const CONTROL_STATE_BASE = 868;
   const HARMONIC_CAPACITY = 4;
   const HARMONIC_VOICE_LIMIT_MAX = 3;
   const MACRO_COUNT = 6;
@@ -1873,6 +1876,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       state.generativeNoteLow ?? 36);
     view.setUint8(GENERATIVE_STATE_BASE + 18,
       state.generativeNoteHigh ?? 96);
+    writeU16(view, CONTROL_STATE_BASE, state.controlDropped ?? 0);
+    writeU16(view, CONTROL_STATE_BASE + 2, state.controlCoalesced ?? 0);
+    writeU16(view, CONTROL_STATE_BASE + 4, state.controlOverflows ?? 0);
     return new Uint8Array(buffer);
   }
 
@@ -2076,6 +2082,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       generativeFill: view.getUint8(GENERATIVE_STATE_BASE + 16),
       generativeNoteLow: view.getUint8(GENERATIVE_STATE_BASE + 17),
       generativeNoteHigh: view.getUint8(GENERATIVE_STATE_BASE + 18),
+      controlDropped: view.getUint16(CONTROL_STATE_BASE, true),
+      controlCoalesced: view.getUint16(CONTROL_STATE_BASE + 2, true),
+      controlOverflows: view.getUint16(CONTROL_STATE_BASE + 4, true),
       reverbHarmonicSend: view.getUint16(REVERB_STATE_BASE, true),
       reverbTextureSend: view.getUint16(REVERB_STATE_BASE + 2, true),
       reverbPercussionSend: view.getUint16(REVERB_STATE_BASE + 4, true),
@@ -4348,6 +4357,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       return this.send(encodeFrame(OP.ALL_NOTES_OFF, this.nextSeq()));
     }
 
+    panic() {
+      return this.send(encodeFrame(OP.PANIC, this.nextSeq()));
+    }
+
     pitchBend(value) {
       const bend = Math.max(-8192, Math.min(8191, Math.round(Number(value) || 0)));
       const payload = new Uint8Array(2);
@@ -4684,6 +4697,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           { label: "Deadline misses", value: String(state.deadline), bad: state.deadline > 0 },
           { label: "Events dropped", value: String(state.dropped), bad: state.dropped > 0 },
           { label: "Events coalesced", value: String(state.coalesced) },
+          { label: "Control drops", value: String(state.controlDropped), bad: state.controlDropped > 0 },
+          { label: "Control coalesced", value: String(state.controlCoalesced) },
+          { label: "Control overflows", value: String(state.controlOverflows), bad: state.controlOverflows > 0 },
           { label: "Pending events", value: String(state.pending) },
         ],
       },
@@ -5018,6 +5034,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     glide: document.getElementById("glide"),
     glideOut: document.getElementById("glideOut"),
     allNotes: document.getElementById("allNotes"),
+    panic: document.getElementById("panic"),
     harmonicLevel: document.getElementById("harmonicLevel"),
     harmonicLevelOut: document.getElementById("harmonicLevelOut"),
     pan: document.getElementById("pan"),
@@ -5487,7 +5504,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.generativeMaxChange, ui.generativePhraseBars, ui.generativeFill,
       ui.harmonicMode, ui.qualityProfile, ui.harmonicVoices,
       ui.root, ui.scale, ui.quantize, ui.rangeLow, ui.rangeHigh,
-      ui.octave, ui.velocity, ui.glide, ui.allNotes, ui.harmonicLevel, ui.pan,
+      ui.octave, ui.velocity, ui.glide, ui.allNotes, ui.panic, ui.harmonicLevel, ui.pan,
       ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Ratio, ui.osc2Level,
       ui.osc2Coarse, ui.osc2Fine, ui.pwm, ui.filterMode, ui.filterCutoff,
       ui.filterResonance, ui.filterEnvAmount, ui.filterAttack, ui.filterDecay,
@@ -8246,6 +8263,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     pressedNotes.clear();
     refreshNotePads();
     sendAction(() => client.allNotesOff());
+  });
+  ui.panic.addEventListener("click", () => {
+    soundingNotes.clear();
+    pressedNotes.clear();
+    refreshNotePads();
+    sendAction(() => client.panic());
   });
   function clearHeldNotes() {
     soundingNotes.clear();

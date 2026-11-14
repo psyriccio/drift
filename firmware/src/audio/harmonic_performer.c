@@ -417,6 +417,21 @@ void harmonic_performer_all_notes_off(harmonic_performer_t *performer)
     clear_slots(performer);
 }
 
+void harmonic_performer_panic(harmonic_performer_t *performer,
+                              uint32_t fade_ms)
+{
+    if (!performer) {
+        return;
+    }
+    for (uint8_t i = 0u; i < HARMONIC_PERFORMER_CAPACITY; ++i) {
+        harmonic_voice_steal(&performer->voices[i], fade_ms);
+    }
+    performer->sustain = false;
+    performer->last_note = HARMONIC_INVALID_NOTE;
+    performer->last_velocity = 0u;
+    clear_slots(performer);
+}
+
 void harmonic_performer_set_sustain(harmonic_performer_t *performer,
                                     bool sustain)
 {

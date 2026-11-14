@@ -851,6 +851,14 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
         command->seq = frame->seq;
         return DRIFT_RESULT_OK;
     }
+    if (frame->opcode == DRIFT_OP_PANIC) {
+        if (frame->payload_len != 0u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        command->kind = DRIFT_CMD_PANIC;
+        command->seq = frame->seq;
+        return DRIFT_RESULT_OK;
+    }
     if (frame->opcode == DRIFT_OP_PITCH_BEND) {
         if (frame->payload_len != 2u) {
             return DRIFT_RESULT_PROTOCOL;
@@ -1124,6 +1132,11 @@ size_t drift_protocol_encode_all_notes_off(uint8_t seq, uint8_t *out,
 {
     return drift_protocol_encode(DRIFT_OP_ALL_NOTES_OFF, seq, NULL, 0u, out,
                                  capacity);
+}
+
+size_t drift_protocol_encode_panic(uint8_t seq, uint8_t *out, size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_PANIC, seq, NULL, 0u, out, capacity);
 }
 
 size_t drift_protocol_encode_pitch_bend(uint8_t seq, int16_t bend, uint8_t *out,
@@ -1777,6 +1790,9 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     out[DRIFT_GENERATIVE_STATE_BASE + 16u] = state->generative_fill;
     out[DRIFT_GENERATIVE_STATE_BASE + 17u] = state->generative_note_low;
     out[DRIFT_GENERATIVE_STATE_BASE + 18u] = state->generative_note_high;
+    put_u16(out + DRIFT_CONTROL_STATE_BASE, state->control_dropped);
+    put_u16(out + DRIFT_CONTROL_STATE_BASE + 2u, state->control_coalesced);
+    put_u16(out + DRIFT_CONTROL_STATE_BASE + 4u, state->control_overflows);
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -2093,6 +2109,11 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
         payload[DRIFT_GENERATIVE_STATE_BASE + 17u];
     state->generative_note_high =
         payload[DRIFT_GENERATIVE_STATE_BASE + 18u];
+    state->control_dropped = get_u16(payload + DRIFT_CONTROL_STATE_BASE);
+    state->control_coalesced =
+        get_u16(payload + DRIFT_CONTROL_STATE_BASE + 2u);
+    state->control_overflows =
+        get_u16(payload + DRIFT_CONTROL_STATE_BASE + 4u);
     return true;
 }
 

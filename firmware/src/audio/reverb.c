@@ -343,6 +343,23 @@ static void reverb_tick(reverb_engine_t *engine, int32_t input,
     }
 }
 
+void reverb_engine_panic(reverb_engine_t *engine)
+{
+    if (!engine) {
+        return;
+    }
+    uint32_t frames = (engine->sample_rate_hz * 5u) / 1000u;
+    if (frames == 0u) {
+        frames = 1u;
+    }
+    engine->panic_remaining = frames;
+    engine->panic_gain_q15 = 32767;
+    engine->panic_step_q15 = (uint16_t)(32767u / frames);
+    if (engine->panic_step_q15 == 0u) {
+        engine->panic_step_q15 = 1u;
+    }
+}
+
 void reverb_engine_process(reverb_engine_t *engine,
                            const int16_t *harmonic,
                            const int16_t *texture,
@@ -358,7 +375,8 @@ void reverb_engine_process(reverb_engine_t *engine,
                       engine->harmonic_send_smooth == 0 &&
                       engine->texture_send_smooth == 0 &&
                       engine->percussion_send_smooth == 0;
-    if (sends_idle && engine->idle_ticks > REVERB_TOTAL_SAMPLES) {
+    if (engine->panic_remaining == 0u && sends_idle &&
+        engine->idle_ticks > REVERB_TOTAL_SAMPLES) {
         engine->wet_previous_left = 0;
         engine->wet_previous_right = 0;
         engine->wet_pending_left = 0;
@@ -395,6 +413,9 @@ void reverb_engine_process(reverb_engine_t *engine,
             send += (mono * engine->percussion_send_smooth) >> 15;
         }
         send = clamp_i32(send, -32768, 32767);
+        if (engine->panic_remaining > 0u) {
+            send = 0;
+        }
 
         int32_t dc = engine->input_dc_state >> 16;
         int32_t blocked = send - dc;
@@ -433,6 +454,31 @@ void reverb_engine_process(reverb_engine_t *engine,
 
         int32_t wet_left = (left * engine->wet_smooth) >> 15;
         int32_t wet_right = (right * engine->wet_smooth) >> 15;
+        if (engine->panic_remaining > 0u) {
+            wet_left = (wet_left * engine->panic_gain_q15) >> 15;
+            wet_right = (wet_right * engine->panic_gain_q15) >> 15;
+            engine->panic_gain_q15 -= engine->panic_step_q15;
+            if (engine->panic_gain_q15 < 0) {
+                engine->panic_gain_q15 = 0;
+            }
+            --engine->panic_remaining;
+            if (engine->panic_remaining == 0u) {
+                memset(engine->lines, 0, sizeof(engine->lines));
+                memset(engine->damping_state, 0,
+                       sizeof(engine->damping_state));
+                memset(engine->dc_state, 0, sizeof(engine->dc_state));
+                engine->input_dc_state = 0;
+                engine->input_lowpass = 0;
+                engine->input_lowpass2 = 0;
+                engine->wet_previous_left = 0;
+                engine->wet_previous_right = 0;
+                engine->wet_pending_left = 0;
+                engine->wet_pending_right = 0;
+                engine->idle_ticks = REVERB_TOTAL_SAMPLES;
+                engine->quiet_ticks = 0u;
+                engine->panic_gain_q15 = 32767;
+            }
+        }
         stereo_out[frame * 2u] =
             (int16_t)clamp_i32(wet_left, -32768, 32767);
         stereo_out[frame * 2u + 1u] =

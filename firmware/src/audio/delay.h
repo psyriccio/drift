@@ -77,6 +77,10 @@ typedef struct {
     int32_t dc_state;
     uint16_t delay_samples_current;
     uint32_t idle_frames;
+
+    uint32_t panic_remaining;
+    int32_t panic_gain_q15;
+    uint16_t panic_step_q15;
 } delay_engine_t;
 
 void delay_engine_init(delay_engine_t *engine, uint32_t sample_rate_hz);
@@ -94,6 +98,8 @@ void delay_engine_set_wet_q15(delay_engine_t *engine, int32_t value);
 void delay_engine_set_mod_depth_ms(delay_engine_t *engine, uint32_t value);
 void delay_engine_set_mod_rate_millihz(delay_engine_t *engine,
                                        uint32_t value);
+
+void delay_engine_panic(delay_engine_t *engine);
 
 void delay_engine_process(delay_engine_t *engine,
                           const int16_t *harmonic,

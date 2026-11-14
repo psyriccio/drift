@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 18,
+    schema: 19,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED |
@@ -40,6 +40,9 @@ function sampleState(overrides = {}) {
     queueOverflows: 0,
     dropped: 0,
     coalesced: 0,
+    controlDropped: 0,
+    controlCoalesced: 0,
+    controlOverflows: 0,
     pending: 0,
     stackAudio: 3400,
     stackSerial: 2800,
@@ -1027,9 +1030,15 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].macros), [64, 80, 40, 96, 55, 0]);
   assert.equal(Core.STATE_SIZE, 1024);
   assert.equal(Core.MAX_PAYLOAD, 1024);
-  assert.equal(Core.VERSION, 20);
+  assert.equal(Core.VERSION, 21);
   assert.equal(Core.FLAGS.AUTOSTART, 0x40);
   assert.equal(Core.FLAGS.AUTOSTART & states[0].flags, 0x40);
+  const controlState = Core.decodeState(Core.statePayload(sampleState({
+    controlDropped: 3, controlCoalesced: 5, controlOverflows: 2,
+  })));
+  assert.equal(controlState.controlDropped, 3);
+  assert.equal(controlState.controlCoalesced, 5);
+  assert.equal(controlState.controlOverflows, 2);
 });
 
 test("state assembler accepts low-MTU chunk counts above 64", () => {
@@ -1089,8 +1098,17 @@ test("chunked notifications reassemble out of order and recover", () => {
   assert.equal(states[1].bpm, 90);
 });
 
+test("panic uses a dedicated opcode without stopping transport", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  await client.panic();
+  assert.equal(transport.frames[0].opcode, Core.OP.PANIC);
+  assert.equal(transport.frames[0].payload.length, 0);
+});
+
 test("diagnostics formatting reports health and faults", () => {
-  const state = sampleState({ underruns: 2, queueOverflows: 1, deadline: 3 });
+  const state = sampleState({ underruns: 2, queueOverflows: 1, deadline: 3,
+    controlDropped: 2, controlCoalesced: 4, controlOverflows: 1 });
   const groups = Core.diagnosticGroups(state);
   const rows = groups.flatMap((group) =>
     group.rows.map((row) => ({ ...row, group: group.title })),
@@ -1116,6 +1134,10 @@ test("diagnostics formatting reports health and faults", () => {
   assert.equal(byLabel.get("Underruns").value, "2");
   assert.equal(byLabel.get("Underruns").bad, true);
   assert.equal(byLabel.get("Queue overflows").value, "1");
+  assert.equal(byLabel.get("Control drops").value, "2");
+  assert.equal(byLabel.get("Control drops").bad, true);
+  assert.equal(byLabel.get("Control coalesced").value, "4");
+  assert.equal(byLabel.get("Control overflows").bad, true);
   assert.equal(byLabel.get("Deadline misses").bad, true);
   assert.equal(byLabel.get("Heap free").value, "195.3 kB");
 });

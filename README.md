@@ -53,6 +53,10 @@ left channel and 660 Hz on the right channel.
 
 ## Toolchain
 
+The Bluetooth stack is the NimBLE component bundled with the pinned ESP-IDF
+below. DRIFT uses only public NimBLE/GAP/GATT APIs; no framework patch is applied,
+and no manual patch procedure is required for a clean build.
+
 The PlatformIO environment is pinned to:
 
 - PlatformIO Core 6.2.0 or compatible
@@ -79,8 +83,12 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   allocated 256-event queue.
 - Transport events carry absolute 64-bit sample timestamps. The metronome
   triggers at sample offsets inside a render block.
-- Queue overflow preserves transport, panic and Note Off events first, coalesces
-  repeated pending controls, and exposes dropped/coalesced counters.
+- The scheduler queue preserves transport, panic and Note Off events, coalesces
+  repeated pending controls and exposes dropped/coalesced counters.
+- External controls use a separate bounded 64-entry queue. Repeated controls
+  coalesce before they consume capacity; Note On/Off order is preserved; panic,
+  All Notes Off and transport are never displaced by ordinary controls. Drops,
+  coalescing and every saturated post are reported as separate counters.
 - Tempo changes cancel stale future beats and reschedule from the current phase.
 - Stop cancels future beats; the current 28 ms click tail is allowed to finish.
 - Accented clicks occur every fourth beat.
@@ -247,6 +255,9 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   identical bytes. Incompatible schema versions and invalid values are reported
   in the English UI before any transfer starts, and device-side failures carry a
   scene error detail in the ACK.
+- An active transfer is aborted when Bluetooth disconnects and after 15 seconds
+  without a valid chunk. A reconnect or a timed-out transfer can therefore begin
+  again without restarting the instrument or leaving the storage path locked.
 
 ## User scene slots and autosave
 
@@ -550,7 +561,9 @@ play              start transport from the current audio clock
 stop              stop future beats and release Harmonic, Texture and Percussion
 note <0..127> [velocity]  trigger a Harmonic note
 off <0..127>      release a Harmonic note
-panic             all notes off
+notesoff          release every layer without clearing FX tails
+panic             release every layer and clear delay/reverb tails with 5 ms ramps
+qstress <1..255>  flood the control queue with no-op level updates and report counters
 mode <poly|mono|drone>  set Harmonic performance mode
 glide <0..5000>   set Mono/Drone glide in milliseconds
 tempo <30..300>   set tempo in BPM
@@ -566,6 +579,7 @@ The metronome starts stopped; send `play` after boot. `status` reports:
 - `clicks`: metronome triggers delivered to the click generator
 - `pending`: events waiting in the scheduler
 - `dropped` / `coalesced`: scheduler overflow handling counters
+- `control=dropped/coalesced/overflows`: external control-queue pressure counters
 - `deadline_misses`: render blocks whose DSP time exceeded the block period
 - `underruns`: failed or short blocking I2S writes
 - `queue_overflows`: I2S TX queue overflow callbacks
@@ -611,9 +625,11 @@ mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
 drift, attack/release, level, pan, pitch bend and diagnostics over both transports.
 Bluetooth devices are advertised as `DRIFT`. Connecting, disconnecting or
 reconnecting the page never sends Stop, and the firmware never stops audio because
-a control link changed. Note pads trigger on pointer down and release on pointer up
-in Poly and Mono. In Drone mode the pads latch; pressing a sounding pad again
-unlatches it, and All notes off clears the drone.
+a control link changed. Each BLE connect/disconnect resets the BLE-MIDI parser and
+discards stale HELLO state; a lost link aborts any partial Scene transfer. Note
+pads trigger on pointer down and release on pointer up in Poly and Mono. In Drone
+mode the pads latch; pressing a sounding pad again unlatches it, All notes off
+clears the drone, and Panic additionally fades voices and both FX tails.
 
 The browser polls Serial diagnostics at 4 Hz. Bluetooth diagnostics use
 notifications limited to 5 Hz; state payloads above the negotiated MTU are sent in
@@ -621,7 +637,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.22.0 uses protocol version 20. The maximum payload is 1024 bytes. Frames use little-endian fields:
+Firmware 0.23.0 uses protocol version 21. The maximum payload is 1024 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -664,6 +680,7 @@ opcodes:
 | `0x2b` | client to device | SCENE_SLOT_INFO, empty payload |
 | `0x2c` | client to device | SCENE_FACTORY_LOAD, `u8` factory `0..3` |
 | `0x2d` | client to device | SCENE_FACTORY_COPY, `u8` factory `0..3`, `u8` user slot `0..7` |
+| `0x2e` | client to device | PANIC, empty payload; releases voices and clears FX tails with 5 ms ramps |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode, result and optional `u16` detail |
 | `0x82` | device to client | STATE |
@@ -715,7 +732,7 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 1024-byte schema-18 STATE payload contains transport,
+every supported control link. The 1024-byte schema-19 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
@@ -739,9 +756,11 @@ eight 8-byte route records and fourteen signed destination values. Six macro
 values and two reserved bytes follow at offset 836; quality profile and active
 Harmonic voice limit are at offsets 844 and 845. The 20-byte generative block at
 offset 848 carries seed, generation, lock mask, degree mask, policy, phrase length,
-density, maximum change, fill, note low/high and reserved bytes. The remaining
-space is reserved for later state extensions. Scene snapshots use a separate versioned blob and
-are not carried in the 1024-byte STATE payload.
+density, maximum change, fill, note low/high and reserved bytes. The control
+counter block at offset 868 carries `u16` dropped, coalesced and saturated-post
+counts for the external control queue. The remaining space is reserved for later
+state extensions. Scene snapshots use a separate versioned blob and are not
+carried in the 1024-byte STATE payload.
 
 Bluetooth GATT UUIDs:
 
@@ -768,17 +787,18 @@ Texture: Note On opens the texture gate with velocity, Note Off closes it, CC7 i
 level, CC10 width, CC91 FX send, CC70 colour, CC71 resonance, CC72 dust density,
 CC73 dust level, CC74 cutoff, CC75 decorrelation, CC76 AM depth, CC77 AM rate,
 CC78 burst length and CC80 triggers a burst. Channel 1 maps sustain (CC64),
-resonance (CC71), cutoff (CC74), All Notes Off (CC123) and All Sound Off (CC120).
-Channel 10 maps Note On to the Percussion note map (default 36 Pulse, 38 Noise,
-42 Metal and 45 Modal), ignores Note Off because the voices are one-shot, and maps
-All Notes Off/All Sound Off to a click-free 5 ms release. Global performance CCs
-are CC20 Density, CC21 Motion, CC22 Tension, CC23 Space, CC24 Dirt, CC25 Chaos,
-CC26 Master Volume and CC1 as the Motion alias. Program Change 0-7 on any
-channel atomically loads user slot 1-8. Every note number is
-editable through the browser and protocol. All messages use the same event queue as the browser and
-Serial controls. Harmonic Note On/Off pass through the harmonic field, so
-quantization is applied consistently to both events when enabled. Other channels
-are ignored.
+resonance (CC71), cutoff (CC74) and All Notes Off (CC123). Channel 10 maps Note On
+to the Percussion note map (default 36 Pulse, 38 Noise, 42 Metal and 45 Modal),
+ignores Note Off because the voices are one-shot, and maps All Notes Off to a
+click-free 5 ms release. All Sound Off (CC120) is global on any channel: it
+releases every layer and clears delay/reverb tails with click-free 5 ms ramps.
+Global performance CCs are CC20 Density, CC21 Motion, CC22 Tension, CC23 Space,
+CC24 Dirt, CC25 Chaos, CC26 Master Volume and CC1 as the Motion alias. Program
+Change 0-7 on any channel atomically loads user slot 1-8. Every note number is
+editable through the browser and protocol. All messages use the same bounded
+control queue as the browser and Serial controls. Harmonic Note On/Off pass
+through the harmonic field, so quantization is applied consistently to both
+events when enabled. Other channels are ignored.
 
 ## Host verification
 
@@ -797,7 +817,8 @@ The tests cover:
 - shared audio constants and bounded deterministic stereo rendering;
 - left/right separation and transport/level ramps;
 - event ordering and intra-block sample offsets;
-- control coalescing, priority retention and queue bounds;
+- control-queue coalescing, Note Off/panic retention, saturation accounting and
+  strict capacity bounds;
 - exact beat timestamps at 120 BPM over 60 seconds;
 - 10,000 fractional-tempo beats at 130 BPM with zero accumulated drift;
 - tempo changes and cancellation on Stop;
@@ -812,7 +833,10 @@ The tests cover:
 - Poly chords, Mono last-note priority and glide, Drone latching, sustain,
   quiet/old voice stealing, short allocation fades and release completion;
 - stereo pan, bounded output and low DC;
-- BLE-MIDI note, running-status, pitch-bend, sustain, CC71/CC74 and panic parsing;
+- BLE-MIDI note, running-status, pitch-bend, sustain, CC71/CC74, CC123 and CC120
+  parsing;
+- panic fades a Harmonic voice to silence and clears delay/reverb buffers without
+  residual DC or feedback;
 - every sequencer lane length, forward/reverse/ping-pong order, direction changes,
   chord allocation, field-quantized chord deduplication and rest release;
 - Euclidean mask density and rotation, probability bounds, bounded velocity
@@ -850,7 +874,8 @@ The tests cover:
   atomic failed recall and full engine/pattern application;
 - Scene transfer assembly: chunked binary and base64 transfers, in-order offset
   enforcement, incomplete/reordered/corrupted/version-mismatch rejection with
-  the destination scene left untouched, abort and restart;
+  the destination scene left untouched, abort/restart, BLE-link loss and stale
+  transfer timeout recovery;
 - browser JSON codec round trips against firmware-generated fixtures, schema and
   range diagnostics, chunk retry while the device captures the scene, corrupted
   download rejection, binary and base64 upload, and interrupted-upload recovery;
@@ -860,8 +885,8 @@ The tests cover:
 - all four factory scenes validate, differ musically and round-trip through a
   user-slot container; rebuilding after a copy proves the source stays unchanged;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
-  master, modulation, macro, quality, generative and autostart parameter ranges and schema-18 state
-  encoding;
+  master, modulation, macro, quality, generative and autostart parameter ranges,
+  control counters and schema-19 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
@@ -888,5 +913,8 @@ Modal voices across four lanes. Rendering the same arguments
 twice produces byte-identical PCM.
 
 The host checks prove the shared audio, timing, protocol and browser-control
-paths. Physical PCM5102A output, Bluetooth radio range and real reconnect
-behaviour still require the connected board.
+paths. The connected ESP32-S3 additionally passed repeated BLE reconnect while
+playing, interrupted Scene transfer followed by a clean restart, CC123/CC120
+release, a 255-event control-queue stress burst and a zero-underrun/deadline
+health check. Physical PCM5102A output and Bluetooth radio range still require
+listening and range tests.

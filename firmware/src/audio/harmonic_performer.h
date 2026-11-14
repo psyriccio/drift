@@ -59,6 +59,8 @@ void harmonic_performer_note_on(harmonic_performer_t *performer, uint8_t note,
                                 uint8_t velocity);
 void harmonic_performer_note_off(harmonic_performer_t *performer, uint8_t note);
 void harmonic_performer_all_notes_off(harmonic_performer_t *performer);
+void harmonic_performer_panic(harmonic_performer_t *performer,
+                              uint32_t fade_ms);
 void harmonic_performer_set_sustain(harmonic_performer_t *performer,
                                     bool sustain);
 void harmonic_performer_render(harmonic_performer_t *performer,

@@ -39,6 +39,7 @@ static const ble_uuid128_t s_midi_char_uuid = BLE_UUID128_INIT(
 static ble_control_submit_fn s_submit;
 static ble_control_state_fn s_state_provider;
 static ble_control_midi_fn s_midi_handler;
+static ble_control_link_fn s_link_handler;
 static ble_midi_parser_t s_midi_parser;
 static uint16_t s_command_handle;
 static uint16_t s_state_handle;
@@ -172,6 +173,11 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             s_notify_enabled = false;
             s_last_publish_us = 0;
             portEXIT_CRITICAL(&s_link_lock);
+            ble_midi_parser_init(&s_midi_parser);
+            s_hello_requested = false;
+            if (s_link_handler) {
+                s_link_handler(true);
+            }
         } else {
             advertise();
         }
@@ -181,6 +187,11 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
         s_notify_enabled = false;
         portEXIT_CRITICAL(&s_link_lock);
+        ble_midi_parser_init(&s_midi_parser);
+        s_hello_requested = false;
+        if (s_link_handler) {
+            s_link_handler(false);
+        }
         advertise();
         return 0;
     case BLE_GAP_EVENT_SUBSCRIBE:
@@ -408,6 +419,11 @@ void ble_control_publish(const drift_state_t *state)
             break;
         }
     }
+}
+
+void ble_control_set_link_handler(ble_control_link_fn handler)
+{
+    s_link_handler = handler;
 }
 
 bool ble_control_connected(void)

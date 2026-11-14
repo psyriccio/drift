@@ -12,6 +12,7 @@ set(DRIFT_CONTROL_DIR "${DRIFT_FIRMWARE_DIR}/src/control")
 add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/audio_clock.c"
     "${DRIFT_AUDIO_DIR}/beat_clock.c"
+    "${DRIFT_AUDIO_DIR}/control_queue.c"
     "${DRIFT_AUDIO_DIR}/delay.c"
     "${DRIFT_AUDIO_DIR}/event_queue.c"
     "${DRIFT_AUDIO_DIR}/factory_scenes.c"
@@ -166,6 +167,14 @@ else()
     target_compile_options(drift_quality_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 
+add_executable(drift_panic_tests test_panic.c)
+target_link_libraries(drift_panic_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_panic_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_panic_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
 add_executable(drift_scene_tests test_scene.c)
 target_link_libraries(drift_scene_tests PRIVATE drift_audio)
 if(MSVC)
@@ -267,6 +276,14 @@ else()
     target_compile_options(drift_midi PRIVATE -Wall -Wextra -Werror)
 endif()
 
+add_executable(drift_control_queue_tests test_control_queue.c)
+target_link_libraries(drift_control_queue_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_control_queue_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_control_queue_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
 add_executable(drift_midi_tests test_ble_midi.c)
 target_link_libraries(drift_midi_tests PRIVATE drift_midi)
 if(MSVC)
@@ -302,6 +319,7 @@ add_test(NAME sequencer_lane COMMAND drift_sequencer_tests)
 add_test(NAME harmonic_field COMMAND drift_field_tests)
 add_test(NAME harmonic_performer COMMAND drift_performer_tests)
 add_test(NAME resonant_filter COMMAND drift_filter_tests)
+add_test(NAME control_queue COMMAND drift_control_queue_tests)
 add_test(NAME ble_midi COMMAND drift_midi_tests)
 add_test(NAME texture_engine COMMAND drift_texture_tests)
 add_test(NAME percussion_engine COMMAND drift_percussion_tests)
@@ -313,6 +331,7 @@ add_test(NAME master_engine COMMAND drift_master_tests)
 add_test(NAME modulation_matrix COMMAND drift_modulation_tests)
 add_test(NAME performance_macros COMMAND drift_performance_tests)
 add_test(NAME quality_profiles COMMAND drift_quality_tests)
+add_test(NAME panic_recovery COMMAND drift_panic_tests)
 add_test(NAME scene_snapshot COMMAND drift_scene_tests)
 add_test(NAME scene_transfer COMMAND drift_scene_transfer_tests)
 add_test(NAME scene_store COMMAND drift_scene_store_tests)

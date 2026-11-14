@@ -189,7 +189,19 @@ static void test_note_and_bend_commands(void)
     CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
     CHECK(command.kind == DRIFT_CMD_ALL_NOTES_OFF);
 
-    len = drift_protocol_encode_pitch_bend(24u, -4096, buffer,
+    len = drift_protocol_encode_panic(24u, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_PANIC);
+
+    uint8_t malformed_panic[1] = {0u};
+    len = drift_protocol_encode(DRIFT_OP_PANIC, 25u, malformed_panic, 1u,
+                                buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_PROTOCOL);
+
+    len = drift_protocol_encode_pitch_bend(26u, -4096, buffer,
                                           sizeof(buffer));
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
@@ -433,6 +445,9 @@ static void test_state_roundtrip(void)
         .queue_overflows = 5u,
         .queue_dropped = 6u,
         .queue_coalesced = 7u,
+        .control_dropped = 9u,
+        .control_coalesced = 10u,
+        .control_overflows = 2u,
         .pending_events = 8u,
         .stack_audio = 1000u,
         .stack_serial = 1100u,
@@ -646,6 +661,9 @@ static void test_state_roundtrip(void)
     CHECK(decoded.queue_overflows == state.queue_overflows);
     CHECK(decoded.queue_dropped == state.queue_dropped);
     CHECK(decoded.queue_coalesced == state.queue_coalesced);
+    CHECK(decoded.control_dropped == state.control_dropped);
+    CHECK(decoded.control_coalesced == state.control_coalesced);
+    CHECK(decoded.control_overflows == state.control_overflows);
     CHECK(decoded.pending_events == state.pending_events);
     CHECK(decoded.stack_audio == state.stack_audio);
     CHECK(decoded.stack_serial == state.stack_serial);
@@ -868,8 +886,8 @@ static void test_state_roundtrip(void)
     CHECK(decoded.generative_note_high == 88u);
     CHECK(DRIFT_STATE_PAYLOAD_SIZE == 1024u);
     CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 1024u);
-    CHECK(DRIFT_STATE_SCHEMA == 18u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 20u);
+    CHECK(DRIFT_STATE_SCHEMA == 19u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 21u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,

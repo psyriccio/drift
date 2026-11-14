@@ -253,6 +253,23 @@ void delay_engine_set_mod_rate_millihz(delay_engine_t *engine,
             : (uint32_t)(((uint64_t)value << 32) / denominator);
 }
 
+void delay_engine_panic(delay_engine_t *engine)
+{
+    if (!engine) {
+        return;
+    }
+    uint32_t frames = (engine->sample_rate_hz * 5u) / 1000u;
+    if (frames == 0u) {
+        frames = 1u;
+    }
+    engine->panic_remaining = frames;
+    engine->panic_gain_q15 = 32767;
+    engine->panic_step_q15 = (uint16_t)(32767u / frames);
+    if (engine->panic_step_q15 == 0u) {
+        engine->panic_step_q15 = 1u;
+    }
+}
+
 void delay_engine_process(delay_engine_t *engine,
                           const int16_t *harmonic,
                           const int16_t *texture,
@@ -262,7 +279,8 @@ void delay_engine_process(delay_engine_t *engine,
     if (!engine || !stereo_out) {
         return;
     }
-    if (engine->harmonic_send_q15 == 0u &&
+    if (engine->panic_remaining == 0u &&
+        engine->harmonic_send_q15 == 0u &&
         engine->texture_send_q15 == 0u &&
         engine->percussion_send_q15 == 0u &&
         engine->idle_frames > DELAY_BUFFER_SAMPLES) {
@@ -354,6 +372,9 @@ void delay_engine_process(delay_engine_t *engine,
                 15;
         }
         int32_t input = (send_left + send_right) >> 1;
+        if (engine->panic_remaining > 0u) {
+            input = 0;
+        }
 
         engine->mod_phase += engine->mod_increment;
         if ((frame & 3u) == 0u) {
@@ -442,6 +463,10 @@ void delay_engine_process(delay_engine_t *engine,
             15;
         wet_left = (wet_left * engine->wet_smooth) >> 15;
         wet_right = (wet_right * engine->wet_smooth) >> 15;
+        if (engine->panic_remaining > 0u) {
+            wet_left = (wet_left * engine->panic_gain_q15) >> 15;
+            wet_right = (wet_right * engine->panic_gain_q15) >> 15;
+        }
 
         stereo_out[frame * 2u] =
             (int16_t)clamp_i32(wet_left, -32768, 32767);
@@ -463,6 +488,23 @@ void delay_engine_process(delay_engine_t *engine,
             ++engine->idle_frames;
         } else {
             engine->idle_frames = 0u;
+        }
+
+        if (engine->panic_remaining > 0u) {
+            engine->panic_gain_q15 -= engine->panic_step_q15;
+            if (engine->panic_gain_q15 < 0) {
+                engine->panic_gain_q15 = 0;
+            }
+            --engine->panic_remaining;
+            if (engine->panic_remaining == 0u) {
+                memset(engine->buffer, 0, sizeof(engine->buffer));
+                engine->feedback_lowpass = 0;
+                engine->dc_state = 0;
+                engine->ping_counter = 0u;
+                engine->ping_side = 0u;
+                engine->idle_frames = DELAY_BUFFER_SAMPLES + 1u;
+                engine->panic_gain_q15 = 32767;
+            }
         }
     }
 }
