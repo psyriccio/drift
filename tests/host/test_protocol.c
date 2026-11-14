@@ -1565,7 +1565,37 @@ static void test_scene_transfer_commands(void)
     CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
     CHECK(command.kind == DRIFT_CMD_SCENE_ABORT);
 
-    len = drift_protocol_encode_scene_begin(38u, 16u, 0u, buffer,
+    len = drift_protocol_encode_scene_slot_save(38u, 3u, buffer,
+                                                sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SCENE_SLOT_SAVE);
+    CHECK(command.param == 3u);
+
+    len = drift_protocol_encode_scene_slot_load(39u, 7u, buffer,
+                                                sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SCENE_SLOT_LOAD);
+    CHECK(command.param == 7u);
+
+    len = drift_protocol_encode_scene_slot_info(40u, buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SCENE_SLOT_INFO);
+
+    uint8_t invalid_slot = DRIFT_SCENE_SLOT_COUNT;
+    len = drift_protocol_encode(DRIFT_OP_SCENE_SLOT_SAVE, 41u, &invalid_slot,
+                                1u, buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_scene_begin(42u, 16u, 0u, buffer,
                                             sizeof(buffer));
     CHECK(len > 0u);
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
@@ -1606,6 +1636,14 @@ static void test_scene_data_and_ack_detail(void)
     CHECK(frame.payload[1] == DRIFT_RESULT_RANGE);
     CHECK((uint16_t)(frame.payload[2] | ((uint16_t)frame.payload[3] << 8)) ==
           6u);
+
+    len = drift_protocol_encode_scene_slot_data(43u, 0x81u, buffer,
+                                                sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(frame.opcode == DRIFT_OP_SCENE_SLOT_DATA);
+    CHECK(frame.payload_len == 1u);
+    CHECK(frame.payload[0] == 0x81u);
 }
 
 static void test_hello_and_ack(void)

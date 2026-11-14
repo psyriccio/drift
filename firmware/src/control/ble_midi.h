@@ -11,6 +11,7 @@ typedef enum {
     BLE_MIDI_ALL_NOTES_OFF,
     BLE_MIDI_ALL_SOUND_OFF,
     BLE_MIDI_CONTROL_CHANGE,
+    BLE_MIDI_PROGRAM_CHANGE,
 } ble_midi_event_type_t;
 
 typedef struct {

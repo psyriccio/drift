@@ -151,7 +151,27 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <button id="sceneImport" type="button" disabled>Import JSON</button>
           <input id="sceneFile" type="file" accept=".json,application/json" hidden>
         </div>
-        <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound. The snapshot is volatile and is lost at power-off. Download exports the complete scene as versioned JSON; Import validates a JSON archive end to end before one atomic recall. Interrupted or corrupted transfers leave the live scene unchanged.</p>
+        <div class="control-head" style="margin-top:10px">
+          <label>User scenes</label>
+          <output id="slotStatus">No user scenes saved</output>
+        </div>
+        <div class="inline">
+          <label>Slot
+            <select id="sceneSlot" disabled>
+              <option value="0">1</option>
+              <option value="1">2</option>
+              <option value="2">3</option>
+              <option value="3">4</option>
+              <option value="4">5</option>
+              <option value="5">6</option>
+              <option value="6">7</option>
+              <option value="7">8</option>
+            </select>
+          </label>
+          <button id="sceneSlotSave" type="button" disabled>Save slot</button>
+          <button id="sceneSlotLoad" type="button" disabled>Load slot</button>
+        </div>
+          <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound. Save slot and Load slot keep eight complete scenes in flash; MIDI Program Change 0-7 loads slots 1-8. Parameter edits autosave the working state after a short debounce and survive an ordinary restart. Download exports the complete scene as versioned JSON; Import validates a JSON archive end to end before one atomic recall. Interrupted or corrupted transfers leave the live scene unchanged.</p>
       </div>
 
       <div class="control">
@@ -962,6 +982,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     SCENE_COMMIT: 0x26,
     SCENE_ABORT: 0x27,
     SCENE_BASE64_CHUNK: 0x28,
+    SCENE_SLOT_SAVE: 0x29,
+    SCENE_SLOT_LOAD: 0x2a,
+    SCENE_SLOT_INFO: 0x2b,
     HELLO_REPLY: 0x80,
     ACK: 0x81,
     STATE: 0x82,
@@ -970,6 +993,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     TEXTURE_LANE_DATA: 0x85,
     PERCUSSION_LANE_DATA: 0x86,
     SCENE_DATA: 0x87,
+    SCENE_SLOT_DATA: 0x88,
   });
 
   const PARAM = Object.freeze({
@@ -2024,6 +2048,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   const SCENE_SCHEMA_MINOR = 0;
   const SCENE_HEADER_SIZE = 16;
   const SCENE_MAX_BYTES = 32768;
+  const SCENE_SLOT_COUNT = 8;
   const SCENE_SECTION = Object.freeze({
     TRANSPORT: 1,
     HARMONIC_FIELD: 2,
@@ -3384,6 +3409,26 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     return new Error(`scene command rejected (result ${ack ? ack.result : "?"})`);
   }
 
+  const SCENE_SLOT_ERROR_MESSAGES = Object.freeze({
+    1: "no scene is saved in this slot",
+    2: "scene storage failed",
+    4: "stored scene checksum does not match",
+    5: "stored scene format is malformed",
+    6: "stored scene version is not supported by this firmware",
+    7: "invalid scene slot",
+  });
+
+  function sceneSlotAckError(ack) {
+    if (ack && ack.detail && SCENE_SLOT_ERROR_MESSAGES[ack.detail]) {
+      return new Error(SCENE_SLOT_ERROR_MESSAGES[ack.detail]);
+    }
+    if (ack && ack.result === 3) {
+      return new Error("DRIFT scene storage is busy");
+    }
+    return new Error(
+      `scene slot command rejected (result ${ack ? ack.result : "?"})`);
+  }
+
   class StateAssembler {
     constructor() {
       this.snapshot = -1;
@@ -3621,6 +3666,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         }
         return;
       }
+      if (frame.opcode === OP.SCENE_SLOT_DATA) {
+        if (frame.payload.length >= 1) {
+          const mask = frame.payload[0];
+          this.settlePending(frame.seq, { slotMask: mask });
+          if (this.handlers.onSlotMask) {
+            this.handlers.onSlotMask(mask);
+          }
+        }
+        return;
+      }
       if (frame.opcode === OP.ACK) {
         const payload = frame.payload;
         if (payload.length < 2) {
@@ -3662,6 +3717,35 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       return this.send(encodeFrame(OP.SCENE_RECALL, this.nextSeq()));
     }
 
+    saveSceneSlot(slot) {
+      const index = Math.round(Number(slot));
+      if (!Number.isFinite(index) || index < 0 || index >= SCENE_SLOT_COUNT) {
+        throw new RangeError(`scene slot must be 0..${SCENE_SLOT_COUNT - 1}`);
+      }
+      return this.sendAndWaitAck(OP.SCENE_SLOT_SAVE, Uint8Array.of(index));
+    }
+
+    loadSceneSlot(slot) {
+      const index = Math.round(Number(slot));
+      if (!Number.isFinite(index) || index < 0 || index >= SCENE_SLOT_COUNT) {
+        throw new RangeError(`scene slot must be 0..${SCENE_SLOT_COUNT - 1}`);
+      }
+      return this.sendAndWaitAck(OP.SCENE_SLOT_LOAD, Uint8Array.of(index));
+    }
+
+    async requestSceneSlots() {
+      const seq = this.nextSeq();
+      const outcome = await this.request(seq,
+        encodeFrame(OP.SCENE_SLOT_INFO, seq));
+      if (Number.isInteger(outcome.slotMask)) {
+        return outcome.slotMask;
+      }
+      if (outcome.ack) {
+        throw sceneSlotAckError(outcome.ack);
+      }
+      throw new Error("unexpected scene slot reply");
+    }
+
     sceneChunkSize() {
       const size = this.transport && Number(this.transport.maxSceneChunk);
       if (!Number.isFinite(size) || size < 1) {
@@ -3671,7 +3755,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
 
     async downloadScene() {
-      await this.send(encodeFrame(OP.GET_SCENE, this.nextSeq()));
+      const start = await this.sendAndWaitAck(OP.GET_SCENE);
+      if (start.result !== 0) {
+        throw sceneAckError(start);
+      }
       const chunkSize = this.sceneChunkSize();
       let buffer = null;
       let total = 0;
@@ -4446,9 +4533,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     encodeSceneJson,
     validateSceneJson,
     sceneAckError,
+    sceneSlotAckError,
     SCENE_SECTION,
     SCENE_HEADER_SIZE,
     SCENE_MAX_BYTES,
+    SCENE_SLOT_COUNT,
     encodeFrame,
     decodeFrame,
     FrameDecoder,
@@ -4540,6 +4629,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     sceneDownload: document.getElementById("sceneDownload"),
     sceneImport: document.getElementById("sceneImport"),
     sceneFile: document.getElementById("sceneFile"),
+    sceneSlot: document.getElementById("sceneSlot"),
+    sceneSlotSave: document.getElementById("sceneSlotSave"),
+    sceneSlotLoad: document.getElementById("sceneSlotLoad"),
+    slotStatus: document.getElementById("slotStatus"),
     macroStatus: document.getElementById("macroStatus"),
     macroDensity: document.getElementById("macroDensity"),
     macroMotion: document.getElementById("macroMotion"),
@@ -5001,6 +5094,34 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     setIfIdle(ui.variationSeed, state.variationSeed ?? 0);
   }
 
+  function renderSlotMask(mask) {
+    const saved = [];
+    const options = ui.sceneSlot.options;
+    for (let index = 0; index < Core.SCENE_SLOT_COUNT; index += 1) {
+      const present = (mask & (1 << index)) !== 0;
+      if (options[index]) {
+        options[index].textContent = present ? `${index + 1} *` : `${index + 1}`;
+      }
+      if (present) {
+        saved.push(index + 1);
+      }
+    }
+    ui.slotStatus.textContent = saved.length
+      ? `Saved: ${saved.join(", ")}`
+      : "No user scenes saved";
+  }
+
+  async function refreshSceneSlots() {
+    if (!client) {
+      return;
+    }
+    try {
+      renderSlotMask(await client.requestSceneSlots());
+    } catch (error) {
+      log(`Scene slot list failed: ${error.message}`, "bad");
+    }
+  }
+
   buildVariationButtons();
   buildPercussionControls();
 
@@ -5020,7 +5141,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   function setControls(enabled) {
     for (const element of [
       ui.play, ui.stop, ui.sceneSave, ui.sceneRecall, ui.sceneDownload,
-      ui.sceneImport, ui.sceneFile, ui.tempo, ui.tempoNumber,
+      ui.sceneImport, ui.sceneFile, ui.sceneSlot, ui.sceneSlotSave,
+      ui.sceneSlotLoad, ui.tempo, ui.tempoNumber,
       ui.level, ui.tone, ui.requestState,
       ui.macroDensity, ui.macroMotion, ui.macroTension, ui.macroSpace,
       ui.macroDirt, ui.macroChaos, ui.performMasterVolume,
@@ -6781,6 +6903,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     };
     client = new Core.DriftClient(transport, {
       onState: renderState,
+      onSlotMask: renderSlotMask,
       onHello: (hello) => log(`DRIFT protocol v${hello.protocolMin} firmware ${hello.major}.${hello.minor}.${hello.patch}`, "good"),
       onAck: (ack) => {
         if (ack.opcode === Core.OP.SCENE_SAVE) {
@@ -6803,7 +6926,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           ui.sceneStatus.textContent = "Scene transfer cancelled";
         }
         if (ack.result !== 0) {
-          log(`Command rejected: ${Core.sceneAckError(ack).message}`, "bad");
+          const slotAck = ack.opcode === Core.OP.SCENE_SLOT_SAVE ||
+            ack.opcode === Core.OP.SCENE_SLOT_LOAD;
+          const error = slotAck
+            ? Core.sceneSlotAckError(ack)
+            : Core.sceneAckError(ack);
+          log(`Command rejected: ${error.message}`, "bad");
         }
       },
       onLane: (chunk) => {
@@ -6859,6 +6987,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     requestLane2();
     requestTextureLanes();
     requestPercussionLanes();
+    refreshSceneSlots();
     setStatus(`${label} connected`, "live");
     log(`Connected over ${label}`, "good");
   }
@@ -7576,6 +7705,47 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     } catch (error) {
       ui.sceneStatus.textContent = `Download failed: ${error.message}`;
       log(`Scene download failed: ${error.message}`, "bad");
+    }
+  });
+  ui.sceneSlotSave.addEventListener("click", async () => {
+    if (!client || !transport) {
+      ui.slotStatus.textContent = "Connect DRIFT before saving a slot";
+      return;
+    }
+    const slot = Number(ui.sceneSlot.value);
+    ui.slotStatus.textContent = `Saving slot ${slot + 1}`;
+    try {
+      const ack = await client.saveSceneSlot(slot);
+      if (ack.result !== 0) {
+        throw Core.sceneSlotAckError(ack);
+      }
+      ui.slotStatus.textContent = `Slot ${slot + 1} saved`;
+      log(`Scene saved to slot ${slot + 1}`, "good");
+      refreshSceneSlots();
+    } catch (error) {
+      ui.slotStatus.textContent = `Slot save failed: ${error.message}`;
+      log(`Scene slot save failed: ${error.message}`, "bad");
+    }
+  });
+  ui.sceneSlotLoad.addEventListener("click", async () => {
+    if (!client || !transport) {
+      ui.slotStatus.textContent = "Connect DRIFT before loading a slot";
+      return;
+    }
+    const slot = Number(ui.sceneSlot.value);
+    ui.slotStatus.textContent = `Loading slot ${slot + 1}`;
+    try {
+      const ack = await client.loadSceneSlot(slot);
+      if (ack.result !== 0) {
+        throw Core.sceneSlotAckError(ack);
+      }
+      ui.slotStatus.textContent = `Slot ${slot + 1} loaded`;
+      log(`Scene loaded from slot ${slot + 1}`, "good");
+      client.requestState().catch(() => {});
+      refreshSceneSlots();
+    } catch (error) {
+      ui.slotStatus.textContent = `Slot load failed: ${error.message}`;
+      log(`Scene slot load failed: ${error.message}`, "bad");
     }
   });
   ui.sceneImport.addEventListener("click", () => ui.sceneFile.click());

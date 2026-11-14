@@ -148,6 +148,28 @@ static void test_control_changes(void)
     CHECK(received[0].value == 64u);
 }
 
+static void test_program_change(void)
+{
+    ble_midi_parser_t parser;
+    ble_midi_parser_init(&parser);
+    reset_events();
+    static const uint8_t program[] = {0x80, 0x80, 0xc2, 5};
+    feed(&parser, program, sizeof(program));
+    CHECK(received_count == 1u);
+    CHECK(received[0].type == BLE_MIDI_PROGRAM_CHANGE);
+    CHECK(received[0].channel == 2u);
+    CHECK(received[0].value == 5u);
+
+    reset_events();
+    static const uint8_t running[] = {0x80, 0x81, 0xc0, 1, 0x82, 7};
+    feed(&parser, running, sizeof(running));
+    CHECK(received_count == 2u);
+    CHECK(received[0].type == BLE_MIDI_PROGRAM_CHANGE);
+    CHECK(received[0].value == 1u);
+    CHECK(received[1].type == BLE_MIDI_PROGRAM_CHANGE);
+    CHECK(received[1].value == 7u);
+}
+
 static void test_realtime_and_truncated(void)
 {
     ble_midi_parser_t parser;
@@ -171,6 +193,7 @@ int main(void)
     test_running_status_and_timestamps();
     test_pitch_bend();
     test_control_changes();
+    test_program_change();
     test_realtime_and_truncated();
 
     if (failures) {

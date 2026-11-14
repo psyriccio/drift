@@ -219,8 +219,9 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   the live Scene unchanged.
 - The Perform panel exposes **Save scene** and **Recall scene**. Save and Recall
   are protocol opcodes `0x20` and `0x21`; both are also available over Bluetooth.
-- The snapshot is volatile and is lost at power-off. NVS slots, autosave and
-  factory scenes remain later tickets.
+- The volatile snapshot is separate from the eight user slots and the autosaved
+  working state, which survive power-off in NVS. Factory scenes remain a later
+  ticket.
 
 ## Scene transfer and JSON archive
 
@@ -245,6 +246,26 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   identical bytes. Incompatible schema versions and invalid values are reported
   in the English UI before any transfer starts, and device-side failures carry a
   scene error detail in the ACK.
+
+## User scene slots and autosave
+
+- Eight user slots persist complete validated Scenes in a 512 KB NVS partition
+  declared by `firmware/partitions.csv`; flashing a build with a different
+  partition table may require one full erase, which also clears stored slots.
+  Each blob carries a container magic, version, slot identity, declared length
+  and CRC-32 around the versioned binary Scene. Corrupt, truncated, mismatched
+  or incompatible blobs are rejected without changing the live Scene or the
+  other slots.
+- **Save slot** captures the live Scene and writes it to the selected slot;
+  **Load slot** validates the stored blob, copies it to the live Scene and uses
+  the same atomic recall path as a volatile snapshot. The browser marks occupied
+  slots from the slot mask (`0x2b` SCENE_SLOT_INFO, `0x88` SCENE_SLOT_DATA).
+- MIDI Program Change values 0-7 load user slots 1-8 on any channel.
+- A separate storage task debounces working-state autosave by 1.5 seconds and
+  writes only after parameter movement stops. The audio task captures the Scene
+  and never reads or writes NVS. On boot the autosaved working state is
+  validated and recalled if present; otherwise the instrument starts with its
+  defaults.
 
 ## Harmonic sequencer
 
@@ -519,7 +540,8 @@ The metronome starts stopped; send `play` after boot. `status` reports:
 - `dma_sent`: DMA buffers completed by the I2S peripheral
 
 The audio task never logs, allocates, or reads NVS. Periodic diagnostics run in a
-separate idle-priority task.
+separate idle-priority task, and a storage task owns debounced autosave and
+Program Change slot loads.
 
 ## Browser control
 
@@ -545,7 +567,8 @@ per-step offsets, a shared stereo Delay panel with layer sends, time, taps,
 ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
 a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
 a Quality profile selector with Balanced Space and Wide Harmony plus a voice
-limit selector, volatile Scene Save/Recall controls, a Performance macros panel
+limit selector, volatile Scene Save/Recall controls, eight user Scene slots with
+save/load and occupied-slot identification, a Performance macros panel
 with Density, Motion, Tension, Space, Dirt, Chaos and Master Volume, a Modulation panel with four LFOs, six random/triggered
 sources, four MIDI CC sources and eight editable routes,
 a Rhythm lane editor with Euclidean, probability, velocity,
@@ -603,6 +626,9 @@ opcodes:
 | `0x26` | client to device | SCENE_COMMIT, empty payload; validates and applies |
 | `0x27` | client to device | SCENE_ABORT, empty payload |
 | `0x28` | client to device | SCENE_BASE64_CHUNK, `u16` offset followed by base64 text |
+| `0x29` | client to device | SCENE_SLOT_SAVE, `u8` slot `0..7` |
+| `0x2a` | client to device | SCENE_SLOT_LOAD, `u8` slot `0..7` |
+| `0x2b` | client to device | SCENE_SLOT_INFO, empty payload |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode, result and optional `u16` detail |
 | `0x82` | device to client | STATE |
@@ -611,6 +637,7 @@ opcodes:
 | `0x85` | device to client | TEXTURE_LANE_DATA, texture lane, start, count and step bytes |
 | `0x86` | device to client | PERCUSSION_LANE_DATA, percussion lane, start, count and step bytes |
 | `0x87` | device to client | SCENE_DATA, `u16` total, `u32` CRC-32, `u16` offset and bytes |
+| `0x88` | device to client | SCENE_SLOT_DATA, `u8` occupied-slot mask |
 
 Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
 `0x0102` diagnostic tone enable, `0x0200..0x0224` for Harmonic level, pan,
@@ -707,7 +734,8 @@ Channel 10 maps Note On to the Percussion note map (default 36 Pulse, 38 Noise,
 42 Metal and 45 Modal), ignores Note Off because the voices are one-shot, and maps
 All Notes Off/All Sound Off to a click-free 5 ms release. Global performance CCs
 are CC20 Density, CC21 Motion, CC22 Tension, CC23 Space, CC24 Dirt, CC25 Chaos,
-CC26 Master Volume and CC1 as the Motion alias. Every note number is
+CC26 Master Volume and CC1 as the Motion alias. Program Change 0-7 on any
+channel atomically loads user slot 1-8. Every note number is
 editable through the browser and protocol. All messages use the same event queue as the browser and
 Serial controls. Harmonic Note On/Off pass through the harmonic field, so
 quantization is applied consistently to both events when enabled. Other channels
@@ -784,6 +812,9 @@ The tests cover:
 - browser JSON codec round trips against firmware-generated fixtures, schema and
   range diagnostics, chunk retry while the device captures the scene, corrupted
   download rejection, binary and base64 upload, and interrupted-upload recovery;
+- NVS container round trips for all eight user slots and autosave, simulated
+  restart recovery, latest-debounced-edit persistence, corrupt/truncated/
+  wrong-slot/version rejection, failed-write preservation and slot isolation;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
   master, modulation, macro and quality parameter ranges and schema-16 state
   encoding;

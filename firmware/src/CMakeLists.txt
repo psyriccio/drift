@@ -28,6 +28,8 @@ idf_component_register(
         "control/ble_control.c"
         "control/ble_midi.c"
         "control/drift_protocol.c"
+        "control/scene_store.c"
+        "control/scene_store_nvs.c"
     INCLUDE_DIRS
         "."
         "audio"

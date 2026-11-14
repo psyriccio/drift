@@ -60,6 +60,11 @@ static void emit_message(const ble_midi_parser_t *parser,
             emit(&event, user);
         }
         break;
+    case 0xc0u:
+        event.type = BLE_MIDI_PROGRAM_CHANGE;
+        event.value = parser->data[0] & 0x7fu;
+        emit(&event, user);
+        break;
     case 0xe0u: {
         int32_t bend = ((int32_t)(parser->data[1] & 0x7fu) << 7) |
                        (int32_t)(parser->data[0] & 0x7fu);

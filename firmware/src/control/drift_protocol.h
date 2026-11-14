@@ -15,6 +15,7 @@
 #define DRIFT_STATE_SCHEMA 16u
 #define DRIFT_SCENE_MAX_BYTES 32768u
 #define DRIFT_SCENE_CHUNK_MAX 512u
+#define DRIFT_SCENE_SLOT_COUNT 8u
 #define DRIFT_SCENE_DATA_HEADER 8u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
@@ -188,6 +189,9 @@ typedef enum {
     DRIFT_OP_SCENE_COMMIT = 0x26,
     DRIFT_OP_SCENE_ABORT = 0x27,
     DRIFT_OP_SCENE_BASE64_CHUNK = 0x28,
+    DRIFT_OP_SCENE_SLOT_SAVE = 0x29,
+    DRIFT_OP_SCENE_SLOT_LOAD = 0x2a,
+    DRIFT_OP_SCENE_SLOT_INFO = 0x2b,
     DRIFT_OP_HELLO_REPLY = 0x80,
     DRIFT_OP_ACK = 0x81,
     DRIFT_OP_STATE = 0x82,
@@ -196,6 +200,7 @@ typedef enum {
     DRIFT_OP_TEXTURE_LANE_DATA = 0x85,
     DRIFT_OP_PERCUSSION_LANE_DATA = 0x86,
     DRIFT_OP_SCENE_DATA = 0x87,
+    DRIFT_OP_SCENE_SLOT_DATA = 0x88,
 } drift_opcode_t;
 
 typedef enum {
@@ -353,6 +358,9 @@ typedef enum {
     DRIFT_CMD_SCENE_BASE64_CHUNK,
     DRIFT_CMD_SCENE_COMMIT,
     DRIFT_CMD_SCENE_ABORT,
+    DRIFT_CMD_SCENE_SLOT_SAVE,
+    DRIFT_CMD_SCENE_SLOT_LOAD,
+    DRIFT_CMD_SCENE_SLOT_INFO,
 } drift_command_kind_t;
 
 typedef struct {
@@ -691,6 +699,14 @@ size_t drift_protocol_encode_scene_data(uint8_t seq, uint16_t total,
                                         uint32_t checksum, uint16_t offset,
                                         const uint8_t *data, uint16_t length,
                                         uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_scene_slot_save(uint8_t seq, uint8_t slot,
+                                             uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_scene_slot_load(uint8_t seq, uint8_t slot,
+                                             uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_scene_slot_info(uint8_t seq, uint8_t *out,
+                                             size_t capacity);
+size_t drift_protocol_encode_scene_slot_data(uint8_t seq, uint8_t mask,
+                                             uint8_t *out, size_t capacity);
 size_t drift_protocol_encode_state(uint8_t seq, const drift_state_t *state,
                                    uint8_t *out, size_t capacity);
 size_t drift_protocol_encode_state_chunk(uint8_t seq, uint8_t snapshot_seq,

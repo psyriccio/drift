@@ -258,6 +258,27 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
         command->seq = frame->seq;
         return DRIFT_RESULT_OK;
     }
+    if (frame->opcode == DRIFT_OP_SCENE_SLOT_SAVE ||
+        frame->opcode == DRIFT_OP_SCENE_SLOT_LOAD) {
+        if (frame->payload_len != 1u ||
+            frame->payload[0] >= DRIFT_SCENE_SLOT_COUNT) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = frame->opcode == DRIFT_OP_SCENE_SLOT_SAVE
+                            ? DRIFT_CMD_SCENE_SLOT_SAVE
+                            : DRIFT_CMD_SCENE_SLOT_LOAD;
+        command->seq = frame->seq;
+        command->param = frame->payload[0];
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_SCENE_SLOT_INFO) {
+        if (frame->payload_len != 0u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        command->kind = DRIFT_CMD_SCENE_SLOT_INFO;
+        command->seq = frame->seq;
+        return DRIFT_RESULT_OK;
+    }
     if (frame->opcode == DRIFT_OP_GET_SCENE_CHUNK) {
         if (frame->payload_len != 4u) {
             return DRIFT_RESULT_PROTOCOL;
@@ -1356,6 +1377,40 @@ size_t drift_protocol_encode_scene_data(uint8_t seq, uint16_t total,
     return drift_protocol_encode(DRIFT_OP_SCENE_DATA, seq, payload,
                                  (uint16_t)(length + DRIFT_SCENE_DATA_HEADER),
                                  out, capacity);
+}
+
+size_t drift_protocol_encode_scene_slot_save(uint8_t seq, uint8_t slot,
+                                             uint8_t *out, size_t capacity)
+{
+    if (slot >= DRIFT_SCENE_SLOT_COUNT) {
+        return 0u;
+    }
+    return drift_protocol_encode(DRIFT_OP_SCENE_SLOT_SAVE, seq, &slot, 1u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_scene_slot_load(uint8_t seq, uint8_t slot,
+                                             uint8_t *out, size_t capacity)
+{
+    if (slot >= DRIFT_SCENE_SLOT_COUNT) {
+        return 0u;
+    }
+    return drift_protocol_encode(DRIFT_OP_SCENE_SLOT_LOAD, seq, &slot, 1u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_scene_slot_info(uint8_t seq, uint8_t *out,
+                                             size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_SCENE_SLOT_INFO, seq, NULL, 0u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_scene_slot_data(uint8_t seq, uint8_t mask,
+                                             uint8_t *out, size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_SCENE_SLOT_DATA, seq, &mask, 1u, out,
+                                 capacity);
 }
 
 size_t drift_protocol_encode_state_payload(const drift_state_t *state,

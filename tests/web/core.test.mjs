@@ -1202,6 +1202,56 @@ function sceneDevice(transport, fixture, options = {}) {
   return transport;
 }
 
+function slotDevice(transport, mask = 0) {
+  transport.mask = mask;
+  transport.saved = new Set();
+  transport.send = async function send(frame) {
+    const decoded = Core.decodeFrame(frame);
+    assert.ok(decoded, "device received a valid frame");
+    this.frames.push(decoded);
+    const seq = decoded.seq;
+    const payload = decoded.payload;
+    const ack = (result, detail = 0) => this.emitFrame(Core.OP.ACK, seq,
+      Uint8Array.from([decoded.opcode, result, detail & 0xff,
+        (detail >> 8) & 0xff]));
+    if (decoded.opcode === Core.OP.SCENE_SLOT_SAVE) {
+      this.saved.add(payload[0]);
+      this.mask |= 1 << payload[0];
+      ack(0);
+      return;
+    }
+    if (decoded.opcode === Core.OP.SCENE_SLOT_LOAD) {
+      ack(this.saved.has(payload[0]) ? 0 : 1, 1);
+      return;
+    }
+    if (decoded.opcode === Core.OP.SCENE_SLOT_INFO) {
+      this.emitFrame(Core.OP.SCENE_SLOT_DATA, seq, Uint8Array.of(this.mask));
+    }
+  };
+  return transport;
+}
+
+test("scene slot commands save, load and report the occupied mask", async () => {
+  const transport = slotDevice(mockTransport());
+  const masks = [];
+  const client = new Core.DriftClient(transport, {
+    onSlotMask: (mask) => masks.push(mask),
+  });
+  assert.equal(await client.requestSceneSlots(), 0);
+  const saved = await client.saveSceneSlot(2);
+  assert.equal(saved.result, 0);
+  assert.equal(transport.frames[1].opcode, Core.OP.SCENE_SLOT_SAVE);
+  assert.deepEqual(Array.from(transport.frames[1].payload), [2]);
+  assert.equal(await client.requestSceneSlots(), 0x04);
+  assert.deepEqual(masks, [0, 0x04]);
+  const loaded = await client.loadSceneSlot(2);
+  assert.equal(loaded.result, 0);
+  const missing = await client.loadSceneSlot(1);
+  assert.equal(missing.result, 1);
+  assert.match(Core.sceneSlotAckError(missing).message, /no scene is saved/);
+  assert.throws(() => client.saveSceneSlot(8), /scene slot/);
+});
+
 test("scene download reassembles chunks and retries while DRIFT is busy",
   async () => {
     const fixture = await loadSceneFixture("scene-a.bin");
