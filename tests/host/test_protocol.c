@@ -817,7 +817,7 @@ static void test_state_roundtrip(void)
     CHECK(DRIFT_STATE_PAYLOAD_SIZE == 1024u);
     CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 1024u);
     CHECK(DRIFT_STATE_SCHEMA == 16u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 16u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 17u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
@@ -1475,6 +1475,34 @@ static void test_quality_params(void)
           DRIFT_RESULT_RANGE);
 }
 
+static void test_scene_commands(void)
+{
+    uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
+    drift_frame_t frame;
+    drift_command_t command;
+    size_t len = drift_protocol_encode(DRIFT_OP_SCENE_SAVE, 7u, NULL, 0u,
+                                       buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SCENE_SAVE);
+
+    len = drift_protocol_encode(DRIFT_OP_SCENE_RECALL, 8u, NULL, 0u, buffer,
+                                sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SCENE_RECALL);
+
+    uint8_t extra = 0u;
+    len = drift_protocol_encode(DRIFT_OP_SCENE_SAVE, 9u, &extra, 1u, buffer,
+                                sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_PROTOCOL);
+}
+
 static void test_hello_and_ack(void)
 {
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
@@ -1533,6 +1561,7 @@ int main(void)
     test_modulation_params();
     test_macro_params();
     test_quality_params();
+    test_scene_commands();
     test_hello_and_ack();
     test_state_chunk();
 

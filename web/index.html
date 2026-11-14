@@ -139,6 +139,18 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
+          <label>Volatile scene</label>
+          <output id="sceneStatus">No scene saved</output>
+        </div>
+        <div class="inline">
+          <button id="sceneSave" type="button" disabled>Save scene</button>
+          <button id="sceneRecall" type="button" disabled>Recall scene</button>
+        </div>
+        <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound. The snapshot is volatile and is lost at power-off.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
           <label>Performance macros</label>
           <output id="macroStatus">Neutral</output>
         </div>
@@ -910,7 +922,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 16;
+  const VERSION = 17;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 1024;
@@ -936,6 +948,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     SET_PERCUSSION_STEPS: 0x1d,
     CLEAR_PERCUSSION_LANE: 0x1e,
     PERCUSSION_NOTE_ON: 0x1f,
+    SCENE_SAVE: 0x20,
+    SCENE_RECALL: 0x21,
     HELLO_REPLY: 0x80,
     ACK: 0x81,
     STATE: 0x82,
@@ -2157,6 +2171,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       return this.send(encodeFrame(OP.SET_TRANSPORT, this.nextSeq(), Uint8Array.of(0)));
     }
 
+    saveScene() {
+      return this.send(encodeFrame(OP.SCENE_SAVE, this.nextSeq()));
+    }
+
+    recallScene() {
+      return this.send(encodeFrame(OP.SCENE_RECALL, this.nextSeq()));
+    }
+
     setTempo(bpm) {
       const value = Math.round(Number(bpm));
       if (!Number.isFinite(value) || value < 30 || value > 300) {
@@ -2892,6 +2914,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     disconnect: document.getElementById("disconnect"),
     play: document.getElementById("play"),
     stop: document.getElementById("stop"),
+    sceneStatus: document.getElementById("sceneStatus"),
+    sceneSave: document.getElementById("sceneSave"),
+    sceneRecall: document.getElementById("sceneRecall"),
     macroStatus: document.getElementById("macroStatus"),
     macroDensity: document.getElementById("macroDensity"),
     macroMotion: document.getElementById("macroMotion"),
@@ -3371,7 +3396,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
   function setControls(enabled) {
     for (const element of [
-      ui.play, ui.stop, ui.tempo, ui.tempoNumber, ui.level, ui.tone, ui.requestState,
+      ui.play, ui.stop, ui.sceneSave, ui.sceneRecall, ui.tempo, ui.tempoNumber,
+      ui.level, ui.tone, ui.requestState,
       ui.macroDensity, ui.macroMotion, ui.macroTension, ui.macroSpace,
       ui.macroDirt, ui.macroChaos, ui.performMasterVolume,
       ui.variationMode, ui.variationProbability, ui.variationSeed,
@@ -5131,6 +5157,15 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       onState: renderState,
       onHello: (hello) => log(`DRIFT protocol v${hello.protocolMin} firmware ${hello.major}.${hello.minor}.${hello.patch}`, "good"),
       onAck: (ack) => {
+        if (ack.opcode === Core.OP.SCENE_SAVE) {
+          ui.sceneStatus.textContent = ack.result === 0
+            ? "Scene save requested"
+            : "Scene save rejected";
+        } else if (ack.opcode === Core.OP.SCENE_RECALL) {
+          ui.sceneStatus.textContent = ack.result === 0
+            ? "Scene recall requested"
+            : "No saved scene or recall rejected";
+        }
         if (ack.result !== 0) {
           log(`Command rejected (result ${ack.result})`, "bad");
         }
@@ -5869,6 +5904,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     pressedNotes.clear();
     refreshNotePads();
     sendAction(() => client.stop());
+  });
+  ui.sceneSave.addEventListener("click", () => {
+    ui.sceneStatus.textContent = "Scene save requested";
+    sendAction(() => client.saveScene());
+  });
+  ui.sceneRecall.addEventListener("click", () => {
+    ui.sceneStatus.textContent = "Scene recall requested";
+    sendAction(() => client.recallScene());
   });
   ui.requestState.addEventListener("click", () => sendAction(() => client.requestState()));
   ui.tone.addEventListener("change", () => sendAction(() => client.setTone(ui.tone.checked)));

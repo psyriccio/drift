@@ -2,8 +2,8 @@
 
 DRIFT is an ESP32-C3 + PCM5102A instrument for ambient, noise, drone and IDM.
 The current firmware provides a sample-accurate transport, an audible metronome,
-two independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
-Drone modes, two editable sample-offset Harmonic sequencer lanes, a root/scale
+independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
+Drone modes (two in Balanced Space, three in Wide Harmony), two editable sample-offset Harmonic sequencer lanes, a root/scale
 harmonic field with optional MIDI quantization and user-scale editing, exact ratio
 intervals, detune and dissonance, long envelopes,
 band-limited saw/square waves, a resonant multimode filter, filter envelope, drift
@@ -21,7 +21,7 @@ damping and modulated stereo tails, a protected master stage with soft saturatio
 Master Volume and a fixed ceiling, a twenty-source eight-slot modulation matrix with
 four LFOs, random walks, triggered sample-and-hold, sequencer values and MIDI CC,
 six smoothed performance macros for Density, Motion, Tension, Space, Dirt and
-Chaos, BLE-MIDI channels 1, 2 and 10, Serial and
+Chaos, a complete volatile Scene snapshot with atomic validated recall, BLE-MIDI channels 1, 2 and 10, Serial and
 Bluetooth control, live diagnostics, a diagnostic stereo tone, and
 offline tone/drone/texture/percussion renderers built from the same DSP source as
 the firmware. The dependency-free
@@ -192,6 +192,27 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   Chaos match the browser macros. CC1 aliases Motion and CC26 controls Master
   Volume. The Perform panel sends the same parameter ids without downloading a
   scene.
+
+## Volatile scene
+
+- Save captures one complete live Scene in RAM: Harmonic voice parameters,
+  mode, glide and limit, the harmonic field, all four A/B/C/D pattern banks,
+  Texture and Percussion parameters and patterns, Delay, Reverb, Master
+  Volume, modulation sources/routes and authored bases, six macros and their
+  authored bases, quality profile, tempo, transport state and seed policy.
+- The snapshot is a versioned binary structure with stable section ids, a
+  declared payload length, CRC-32 integrity and schema major/minor handling.
+  Unknown sections are ignored and missing sections receive documented engine
+  defaults, so compatible additions do not invalidate existing snapshots.
+- Recall validates the whole snapshot before touching the engine. It then
+  releases held notes, applies the patch and lane patterns inside one audio
+  block, and only afterwards resumes scheduling. A rejected snapshot leaves
+  the live Scene unchanged.
+- The Perform panel exposes **Save scene** and **Recall scene**. Save and Recall
+  are protocol opcodes `0x20` and `0x21`; both are also available over Bluetooth.
+- The snapshot is volatile and is lost at power-off. The schema already reserves
+  seed policy and lock-mask fields for the later generative variation ticket.
+  NVS slots, autosave and JSON archive transfer remain later tickets.
 
 ## Harmonic sequencer
 
@@ -492,8 +513,8 @@ per-step offsets, a shared stereo Delay panel with layer sends, time, taps,
 ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
 a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
 a Quality profile selector with Balanced Space and Wide Harmony plus a voice
-limit selector, a Performance macros panel with Density, Motion, Tension, Space,
-Dirt, Chaos and Master Volume, a Modulation panel with four LFOs, six random/triggered
+limit selector, volatile Scene Save/Recall controls, a Performance macros panel
+with Density, Motion, Tension, Space, Dirt, Chaos and Master Volume, a Modulation panel with four LFOs, six random/triggered
 sources, four MIDI CC sources and eight editable routes,
 a Rhythm lane editor with Euclidean, probability, velocity,
 ratchet, swing, microtiming and seed controls, oscillator balance and waveform,
@@ -512,7 +533,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.18.0 uses protocol version 16. The maximum payload is 1024 bytes. Frames use little-endian fields:
+Firmware 0.19.0 uses protocol version 17. The maximum payload is 1024 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -541,6 +562,8 @@ opcodes:
 | `0x1d` | client to device | SET_PERCUSSION_STEPS, percussion lane, start, count and step bytes |
 | `0x1e` | client to device | CLEAR_PERCUSSION_LANE, percussion lane |
 | `0x1f` | client to device | PERCUSSION_NOTE_ON, note and velocity `0..127` |
+| `0x20` | client to device | SCENE_SAVE, empty payload |
+| `0x21` | client to device | SCENE_RECALL, empty payload |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode and result |
 | `0x82` | device to client | STATE |
@@ -611,7 +634,8 @@ two 8-byte random-walk records, two 4-byte sample-and-hold seeds, four CC number
 eight 8-byte route records and fourteen signed destination values. Six macro
 values and two reserved bytes follow at offset 836; quality profile and active
 Harmonic voice limit are at offsets 844 and 845. The remaining space is reserved
-for later scene snapshots.
+for later state extensions. Scene snapshots use a separate versioned blob and
+are not carried in the 1024-byte STATE payload.
 
 Bluetooth GATT UUIDs:
 
@@ -652,8 +676,8 @@ are ignored.
 
 The host harness compiles the same tone generator, Harmonic voice and performer,
 harmonic field, sequencer, Texture and Percussion engines, stereo delay, FDN reverb, master stage, resonant filter, event queue, beat
-clock, transport, metronome, audio clock, BLE-MIDI parser and control protocol
-used by the firmware.
+clock, transport, metronome, audio clock, scene snapshot, BLE-MIDI parser and
+control protocol used by the firmware.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/host/run.ps1
@@ -710,6 +734,9 @@ The tests cover:
   source seeds, invalid/nested routes and LFO configuration;
 - macro curves, base-parameter preservation, smoothing, deterministic Chaos and
   extreme settings, plus MIDI CC20-26 and CC1 target mapping;
+- complete Scene binary round trips, stable sections, missing/unknown field
+  handling, corrupted length/CRC/schema rejection, invalid-range rejection,
+  atomic failed recall and full engine/pattern application;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
   master, modulation, macro and quality parameter ranges and schema-16 state
   encoding;

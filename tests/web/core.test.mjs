@@ -290,6 +290,18 @@ test("transport and parameter controls encode stable ids", async () => {
   assert.equal(toneView.getInt32(2, true), 1);
 });
 
+test("scene save and recall use explicit empty commands", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  await client.saveScene();
+  await client.recallScene();
+
+  assert.equal(transport.frames[0].opcode, Core.OP.SCENE_SAVE);
+  assert.equal(transport.frames[0].payload.length, 0);
+  assert.equal(transport.frames[1].opcode, Core.OP.SCENE_RECALL);
+  assert.equal(transport.frames[1].payload.length, 0);
+});
+
 test("harmonic notes and parameters encode stable ids", async () => {
   const transport = mockTransport();
   const client = new Core.DriftClient(transport);
@@ -933,7 +945,7 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].macros), [64, 80, 40, 96, 55, 0]);
   assert.equal(Core.STATE_SIZE, 1024);
   assert.equal(Core.MAX_PAYLOAD, 1024);
-  assert.equal(Core.VERSION, 16);
+  assert.equal(Core.VERSION, 17);
 });
 
 test("state assembler accepts low-MTU chunk counts above 64", () => {

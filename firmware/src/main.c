@@ -34,6 +34,7 @@
 #include "audio/percussion.h"
 #include "audio/quality_profile.h"
 #include "audio/reverb.h"
+#include "audio/scene.h"
 #include "audio/sequencer.h"
 #include "audio/texture.h"
 #include "audio/tone.h"
@@ -174,6 +175,8 @@ typedef enum {
     CONTROL_MOD_SLOT_BIPOLAR,
     CONTROL_MOD_CC,
     CONTROL_MACRO,
+    CONTROL_SCENE_SAVE,
+    CONTROL_SCENE_RECALL,
 } control_type_t;
 
 typedef struct {
@@ -267,6 +270,13 @@ static TaskHandle_t s_serial_task;
 static TaskHandle_t s_diag_task;
 static TaskHandle_t s_link_task;
 static pattern_variation_set_t s_variations;
+static scene_t s_scene;
+static SemaphoreHandle_t s_scene_lock;
+static volatile bool s_scene_saved;
+static scene_seed_policy_t s_seed_policy = {
+    .policy = SCENE_SEED_POLICY_REPEAT,
+    .lock_mask = 0u,
+};
 static portMUX_TYPE s_pattern_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_pattern_version;
 
@@ -959,6 +969,27 @@ static void audio_task(void *arg)
     uint16_t metronome_level_q15 = 24576u;
     bool tone_enabled = false;
     uint64_t render_us_total = 0u;
+
+    scene_runtime_t scene_runtime;
+    memset(&scene_runtime, 0, sizeof(scene_runtime));
+    scene_runtime.harmonic = &harmonic;
+    scene_runtime.field = &field;
+    scene_runtime.variations = &s_variations;
+    scene_runtime.texture = &texture;
+    scene_runtime.percussion = &percussion;
+    scene_runtime.delay = &delay;
+    scene_runtime.reverb = &reverb;
+    scene_runtime.master = &master;
+    scene_runtime.modulation = &modulation;
+    scene_runtime.modulation_base = &modulation_base;
+    scene_runtime.performance = &performance;
+    scene_runtime.performance_base = &performance_base;
+    scene_runtime.quality = &quality;
+    scene_runtime.transport = &transport;
+    scene_runtime.events = &s_events;
+    scene_runtime.seed_policy = &s_seed_policy;
+    scene_runtime.metronome_level_q15 = &metronome_level_q15;
+    scene_runtime.tone_enabled = &tone_enabled;
 
     for (;;) {
         uint64_t block_start = audio_clock_frames(&clock);
@@ -1780,6 +1811,49 @@ static void audio_task(void *arg)
                                            (uint32_t)msg.value);
                 portEXIT_CRITICAL(&s_pattern_lock);
                 break;
+            case CONTROL_SCENE_SAVE:
+                if (s_scene_lock &&
+                    xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+                    portENTER_CRITICAL(&s_pattern_lock);
+                    scene_capture_runtime(&s_scene, &scene_runtime);
+                    portEXIT_CRITICAL(&s_pattern_lock);
+                    s_scene_saved = scene_validate(&s_scene) == SCENE_OK;
+                    xSemaphoreGive(s_scene_lock);
+                }
+                break;
+            case CONTROL_SCENE_RECALL:
+                if (s_scene_saved && s_scene_lock &&
+                    xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+                    if (scene_validate(&s_scene) == SCENE_OK) {
+                        scene_runtime.now_sample = block_start;
+                        if (scene_apply_runtime(&s_scene, &scene_runtime) ==
+                            SCENE_OK) {
+                            portENTER_CRITICAL(&s_pattern_lock);
+                            scene_apply_patterns(&s_scene, &s_variations);
+                            ++s_pattern_version;
+                            portEXIT_CRITICAL(&s_pattern_lock);
+                            clear_note_map(note_map);
+                            uint32_t bpm = transport_bpm(&transport);
+                            sequencer_lane_set_bpm(&lane, bpm);
+                            sequencer_lane_set_bpm(&lane2, bpm);
+                            for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT;
+                                 ++i) {
+                                sequencer_lane_set_bpm(&texture_lanes[i],
+                                                       bpm);
+                            }
+                            for (uint8_t i = 0u;
+                                 i < PERCUSSION_LANE_COUNT; ++i) {
+                                sequencer_lane_set_bpm(&percussion_lanes[i],
+                                                       bpm);
+                            }
+                            variation_switch_target = PATTERN_VARIATION_NONE;
+                            variation_switch_due = false;
+                            variation_restart = true;
+                        }
+                    }
+                    xSemaphoreGive(s_scene_lock);
+                }
+                break;
             }
         }
 
@@ -2483,6 +2557,12 @@ static void build_state(drift_state_t *state)
 
 static bool protocol_submit(const drift_command_t *command)
 {
+    if (command->kind == DRIFT_CMD_SCENE_SAVE) {
+        return queue_control(CONTROL_SCENE_SAVE, 0);
+    }
+    if (command->kind == DRIFT_CMD_SCENE_RECALL) {
+        return s_scene_saved && queue_control(CONTROL_SCENE_RECALL, 0);
+    }
     if (command->kind == DRIFT_CMD_TRANSPORT) {
         return queue_control(command->action == DRIFT_TRANSPORT_PLAY
                                  ? CONTROL_PLAY
@@ -3590,9 +3670,10 @@ void app_main(void)
     s_stats.lane_direction = 0u;
     portEXIT_CRITICAL(&s_stats_lock);
     s_console_lock = xSemaphoreCreateMutex();
+    s_scene_lock = xSemaphoreCreateMutex();
     s_control_queue = xQueueCreate(32, sizeof(control_msg_t));
-    if (!s_console_lock || !s_control_queue) {
-        ESP_LOGE(TAG, "failed to create queues or console lock");
+    if (!s_console_lock || !s_scene_lock || !s_control_queue) {
+        ESP_LOGE(TAG, "failed to create queues or locks");
         return;
     }
 

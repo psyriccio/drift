@@ -233,6 +233,17 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
         command->action = frame->payload[0];
         return DRIFT_RESULT_OK;
     }
+    if (frame->opcode == DRIFT_OP_SCENE_SAVE ||
+        frame->opcode == DRIFT_OP_SCENE_RECALL) {
+        if (frame->payload_len != 0u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        command->kind = frame->opcode == DRIFT_OP_SCENE_SAVE
+                            ? DRIFT_CMD_SCENE_SAVE
+                            : DRIFT_CMD_SCENE_RECALL;
+        command->seq = frame->seq;
+        return DRIFT_RESULT_OK;
+    }
     if (frame->opcode == DRIFT_OP_SET_PARAM) {
         if (frame->payload_len != 6u) {
             return DRIFT_RESULT_PROTOCOL;
