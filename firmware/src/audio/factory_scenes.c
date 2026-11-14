@@ -189,8 +189,8 @@ static void build_slow_field(scene_t *scene)
     scene->texture.cutoff_hz = 850u;
     scene->texture.resonance_q15 = 8000;
     scene->texture.decorrelation_q15 = 30000;
-    scene->texture.dust_density_q15 = 6000;
-    scene->texture.dust_level_q15 = 3000;
+    scene->texture.dust_density_q15 = 0;
+    scene->texture.dust_level_q15 = 0;
     scene->texture.am_depth_q15 = 3000;
     scene->texture.am_rate_millihz = 70u;
     scene->texture.burst_ms = 900u;
@@ -305,8 +305,8 @@ static void build_shortwave_garden(scene_t *scene)
     scene->texture.cutoff_hz = 2100u;
     scene->texture.resonance_q15 = 27000;
     scene->texture.decorrelation_q15 = 28000;
-    scene->texture.dust_density_q15 = 19000;
-    scene->texture.dust_level_q15 = 12000;
+    scene->texture.dust_density_q15 = 0;
+    scene->texture.dust_level_q15 = 0;
     scene->texture.am_depth_q15 = 12000;
     scene->texture.am_rate_millihz = 3700u;
     scene->texture.burst_ms = 60u;
@@ -445,8 +445,8 @@ static void build_rust_mechanics(scene_t *scene)
     scene->harmonic_voices[0].filter_drift_cents = 2400u;
     scene->harmonic_voices[0].drift_rate_millihz = 210u;
 
-    scene->texture.level_q15 = 11000u;
-    scene->texture.width_q15 = 21000u;
+    scene->texture.level_q15 = 8000u;
+    scene->texture.width_q15 = 19000u;
     scene->texture.fx_send_q15 = 13000u;
     scene->texture.color = TEXTURE_COLOR_BROWN;
     scene->texture.filter_mode = SVF_BANDPASS;
@@ -454,8 +454,8 @@ static void build_rust_mechanics(scene_t *scene)
     scene->texture.cutoff_hz = 620u;
     scene->texture.resonance_q15 = 24000;
     scene->texture.decorrelation_q15 = 18000;
-    scene->texture.dust_density_q15 = 16000;
-    scene->texture.dust_level_q15 = 9000;
+    scene->texture.dust_density_q15 = 0;
+    scene->texture.dust_level_q15 = 0;
     scene->texture.am_depth_q15 = 7000;
     scene->texture.am_rate_millihz = 1900u;
     scene->texture.burst_ms = 35u;
@@ -512,16 +512,16 @@ static void build_rust_mechanics(scene_t *scene)
     scene->performance_base.percussion_inharmonicity[1] = 96u;
     scene->performance_base.percussion_inharmonicity[2] = 112u;
     scene->performance_base.percussion_inharmonicity[3] = 44u;
-    scene->macro_target[PERFORMANCE_MACRO_DENSITY] = 78u;
-    scene->macro_target[PERFORMANCE_MACRO_MOTION] = 58u;
-    scene->macro_target[PERFORMANCE_MACRO_TENSION] = 86u;
-    scene->macro_target[PERFORMANCE_MACRO_SPACE] = 34u;
-    scene->macro_target[PERFORMANCE_MACRO_DIRT] = 108u;
-    scene->macro_target[PERFORMANCE_MACRO_CHAOS] = 76u;
+    scene->macro_target[PERFORMANCE_MACRO_DENSITY] = 62u;
+    scene->macro_target[PERFORMANCE_MACRO_MOTION] = 50u;
+    scene->macro_target[PERFORMANCE_MACRO_TENSION] = 70u;
+    scene->macro_target[PERFORMANCE_MACRO_SPACE] = 30u;
+    scene->macro_target[PERFORMANCE_MACRO_DIRT] = 80u;
+    scene->macro_target[PERFORMANCE_MACRO_CHAOS] = 50u;
 
     pattern_variation_t *base = &scene->variations.variations[0];
-    lane_timing(&base->sequence[0], 16u, SEQUENCER_DIVISION_1_16,
-                SEQUENCER_DIRECTION_FORWARD, 55u, 26u, 2u, 18u, 38, true);
+    lane_timing(&base->sequence[0], 12u, SEQUENCER_DIVISION_1_8,
+                SEQUENCER_DIRECTION_FORWARD, 45u, 18u, 1u, 12u, 20, true);
     note_step(&base->sequence[0], 0u, 40u, 100u);
     note_step(&base->sequence[0], 6u, 47u, 72u);
     note_step(&base->sequence[0], 11u, 43u, 88u);
@@ -543,8 +543,8 @@ static void build_rust_mechanics(scene_t *scene)
     lane_timing(&base->sequence[2], 16u, SEQUENCER_DIVISION_1_16,
                 SEQUENCER_DIRECTION_PINGPONG, 40u, 0u, 1u, 0u, 0, false);
 
-    lane_timing(&base->sequence[3], 16u, SEQUENCER_DIVISION_1_16,
-                SEQUENCER_DIRECTION_FORWARD, 86u, 20u, 3u, 18u, 32, true);
+    lane_timing(&base->sequence[3], 16u, SEQUENCER_DIVISION_1_8,
+                SEQUENCER_DIRECTION_FORWARD, 70u, 14u, 1u, 12u, 20, true);
     percussion_step(&base->percussion[0], 0u,
                     PERCUSSION_STEP_GATE | PERCUSSION_STEP_ACCENT, 112u, 64u,
                     64u, 32u, 92u);
@@ -558,8 +558,8 @@ static void build_rust_mechanics(scene_t *scene)
                                                PERCUSSION_STEP_ACCENT,
                     104u, 40u, 60u, 48u, 100u);
 
-    lane_timing(&base->sequence[4], 16u, SEQUENCER_DIVISION_1_16,
-                SEQUENCER_DIRECTION_PINGPONG, 58u, 30u, 2u, 22u, 24, true);
+    lane_timing(&base->sequence[4], 16u, SEQUENCER_DIVISION_1_8,
+                SEQUENCER_DIRECTION_PINGPONG, 50u, 18u, 1u, 14u, 16, true);
     percussion_step(&base->percussion[1], 2u, PERCUSSION_STEP_GATE, 94u, 88u,
                     44u, 88u, 92u);
     percussion_step(&base->percussion[1], 5u, PERCUSSION_STEP_GATE, 68u, 42u,
@@ -570,8 +570,8 @@ static void build_rust_mechanics(scene_t *scene)
     percussion_step(&base->percussion[1], 13u, PERCUSSION_STEP_GATE, 58u, 56u,
                     54u, 66u, 74u);
 
-    lane_timing(&base->sequence[5], 16u, SEQUENCER_DIVISION_1_16,
-                SEQUENCER_DIRECTION_FORWARD, 64u, 24u, 4u, 12u, 18, true);
+    lane_timing(&base->sequence[5], 16u, SEQUENCER_DIVISION_1_8,
+                SEQUENCER_DIRECTION_FORWARD, 55u, 16u, 2u, 10u, 12, true);
     percussion_step(&base->percussion[2], 1u, PERCUSSION_STEP_GATE, 86u, 72u,
                     30u, 94u, 66u);
     percussion_step(&base->percussion[2], 7u, PERCUSSION_STEP_GATE |
@@ -582,8 +582,8 @@ static void build_rust_mechanics(scene_t *scene)
     percussion_step(&base->percussion[2], 15u, PERCUSSION_STEP_GATE, 92u, 68u,
                     36u, 98u, 74u);
 
-    lane_timing(&base->sequence[6], 16u, SEQUENCER_DIVISION_1_8T,
-                SEQUENCER_DIRECTION_PINGPONG, 42u, 18u, 2u, 26u, 42, true);
+    lane_timing(&base->sequence[6], 12u, SEQUENCER_DIVISION_1_8,
+                SEQUENCER_DIRECTION_PINGPONG, 40u, 12u, 1u, 18u, 24, true);
     percussion_step(&base->percussion[3], 4u, PERCUSSION_STEP_GATE, 82u, 40u,
                     70u, 48u, 34u);
     percussion_step(&base->percussion[3], 12u, PERCUSSION_STEP_GATE, 66u, 56u,
@@ -610,40 +610,40 @@ static void build_falling_orbits(scene_t *scene)
     scene->harmonic_field.quantize = true;
     scene->harmonic_mode = HARMONIC_MODE_POLY;
     scene->harmonic_glide_ms = 260u;
-    scene->quality.profile = QUALITY_PROFILE_WIDE_HARMONY;
-    scene->quality.voice_limit = 3u;
+    scene->quality.profile = QUALITY_PROFILE_BALANCED_SPACE;
+    scene->quality.voice_limit = 2u;
 
     scene->harmonic_voices[0].level_q15 = 24000;
     scene->harmonic_voices[0].pan_q15 = -8000;
-    scene->harmonic_voices[0].attack_ms = 2400u;
-    scene->harmonic_voices[0].release_ms = 6200u;
+    scene->harmonic_voices[0].attack_ms = 1800u;
+    scene->harmonic_voices[0].release_ms = 4200u;
     scene->harmonic_voices[0].osc1_wave = HARMONIC_WAVE_TRIANGLE;
     scene->harmonic_voices[0].osc2_wave = HARMONIC_WAVE_SINE;
     scene->harmonic_voices[0].osc2_ratio = HARMONIC_RATIO_FIFTH;
     scene->harmonic_voices[0].filter_cutoff_hz = 1800u;
     scene->harmonic_voices[0].filter_resonance_q15 = 9000;
     scene->harmonic_voices[0].filter_env_amount_q15 = 6000;
-    scene->harmonic_voices[0].filter_attack_ms = 2400u;
-    scene->harmonic_voices[0].filter_decay_ms = 3000u;
-    scene->harmonic_voices[0].filter_sustain_q15 = 16000;
-    scene->harmonic_voices[0].filter_release_ms = 6200u;
+    scene->harmonic_voices[0].filter_attack_ms = 1800u;
+    scene->harmonic_voices[0].filter_decay_ms = 2600u;
+    scene->harmonic_voices[0].filter_sustain_q15 = 15000;
+    scene->harmonic_voices[0].filter_release_ms = 4200u;
     scene->harmonic_voices[0].pitch_drift_cents = 8u;
     scene->harmonic_voices[0].filter_drift_cents = 700u;
     scene->harmonic_voices[0].drift_rate_millihz = 42u;
 
     scene->harmonic_voices[1].level_q15 = 18000;
     scene->harmonic_voices[1].pan_q15 = 9000;
-    scene->harmonic_voices[1].attack_ms = 3200u;
-    scene->harmonic_voices[1].release_ms = 7200u;
+    scene->harmonic_voices[1].attack_ms = 2400u;
+    scene->harmonic_voices[1].release_ms = 5000u;
     scene->harmonic_voices[1].osc1_wave = HARMONIC_WAVE_SINE;
     scene->harmonic_voices[1].osc2_wave = HARMONIC_WAVE_TRIANGLE;
     scene->harmonic_voices[1].osc2_ratio = HARMONIC_RATIO_MAJOR_THIRD;
     scene->harmonic_voices[1].filter_cutoff_hz = 2600u;
     scene->harmonic_voices[1].filter_resonance_q15 = 7000;
-    scene->harmonic_voices[1].filter_attack_ms = 3200u;
-    scene->harmonic_voices[1].filter_decay_ms = 4200u;
-    scene->harmonic_voices[1].filter_sustain_q15 = 14000;
-    scene->harmonic_voices[1].filter_release_ms = 7200u;
+    scene->harmonic_voices[1].filter_attack_ms = 2400u;
+    scene->harmonic_voices[1].filter_decay_ms = 3400u;
+    scene->harmonic_voices[1].filter_sustain_q15 = 13000;
+    scene->harmonic_voices[1].filter_release_ms = 5000u;
     scene->harmonic_voices[1].pitch_drift_cents = 6u;
     scene->harmonic_voices[1].filter_drift_cents = 1000u;
     scene->harmonic_voices[1].drift_rate_millihz = 57u;
@@ -662,8 +662,8 @@ static void build_falling_orbits(scene_t *scene)
     scene->harmonic_voices[2].filter_sustain_q15 = 12000;
     scene->harmonic_voices[2].filter_release_ms = 8500u;
 
-    scene->texture.level_q15 = 13000u;
-    scene->texture.width_q15 = 30000u;
+    scene->texture.level_q15 = 10000u;
+    scene->texture.width_q15 = 28000u;
     scene->texture.fx_send_q15 = 19000u;
     scene->texture.color = TEXTURE_COLOR_PINK;
     scene->texture.filter_mode = SVF_LOWPASS;
@@ -671,8 +671,8 @@ static void build_falling_orbits(scene_t *scene)
     scene->texture.cutoff_hz = 1500u;
     scene->texture.resonance_q15 = 10000;
     scene->texture.decorrelation_q15 = 31000;
-    scene->texture.dust_density_q15 = 7000;
-    scene->texture.dust_level_q15 = 4000;
+    scene->texture.dust_density_q15 = 0;
+    scene->texture.dust_level_q15 = 0;
     scene->texture.am_depth_q15 = 4000;
     scene->texture.am_rate_millihz = 90u;
     scene->texture.burst_ms = 500u;
@@ -688,18 +688,18 @@ static void build_falling_orbits(scene_t *scene)
     scene->percussion[3].inharmonicity = 36u;
 
     scene->delay.time_ms = 279u;
-    scene->delay.taps = 4u;
+    scene->delay.taps = 3u;
     scene->delay.mode = DELAY_MODE_MULTITAP;
-    scene->delay.feedback_q15 = 25000u;
+    scene->delay.feedback_q15 = 19000u;
     scene->delay.damping_q15 = 10000u;
-    scene->delay.wet_q15 = 20000u;
-    scene->delay.mod_depth_ms = 7u;
+    scene->delay.wet_q15 = 15000u;
+    scene->delay.mod_depth_ms = 5u;
     scene->delay.mod_rate_millihz = 67u;
-    scene->reverb.size = 98u;
+    scene->reverb.size = 84u;
     scene->reverb.damping_q15 = 9000u;
-    scene->reverb.mod_depth_ms = 8u;
+    scene->reverb.mod_depth_ms = 6u;
     scene->reverb.mod_rate_millihz = 29u;
-    scene->reverb.wet_q15 = 26000u;
+    scene->reverb.wet_q15 = 20000u;
 
     scene->performance_base.harmonic_resonance_q15 = 8000u;
     scene->performance_base.texture_width_q15 = 30000u;
@@ -709,24 +709,24 @@ static void build_falling_orbits(scene_t *scene)
     scene->performance_base.reverb_harmonic_send_q15 = 31000u;
     scene->performance_base.reverb_texture_send_q15 = 29000u;
     scene->performance_base.reverb_percussion_send_q15 = 22000u;
-    scene->macro_target[PERFORMANCE_MACRO_DENSITY] = 56u;
-    scene->macro_target[PERFORMANCE_MACRO_MOTION] = 66u;
-    scene->macro_target[PERFORMANCE_MACRO_TENSION] = 42u;
-    scene->macro_target[PERFORMANCE_MACRO_SPACE] = 100u;
-    scene->macro_target[PERFORMANCE_MACRO_DIRT] = 18u;
-    scene->macro_target[PERFORMANCE_MACRO_CHAOS] = 48u;
+    scene->macro_target[PERFORMANCE_MACRO_DENSITY] = 45u;
+    scene->macro_target[PERFORMANCE_MACRO_MOTION] = 55u;
+    scene->macro_target[PERFORMANCE_MACRO_TENSION] = 38u;
+    scene->macro_target[PERFORMANCE_MACRO_SPACE] = 85u;
+    scene->macro_target[PERFORMANCE_MACRO_DIRT] = 12u;
+    scene->macro_target[PERFORMANCE_MACRO_CHAOS] = 40u;
 
     pattern_variation_t *base = &scene->variations.variations[0];
     lane_timing(&base->sequence[0], 12u, SEQUENCER_DIVISION_1_8,
-                SEQUENCER_DIRECTION_FORWARD, 88u, 12u, 1u, 8u, 10, true);
+                SEQUENCER_DIRECTION_FORWARD, 75u, 10u, 1u, 8u, 10, true);
     static const uint8_t chord_a[2] = {48u, 55u};
     static const uint8_t chord_b[3] = {52u, 59u, 64u};
     static const uint8_t chord_c[2] = {50u, 57u};
     chord_step(&base->sequence[0], 0u, chord_a, 2u, 84u);
     chord_step(&base->sequence[0], 5u, chord_b, 3u, 72u);
     chord_step(&base->sequence[0], 9u, chord_c, 2u, 64u);
-    lane_timing(&base->sequence[7], 16u, SEQUENCER_DIVISION_1_8T,
-                SEQUENCER_DIRECTION_PINGPONG, 72u, 8u, 1u, 0u, 0, true);
+    lane_timing(&base->sequence[7], 16u, SEQUENCER_DIVISION_1_8,
+                SEQUENCER_DIRECTION_PINGPONG, 60u, 8u, 1u, 0u, 0, true);
     note_step(&base->sequence[7], 2u, 79u, 58u);
     note_step(&base->sequence[7], 7u, 74u, 62u);
     note_step(&base->sequence[7], 13u, 86u, 48u);
@@ -748,8 +748,8 @@ static void build_falling_orbits(scene_t *scene)
                 SEQUENCER_DIRECTION_FORWARD, 100u, 0u, 1u, 0u, 0, false);
     lane_timing(&base->sequence[5], 16u, SEQUENCER_DIVISION_1_16,
                 SEQUENCER_DIRECTION_FORWARD, 100u, 0u, 1u, 0u, 0, false);
-    lane_timing(&base->sequence[6], 10u, SEQUENCER_DIVISION_1_8T,
-                SEQUENCER_DIRECTION_PINGPONG, 76u, 16u, 2u, 22u, 26, true);
+    lane_timing(&base->sequence[6], 10u, SEQUENCER_DIVISION_1_8,
+                SEQUENCER_DIRECTION_PINGPONG, 60u, 12u, 1u, 16u, 18, true);
     percussion_step(&base->percussion[3], 0u,
                     PERCUSSION_STEP_GATE | PERCUSSION_STEP_ACCENT, 92u, 54u,
                     120u, 68u, 14u);

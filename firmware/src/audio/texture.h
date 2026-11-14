@@ -101,6 +101,7 @@ typedef struct {
     uint32_t am_period;
 
     bool burst_active;
+    bool suspended;
 } texture_engine_t;
 
 void texture_step_clear(texture_step_t *step);

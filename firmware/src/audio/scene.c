@@ -644,7 +644,7 @@ void scene_defaults(scene_t *scene)
     }
     memset(scene, 0, sizeof(*scene));
     scene->bpm = TRANSPORT_DEFAULT_BPM;
-    scene->metronome_level_q15 = 24576u;
+    scene->metronome_level_q15 = 0u;
     harmonic_field_init(&scene->harmonic_field);
 
     harmonic_performer_t performer;

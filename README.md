@@ -1,8 +1,12 @@
 # DRIFT
 
-DRIFT is an ESP32-S3 + PCM5102A instrument for ambient, noise, drone and IDM,
-with the original ESP32-C3 Super Mini still buildable as a fallback.
-The current firmware provides a sample-accurate transport, an audible metronome,
+Release-candidate gate status, measured factory renders and soak evidence are
+recorded in `RELEASE.md`.
+
+DRIFT is an ESP32-S3 + PCM5102A instrument for ambient, noise, drone and IDM.
+The ESP32-C3 Super Mini remains buildable as a best-effort fallback; dense
+factory scenes are not guaranteed on C3.
+The current firmware provides a sample-accurate transport, an optional metronome that is silent by default,
 independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
 Drone modes (two in Balanced Space, three in Wide Harmony), two editable sample-offset Harmonic sequencer lanes, a root/scale
 harmonic field with optional MIDI quantization and user-scale editing, exact ratio
@@ -32,8 +36,9 @@ over Web Bluetooth and Web Serial.
 
 ## Hardware
 
-The primary target is the ESP32-S3-DevKitC-1 N16R8. The same wiring works on
-the ESP32-C3 Super Mini.
+The primary and release target is the ESP32-S3-DevKitC-1 N16R8. The same wiring
+works on the ESP32-C3 Super Mini, but the C3 is an unguaranteed fallback for
+lighter scenes only.
 
 | PCM5102A | ESP32-S3 / ESP32-C3 |
 |---|---|
@@ -51,6 +56,11 @@ The PCM5102A is self-clocked from BCK; MCLK is not connected. Use both DAC
 output channels for stereo verification. The diagnostic tone plays 440 Hz on the
 left channel and 660 Hz on the right channel.
 
+The ESP32-S3 onboard addressable RGB LED shows the transport pulse: quarter
+notes are blue and the bar downbeat is amber. Both GPIO38 (v1.1) and GPIO48
+(v1.0) are initialized so either board revision works. The LED driver starts
+after NimBLE sync so its RMT allocation cannot block the BLE stack bring-up.
+
 ## Toolchain
 
 The Bluetooth stack is the NimBLE component bundled with the pinned ESP-IDF
@@ -64,8 +74,8 @@ The PlatformIO environment is pinned to:
 - `framework-espidf` 4.60100.0, which is ESP-IDF 6.1.0
 - Xtensa GCC 15.2.0+20251204 for `esp32s3`
 - RISC-V GCC 15.2.0+20251204 for `esp32c3`
-- primary target `esp32s3`, 240 MHz, 16 MB flash, 8 MB octal PSRAM
-- fallback target `esp32c3`, 160 MHz, 4 MB flash
+- primary and release target `esp32s3`, 240 MHz, 16 MB flash, 8 MB octal PSRAM
+- best-effort fallback `esp32c3`, 160 MHz, 4 MB flash; heavy factory scenes are not guaranteed
 
 The audio task is pinned to core 1 on the dual-core S3; BLE, Serial and diagnostics
 stay on core 0.
@@ -186,6 +196,9 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   lighter scenes; Balanced Space remains the dense-scene profile.
 - Four Harmonic voices are implemented in the voice pool but deliberately not
   selectable: the complete mixed path did not satisfy the release budget.
+- On the S3 release, the four factory Scenes measure 47%, 67%, 75% and 81%
+  average CPU. The 81% worst case is accepted within the 85% ceiling; Slow Field
+  and Shortwave Garden are the lightest presets.
 - Profile and voice limit are explicit parameters (`0x0d00`, `0x0d01`) and
   browser controls. Lowering either limit releases excess voices through their
   normal release envelopes; no sample rate, FX allocation or voice limit changes
@@ -287,7 +300,7 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   disabled, the Scene is restored stopped. Seed policy and locks are part of the
   Scene and therefore persist through the same autosave.
 - The BOOT button toggles transport on a short press (30-1000 ms) and ignores
-  longer holds. GPIO0 is used on the ESP32-S3 and GPIO9 on the ESP32-C3.
+  longer holds. GPIO0 is used on the ESP32-S3 and GPIO9 on the C3 fallback.
 
 ## Harmonic sequencer
 
@@ -372,8 +385,9 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 
 ### Harmonic profiling
 
-Steady-state measurements on the ESP32-C3 at 44.1 kHz with 128-frame blocks,
-reported against the 2902 us block period:
+Early steady-state measurements on the ESP32-C3 fallback at 44.1 kHz with
+128-frame blocks, reported against the 2902 us block period. Current release
+measurements on the primary S3 are recorded in `RELEASE.md`:
 
 - idle: 5.1% CPU, 149 us average, 688 us maximum;
 - one Mono voice: 20.6% CPU, 598 us average, 784 us maximum;
@@ -416,7 +430,9 @@ reported against the 2902 us block period:
 - Decorrelation blends the two noise streams between mono and fully independent
   stereo, then width scales the mid/side image from mono to 200%.
 - Dust/crackle generates bounded short noise impulses with density and level
-  controls. A slow random amplitude walk supports wind and surf movement.
+  controls. A slow random amplitude walk supports wind and surf movement. All
+  four factory Scenes ship with dust density and level at 0; it remains an
+  editable texture control.
 - Gate and burst envelopes are smoothed. Burst length follows the step value or
   the global burst control; release decays to silence without a reset discontinuity.
 - Texture level, width and FX send are independent. The FX send is stored for the
@@ -434,6 +450,9 @@ reported against the 2902 us block period:
 - When the layer is silent (zero level, or no gate/burst/dust activity), the
   render path writes zero and skips the noise/filter work; the current firmware
   idle profile with all engines present is 5.1%.
+- Stop, All Notes Off and Panic suspend the Texture layer completely, including
+  dust/crackle; the next gate or burst resumes it. A stopped transport is
+  therefore digital silence rather than a continuing crackle bed.
 - No samples, granular engine, convolution or audio input are used.
 
 ## Percussion engine
@@ -548,9 +567,10 @@ python -m platformio run -d firmware -e esp32s3 -t upload
 python -m platformio device monitor -d firmware -e esp32s3
 ```
 
-For the ESP32-C3 fallback, use `-e esp32c3`. The C3 environment is pinned to
-COM4; the S3 environment uses PlatformIO port auto-detection. Close any other
-program using the port before flashing or monitoring.
+For a best-effort ESP32-C3 build, use `-e esp32c3`. The C3 environment is pinned
+to COM4; the S3 environment uses PlatformIO port auto-detection. C3 is not a
+release target for dense factory scenes. Close any other program using the port
+before flashing or monitoring.
 
 ## Serial control
 
@@ -573,7 +593,8 @@ status            print Harmonic, Texture, Percussion, transport, audio health, 
 help              list commands
 ```
 
-The metronome starts stopped; send `play` after boot. `status` reports:
+The metronome starts stopped and its level defaults to 0, so it is silent until
+`level` or the browser control raises it; send `play` after boot. `status` reports:
 
 - `beat`: current musical beat count
 - `clicks`: metronome triggers delivered to the click generator
@@ -902,6 +923,7 @@ Render deterministic WAV files for listening:
 .\build-host\drift_texture_render.exe build-host\drift-texture.wav 8 1
 .\build-host\drift_percussion_render.exe build-host\drift-percussion.wav 8
 .\build-host\drift_scene_render.exe tests\web\fixtures\scene-default.bin tests\web\fixtures\scene-a.bin
+.\build-host\drift_factory_render.exe build-host\factory-wavs 30
 ```
 
 The tone renderer arguments are output file, duration in seconds and level in
@@ -910,11 +932,22 @@ milliseconds and release milliseconds. The texture renderer arguments are output
 file, duration and colour (`0` white, `1` pink, `2` brown). The percussion
 renderer arguments are output file and duration and render Pulse, Noise, Metal and
 Modal voices across four lanes. Rendering the same arguments
-twice produces byte-identical PCM.
+twice produces byte-identical PCM. `drift_factory_render` writes one
+30-second WAV per read-only factory Scene through the same Harmonic, Texture,
+Percussion, Delay, Reverb and Master engines; see `RELEASE.md` for the current
+measurements.
 
 The host checks prove the shared audio, timing, protocol and browser-control
 paths. The connected ESP32-S3 additionally passed repeated BLE reconnect while
 playing, interrupted Scene transfer followed by a clean restart, CC123/CC120
 release, a 255-event control-queue stress burst and a zero-underrun/deadline
-health check. Physical PCM5102A output and Bluetooth radio range still require
-listening and range tests.
+health check. A 30-minute BLE/UI soak on Falling Orbits is reproducible with:
+
+```powershell
+python tools/release/soak_ble.py --minutes 30 --factory 3
+```
+
+It reported zero underruns, zero post-warm-up I2S overflows and a stable heap;
+see `RELEASE.md` for CPU, deadline and open hardware/listening gates. Physical
+PCM5102A output and Bluetooth radio range still require listening and range
+tests.

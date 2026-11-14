@@ -236,6 +236,7 @@ static void test_metronome_click(void)
 {
     metronome_t metronome;
     metronome_init(&metronome, DRIFT_SAMPLE_RATE);
+    metronome_set_level_q15(&metronome, 24576);
     metronome_trigger(&metronome, true);
     int32_t peak = 0;
     size_t nonzero = 0u;

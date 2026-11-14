@@ -32,7 +32,7 @@ void metronome_init(metronome_t *metronome, uint32_t sample_rate_hz)
         metronome->attack = metronome->length / 2u;
     }
     metronome->peak_q15 = 0;
-    metronome->level_q15 = 24576;
+    metronome->level_q15 = 0;
     metronome->active = false;
 }
 

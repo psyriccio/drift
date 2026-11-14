@@ -42,6 +42,8 @@ static void test_build_and_distinct(void)
         CHECK(scene_validate(&s_scene) == SCENE_OK);
         CHECK(s_scene.running);
         CHECK(s_scene.tone_enabled == false);
+        CHECK(s_scene.texture.dust_density_q15 == 0);
+        CHECK(s_scene.texture.dust_level_q15 == 0);
         CHECK(s_scene.bpm >= TRANSPORT_MIN_BPM);
         CHECK(s_scene.bpm <= TRANSPORT_MAX_BPM);
         CHECK(s_scene.bpm != previous_bpm);

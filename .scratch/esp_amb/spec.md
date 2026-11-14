@@ -1,6 +1,6 @@
 # DRIFT — autonomous ambient/noise/drone/IDM instrument
 
-Status: in-progress - tickets 01-24 complete; ticket 25 next
+Status: in-progress - tickets 01-24 complete; ticket 25 release-candidate verification in progress
 
 ## Implementation Progress
 
@@ -32,8 +32,9 @@ Last updated: 2026-11-14. Firmware `0.23.0`, control protocol `v21`, state schem
 | 22 Seeded generative variation and locks | Done | Deterministic non-destructive overlay over the active A/B/C/D bank; global and eight-lane locks; independent domain streams; editable base seed and generation; explicit Randomize Seed, Lock Seed and Regenerate; bounded note range, degree mask, density, fill and per-phrase change; phrase-boundary fills; browser controls and state; seed policy in Scene binary, JSON, autosave and restart; protocol v19, schema 17/1024 |
 | 23 Factory scenes and autonomous boot | Done | Four read-only firmware factory scenes (Slow Field, Shortwave Garden, Rust Mechanics, Falling Orbits) with load and direct copy-to-user-slot; persistent autostart restores the autosaved Scene and resumes only a previously playing Scene when enabled; seed policy and locks persist through the same Scene; short-press BOOT button toggles Play/Stop on GPIO0 (S3) or GPIO9 (C3); protocol v20, schema 18/1024 |
 | 24 Control, reconnect and panic hardening | Done | BLE connect/disconnect resets the MIDI parser and aborts partial Scene transfers; transfers also expire after 15 s without progress. A bounded 64-entry control queue coalesces repeated controls, preserves Note On/Off order and never displaces panic/All Notes Off/transport, reporting drops, coalescing and every saturated post. CC123 releases layers; CC120 is a global panic that steals Harmonic voices over 5 ms and fades/clears delay and reverb tails. Protocol v21/schema 19 adds PANIC `0x2e` and control counters at STATE offset 868 |
+| 25 DRIFT release candidate | In progress | Clean-copy host/browser suite passes 25/25 and 35/35; primary S3 and best-effort C3 builds pass. `drift_factory_render` writes 30 s stereo WAVs for all four factory scenes. A 30-minute S3 BLE/UI soak on Falling Orbits completed with zero underruns, zero post-warm-up I2S overflows and stable heap. Open: physical S3/PCM5102A listening and stereo review. CPU is accepted: two dense factory scenes measure 75/81%, waiving the 70% average but remaining within the 85% worst-case ceiling. C3 is no longer a release gate and is not guaranteed for dense scenes. See `RELEASE.md` |
 
-Current verification: 25 host test executables and 35 browser tests pass; the ESP32-S3 build uses 62.5% RAM and 51.8% flash with a 512 KB NVS partition, and the ESP32-C3 fallback builds at 60.3% RAM and 56.5% flash. All four factory scenes validate, differ in tempo, seed policy, locks and lane content, and round-trip through the user-slot container; rebuilding a factory scene after a copy proves the original is unchanged. The browser factory/autostart tests cover load/copy payloads, user-mask isolation, the persistent autostart parameter and its state flag. Physical BOOT-button feel and power-cycle resume behaviour remain part of the ticket 25 bench pass.
+Current verification: a clean working-tree copy passes 25 host test executables and 35 browser tests; the primary ESP32-S3 build uses 62.5% RAM and 51.8% flash with a 512 KB NVS partition, and the best-effort ESP32-C3 build compiles at 60.3% RAM and 56.5% flash. C3 is not a release target and heavy factory scenes are not guaranteed there. The release renderer produced 30 s stereo WAVs for all four factory scenes; Falling Orbits ran for 30 minutes under BLE STATE polling, MIDI notes and periodic reconnects with zero underruns, zero post-warm-up I2S overflows, stable heap (15515 bytes free, 10944 minimum) and monotonic clock/beat. Factory scene interval CPU averages are 47%, 67%, 75% and 81%. The 70% average target is waived for Rust Mechanics and Falling Orbits; the accepted 81% worst case remains within the 85% ceiling. Physical S3/PCM5102A listening and subjective stereo review remain open; the C3 fallback is build-only and not a release gate for dense scenes. All four factory scenes validate, differ in tempo, seed policy, locks and lane content, and round-trip through the user-slot container; rebuilding a factory scene after a copy proves the original is unchanged. The browser factory/autostart tests cover load/copy payloads, user-mask isolation, the persistent autostart parameter and its state flag. Physical BOOT-button feel and power-cycle resume behaviour remain part of the ticket 25 bench pass.
 
 Hardening verification on the connected ESP32-S3: firmware `0.23.0` / protocol 21 / schema 19 answered HELLO and STATE correctly. Three BLE disconnect/reconnect cycles while playing preserved transport, Scene state and audio-clock progress (beat 31→42→53→64). A Scene BEGIN + one chunk followed by link loss left the live Scene untouched and a reconnect accepted a fresh BEGIN immediately (`result 0`). CC123 cleared the Harmonic gate; CC120 left zero active/gated voices. `qstress 255` reported 255/255 accepted with 185 dropped/saturated control posts and zero coalesced, and the subsequent status showed zero underruns, I2S queue overflows and deadline misses. Host tests additionally prove full-buffer coalescing, Note Off/panic retention, panic fade/clear of delay and reverb storage.
 
@@ -41,9 +42,9 @@ Scene transfer round-trips 22,963-byte firmware fixtures through binary and base
 
 ## Problem Statement
 
-The user needs a new standalone instrument for ambient, noise, drone and IDM, built on the familiar ESP32-C3 and PCM5102A platform. The sibling ESP-303 project proves the hardware, audio transport and browser-control approach, but its architecture is intentionally centred on one acid bass voice and eight fixed drum tracks. That model does not support the desired combination of evolving harmony, synthesized noise, modal percussion, deep modulation and generative performance.
+The user needs a new standalone instrument for ambient, noise, drone and IDM, built on ESP32-S3 and PCM5102A with an optional best-effort ESP32-C3 fallback. The sibling ESP-303 project proves the hardware, audio transport and browser-control approach, but its architecture is intentionally centred on one acid bass voice and eight fixed drum tracks. That model does not support the desired combination of evolving harmony, synthesized noise, modal percussion, deep modulation and generative performance.
 
-The user does not need another generic groovebox or a MIDI-only sound module. The instrument must be satisfying when switched on by itself, remain controllable during a performance, preserve the user's creative edits, and produce musically coherent variation rather than unconstrained randomness. It must also remain honest about the resource limits of a single-core ESP32-C3 without an FPU or PSRAM.
+The user does not need another generic groovebox or a MIDI-only sound module. The instrument must be satisfying when switched on by itself, remain controllable during a performance, preserve the user's creative edits, and produce musically coherent variation rather than unconstrained randomness. It must also remain honest about resource limits: the S3 is the primary target, while the C3 fallback has no guaranteed headroom for dense scenes.
 
 The repository was empty when this specification was written. There were no existing domain docs, ADRs, application modules or persistent tests to preserve. The new design therefore needs explicit boundaries, deterministic behaviour, resource telemetry and reproducible verification from the beginning rather than inheriting the tightly coupled DSP, sequencer and storage model of ESP-303. Tickets 01–24 now provide that foundation, transport, control/browser layer, Harmonic voice/performance modes, harmonic field, two Harmonic sequencer lanes, stereo Texture engine with two lanes, four-voice Pulse/Noise/Metal/Modal percussion with four lanes, an eight-lane IDM rhythm vocabulary, four pattern variations, a shared modulated stereo delay, a half-rate FDN reverb with protected master output, an eight-slot modulation matrix, six performance macros, explicit Balanced Space/Wide Harmony quality profiles, a complete versioned volatile Scene snapshot with atomic recall, lossless binary/JSON Scene transfer with chunked integrity checks over BLE and Web Serial, eight NVS user slots with autosave, a seeded non-destructive generative overlay with locks, four read-only factory scenes, persistent autostart with a BOOT-button transport toggle, reconnect-safe Scene transfer, a bounded coalescing control queue, and distinct All Notes Off/Panic recovery.
 
@@ -64,7 +65,7 @@ DRIFT will combine:
 - BLE-MIDI, custom BLE control and Web Serial control through a single-file web application;
 - deterministic offline rendering, diagnostics and on-device acceptance tests.
 
-The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The design uses a **Balanced Space** resource profile with two guaranteed Harmonic voices, a selectable three-voice **Wide Harmony** profile for lighter scenes, four voices disabled by benchmark, one stereo Texture processor, four Percussion voices and approximately 48 KiB of shared FX memory. Quality limits will be explicit and musical; the firmware will not silently reduce sample rate or destabilize the audio path under load.
+The hardware target is ESP32-S3-DevKitC-1 N16R8 with PCM5102A; ESP32-C3 Super Mini is a best-effort fallback, not a guarantee for dense scenes. The design uses a **Balanced Space** resource profile with two guaranteed Harmonic voices, a selectable three-voice **Wide Harmony** profile for lighter scenes, four voices disabled by benchmark, one stereo Texture processor, four Percussion voices and approximately 48 KiB of shared FX memory. Quality limits will be explicit and musical; the firmware will not silently reduce sample rate or destabilize the audio path under load.
 
 ## User Stories
 
@@ -153,7 +154,7 @@ The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The desig
 
 ### 2. Hardware and portability
 
-- The primary target is ESP32-S3-DevKitC-1 N16R8 with PCM5102A, using the established I2S pin assignment and no mandatory additional controls. ESP32-C3 Super Mini remains a supported fallback.
+- The primary and release target is ESP32-S3-DevKitC-1 N16R8 with PCM5102A, using the established I2S pin assignment and no mandatory additional controls. ESP32-C3 Super Mini remains buildable as a best-effort fallback for lighter scenes only.
 - Output is 44.1 kHz, 16-bit stereo. Both PCM5102A channels are part of the required hardware verification.
 - No display, encoder, potentiometer, ADC, audio input or CV interface is required by the MVP.
 - Board setup, peripheral configuration and pin assignments are isolated behind a small platform boundary.
@@ -186,6 +187,7 @@ The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The desig
 - The internal sequencer schedules at least two render blocks ahead.
 - Each scheduled event has a sample timestamp, event type, lane or voice destination and payload.
 - Tempo and divisions use a rational phase accumulator so that long-running playback does not accumulate floating-point tempo drift.
+- The metronome level defaults to 0, so transport runs silently until the user raises the metronome level.
 - Ratchets, microtiming and internal note events execute at sample offsets rather than only on block boundaries.
 - External BLE events without usable timing information are queued at the next safe processing point; no sample-accuracy claim is made for BLE delivery.
 - The scheduler event queue is statically sized at approximately 256 entries.
@@ -406,7 +408,7 @@ The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The desig
 ### 4. Hardware and listening verification
 
 - The four factory scenes are Slow Field, Shortwave Garden, Rust Mechanics and Falling Orbits. Together they exercise tonal drone, noise, modal percussion, IDM timing, macros, generative variation and large spatial tails.
-- Every factory scene must run on the physical C3 and PCM5102A in stereo and support autonomous, macro and MIDI control.
+- Every factory scene must run on the physical primary S3 and PCM5102A in stereo and support autonomous, macro and MIDI control. The C3 fallback is not required to carry dense factory scenes.
 - A 30-minute soak uses the most demanding supported scene with active BLE/UI traffic. Acceptance requires zero underruns, zero watchdog resets and no progressive heap loss.
 - The worst supported scene must satisfy the agreed CPU budget or use an explicitly documented lower quality profile.
 - Listening checks cover clicks, DC/rumble, uncontrolled resonant buildup, abrupt scene changes, stereo correctness and delay/reverb modulation artefacts.
@@ -425,7 +427,7 @@ The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The desig
 - Samplers, sample playback, granular synthesis and convolution.
 - Audio input, microphone/line processing, CV/Gate and hardware clock inputs.
 - Additional mandatory physical controls, displays, encoders or potentiometers.
-- Shimmer, freeze and pitch-shifted feedback in the baseline C3 profile.
+- Shimmer, freeze and pitch-shifted feedback in the baseline release profile.
 - A full song mode, long pattern chains, arranger or DAW-style clip launcher.
 - MPE, polyphonic aftertouch, USB-MIDI, DIN/TRS-MIDI and MIDI output.
 - External MIDI Clock in the first implementation milestone; the architecture must not preclude its later addition.
@@ -444,5 +446,5 @@ The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The desig
 - The measurement-dependent Harmonic limit is now fixed: two voices are the confirmed Balanced Space dense-scene limit, three are available through Wide Harmony for lighter scenes, and four are disabled. The fallback policy required no further product redesign.
 - The four factory scenes are both musical content and acceptance fixtures, not disposable demos.
 - The most important architectural differences from ESP-303 are instance-based voices, one sample-based event scheduler, non-destructive generative variation, stable scene IDs, independent random streams and reproducible application-level testing.
-- The main implementation risks are C3 CPU headroom, FX memory, fixed-point filter/reverb stability, BLE control jitter and reproducibility of the NimBLE framework setup. Each has an explicit measurement or containment strategy above.
-- This specification has been decomposed into tracer-bullet implementation tickets following the agreed delivery order. Tickets 01–24 are complete; ticket 25 is next.
+- The main implementation risks are S3 CPU headroom for dense factory scenes, C3 fallback limits, FX memory, fixed-point filter/reverb stability, BLE control jitter and reproducibility of the NimBLE framework setup. Each has an explicit measurement or containment strategy above.
+- This specification has been decomposed into tracer-bullet implementation tickets following the agreed delivery order. Tickets 01–24 are complete; ticket 25 release-candidate verification is in progress pending physical S3/PCM5102A listening and stereo review, with the CPU worst case accepted at 81%. The C3 fallback is build-only and not a release gate for dense scenes.

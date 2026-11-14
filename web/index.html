@@ -965,9 +965,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       <div class="control">
         <div class="control-head">
           <label for="level">Metronome level</label>
-          <output id="levelOut">75%</output>
+          <output id="levelOut">0%</output>
         </div>
-        <input id="level" type="range" min="0" max="100" step="1" value="75" disabled>
+        <input id="level" type="range" min="0" max="100" step="1" value="0" disabled>
       </div>
       <div class="control">
         <label class="toggle"><input id="tone" type="checkbox" disabled> Diagnostic tone</label>
@@ -1625,7 +1625,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     const view = new DataView(buffer);
     writeU16(view, 0, state.schema ?? 1);
     writeU16(view, 2, state.bpm ?? 120);
-    writeU16(view, 4, state.level ?? 24576);
+    writeU16(view, 4, state.level ?? 0);
     view.setUint8(6, state.flags ?? 0);
     view.setUint8(7, 0);
     writeU64(view, 8, state.clock ?? 0);

@@ -48,6 +48,7 @@
 #include "board_config.h"
 #include "control/ble_control.h"
 #include "control/drift_protocol.h"
+#include "control/rgb_led.h"
 #include "control/scene_store.h"
 #include "control/scene_store_nvs.h"
 
@@ -1237,7 +1238,7 @@ static void audio_task(void *arg)
     uint32_t render_us_max = 0u;
     uint32_t deadline_misses = 0u;
     uint32_t click_count = 0u;
-    uint16_t metronome_level_q15 = 24576u;
+    uint16_t metronome_level_q15 = 0u;
     bool tone_enabled = false;
     uint64_t render_us_total = 0u;
 
@@ -2242,6 +2243,8 @@ static void audio_task(void *arg)
                         scene_runtime.now_sample = block_start;
                         if (scene_apply_runtime(&s_scene, &scene_runtime) ==
                             SCENE_OK) {
+                            metronome_set_level_q15(&metronome,
+                                                    metronome_level_q15);
                             portENTER_CRITICAL(&s_pattern_lock);
                             scene_apply_patterns(&s_scene, &s_variations);
                             ++s_pattern_version;
@@ -2617,6 +2620,7 @@ static void audio_task(void *arg)
                 if (due[click_index].type == EVENT_METRONOME) {
                     bool downbeat = due[click_index].value != 0;
                     metronome_trigger(&metronome, downbeat);
+                    rgb_led_beat(downbeat);
                     ++click_count;
                     if (downbeat) {
                         uint8_t target;
@@ -5044,12 +5048,12 @@ void app_main(void)
                                 AUDIO_TASK_CORE) != pdPASS ||
         xTaskCreate(diag_task, "diag", 3072, NULL, tskIDLE_PRIORITY,
                     &s_diag_task) != pdPASS ||
-        xTaskCreate(serial_task, "serial", 16384, NULL, 2, &s_serial_task) !=
+        xTaskCreate(serial_task, "serial", 12288, NULL, 2, &s_serial_task) !=
             pdPASS ||
-        xTaskCreate(link_task, "link", 16384, NULL, 1, &s_link_task) !=
+        xTaskCreate(link_task, "link", 8192, NULL, 1, &s_link_task) !=
             pdPASS ||
-        xTaskCreate(button_task, "button", 4096, NULL, 1, NULL) != pdPASS ||
-        xTaskCreate(store_task, "store", 16384, NULL, 1, NULL) != pdPASS) {
+        xTaskCreate(button_task, "button", 3072, NULL, 1, NULL) != pdPASS ||
+        xTaskCreate(store_task, "store", 8192, NULL, 1, NULL) != pdPASS) {
         ESP_LOGE(TAG, "failed to create tasks");
     }
 

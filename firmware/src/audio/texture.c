@@ -376,6 +376,9 @@ void texture_engine_set_gate(texture_engine_t *engine, bool on,
         return;
     }
     engine->manual_gate_q15 = on ? velocity_q15(velocity) : 0;
+    if (on) {
+        engine->suspended = false;
+    }
 }
 
 void texture_engine_trigger_burst(texture_engine_t *engine, uint8_t velocity,
@@ -394,6 +397,7 @@ void texture_engine_trigger_burst(texture_engine_t *engine, uint8_t velocity,
         engine->burst_env_q15 = value;
     }
     engine->burst_active = true;
+    engine->suspended = false;
 }
 
 void texture_engine_lane_step(texture_engine_t *engine, uint8_t lane,
@@ -402,6 +406,7 @@ void texture_engine_lane_step(texture_engine_t *engine, uint8_t lane,
     if (!engine || !step || lane >= TEXTURE_LANE_COUNT) {
         return;
     }
+    engine->suspended = false;
     if ((step->flags & TEXTURE_STEP_GATE) != 0u) {
         engine->lane_gate_q15[lane] = velocity_q15(step->velocity);
     } else {
@@ -439,7 +444,12 @@ void texture_engine_all_notes_off(texture_engine_t *engine)
         engine->lane_gate_q15[i] = 0;
     }
     engine->burst_env_q15 = 0;
+    engine->burst_smooth_q15 = 0;
     engine->burst_active = false;
+    engine->gate_q15 = 0;
+    engine->dust_env_q15 = 0;
+    engine->dust_pan_q15 = 0;
+    engine->suspended = true;
 }
 
 static int32_t color_sample(texture_engine_t *engine, uint8_t channel,
@@ -502,6 +512,10 @@ void texture_engine_render(texture_engine_t *engine, int16_t *stereo_out,
                            size_t frames)
 {
     if (!engine || !stereo_out) {
+        return;
+    }
+    if (engine->suspended) {
+        memset(stereo_out, 0, frames * 2u * sizeof(stereo_out[0]));
         return;
     }
     int32_t target = combined_gate_target(engine);
@@ -602,7 +616,7 @@ void texture_engine_render(texture_engine_t *engine, int16_t *stereo_out,
 
 uint8_t texture_engine_flags(const texture_engine_t *engine)
 {
-    if (!engine) {
+    if (!engine || engine->suspended) {
         return 0u;
     }
     uint8_t flags = 0u;

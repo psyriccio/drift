@@ -15,6 +15,7 @@
 
 #include "control/ble_midi.h"
 #include "control/drift_protocol.h"
+#include "control/rgb_led.h"
 
 static const char *TAG = "ble_control";
 
@@ -159,6 +160,9 @@ static void advertise(void)
                            gap_event, NULL);
     if (rc != 0 && rc != BLE_HS_EALREADY) {
         ESP_LOGE(TAG, "advertising start failed: %d", rc);
+    } else {
+        ESP_LOGI(TAG, "advertising start rc=%d addr_type=%u", rc,
+                 (unsigned)s_own_addr_type);
     }
 }
 
@@ -167,6 +171,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     (void)arg;
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
+        ESP_LOGI(TAG, "connect status=%d handle=%u",
+                 event->connect.status,
+                 (unsigned)event->connect.conn_handle);
         if (event->connect.status == 0) {
             portENTER_CRITICAL(&s_link_lock);
             s_conn_handle = event->connect.conn_handle;
@@ -183,6 +190,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         return 0;
     case BLE_GAP_EVENT_DISCONNECT:
+        ESP_LOGI(TAG, "disconnect reason=%d", event->disconnect.reason);
         portENTER_CRITICAL(&s_link_lock);
         s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
         s_notify_enabled = false;
@@ -204,6 +212,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         return 0;
     case BLE_GAP_EVENT_ADV_COMPLETE:
+        ESP_LOGI(TAG, "adv complete reason=%d", event->adv_complete.reason);
         if (!ble_control_connected()) {
             advertise();
         }
@@ -222,6 +231,7 @@ static void on_reset(int reason)
 
 static void on_sync(void)
 {
+    ESP_LOGI(TAG, "host sync");
     int rc = ble_hs_util_ensure_addr(0);
     if (rc != 0) {
         ESP_LOGE(TAG, "address setup failed: %d", rc);
@@ -233,6 +243,7 @@ static void on_sync(void)
         return;
     }
     advertise();
+    rgb_led_init();
 }
 
 static void host_task(void *param)

@@ -241,6 +241,29 @@ static void test_lane_timing(void)
     CHECK(previous == 16538u);
 }
 
+static void test_dust_stops_on_all_notes_off(void)
+{
+    enum { FRAMES = 2048 };
+    static int16_t buffer[FRAMES * DRIFT_CHANNELS];
+    texture_engine_t engine;
+    texture_engine_init(&engine, DRIFT_SAMPLE_RATE);
+    texture_engine_set_level_q15(&engine, 32767);
+    texture_engine_set_dust_density_q15(&engine, 32767);
+    texture_engine_set_dust_level_q15(&engine, 32767);
+    texture_engine_set_gate(&engine, true, 127u);
+    texture_engine_render(&engine, buffer, FRAMES);
+    CHECK(peak_abs(buffer, FRAMES * DRIFT_CHANNELS) > 1000);
+
+    texture_engine_all_notes_off(&engine);
+    texture_engine_render(&engine, buffer, FRAMES);
+    CHECK(peak_abs(buffer, FRAMES * DRIFT_CHANNELS) == 0);
+    CHECK((texture_engine_flags(&engine) & 0x05u) == 0u);
+
+    texture_engine_set_gate(&engine, true, 127u);
+    texture_engine_render(&engine, buffer, FRAMES);
+    CHECK(peak_abs(buffer, FRAMES * DRIFT_CHANNELS) > 1000);
+}
+
 static void test_state_snapshot(void)
 {
     texture_engine_t engine;
@@ -283,6 +306,7 @@ int main(void)
     test_gate_and_burst_release();
     test_lane_step_effects();
     test_lane_timing();
+    test_dust_stops_on_all_notes_off();
     test_state_snapshot();
 
     if (failures) {

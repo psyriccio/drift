@@ -31,6 +31,7 @@ idf_component_register(
         "control/ble_control.c"
         "control/ble_midi.c"
         "control/drift_protocol.c"
+        "control/rgb_led.c"
         "control/scene_store.c"
         "control/scene_store_nvs.c"
     INCLUDE_DIRS
@@ -39,6 +40,7 @@ idf_component_register(
         "control"
     REQUIRES
         bt
+        esp_driver_rmt
         esp_driver_usb_serial_jtag
         esp_hal_usb
         nvs_flash)
