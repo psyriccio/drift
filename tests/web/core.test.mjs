@@ -945,7 +945,7 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].macros), [64, 80, 40, 96, 55, 0]);
   assert.equal(Core.STATE_SIZE, 1024);
   assert.equal(Core.MAX_PAYLOAD, 1024);
-  assert.equal(Core.VERSION, 17);
+  assert.equal(Core.VERSION, 18);
 });
 
 test("state assembler accepts low-MTU chunk counts above 64", () => {
@@ -1062,4 +1062,217 @@ test("tempo and level reject invalid local values", () => {
   assert.equal(Core.levelPercent(0), 0);
   assert.equal(Core.ratioName(3), "3:2");
   assert.equal(Core.scaleName(6), "User");
+});
+
+async function loadSceneFixture(name) {
+  return new Uint8Array(await readFile(
+    path.join(root, "tests", "web", "fixtures", name)));
+}
+
+test("CRC-32 and base64 match their reference vectors", () => {
+  assert.equal(Core.crc32(Uint8Array.from(Buffer.from("123456789"))),
+    0xcbf43926);
+  const bytes = Uint8Array.from([0, 1, 2, 253, 254, 255, 42]);
+  const text = Core.base64Encode(bytes);
+  assert.equal(text, "AAEC/f7/Kg==");
+  assert.deepEqual(Array.from(Core.base64Decode(text)), Array.from(bytes));
+  assert.throws(() => Core.base64Decode("abc"), /multiple of four/);
+});
+
+test("scene binary decodes and re-encodes losslessly", async () => {
+  for (const name of ["scene-default.bin", "scene-a.bin"]) {
+    const bytes = await loadSceneFixture(name);
+    const scene = Core.decodeSceneBinary(bytes);
+    assert.equal(scene.format, "DRIFT-scene");
+    assert.equal(scene.schema, 1);
+    assert.equal(scene.schemaMinor, 0);
+    const encoded = Core.encodeSceneJson(JSON.parse(JSON.stringify(scene)));
+    assert.equal(encoded.length, bytes.length);
+    assert.deepEqual(Array.from(encoded), Array.from(bytes));
+    assert.equal(Core.validateSceneJson(scene), null);
+  }
+});
+
+test("scene JSON reports incompatible versions and invalid values", async () => {
+  const scene = Core.decodeSceneBinary(await loadSceneFixture("scene-a.bin"));
+  assert.match(Core.validateSceneJson({ ...scene, schema: 2 }),
+    /unsupported scene schema 2/);
+  assert.match(Core.validateSceneJson({ ...scene, format: "other" }),
+    /not a DRIFT scene/);
+  const badBpm = JSON.parse(JSON.stringify(scene));
+  badBpm.transport.bpm = 500;
+  assert.equal(Core.validateSceneJson(badBpm), "invalid scene value: transport.bpm");
+  const badNote = JSON.parse(JSON.stringify(scene));
+  badNote.variations.banks[0].harmonic[0].steps[0].notes =
+    [60, 60, 255, 255];
+  assert.match(Core.validateSceneJson(badNote),
+    /variations\.banks\[0\]\.harmonic\[0\]\.steps\[0\]\.notes\[1\] duplicate/);
+  assert.throws(() => Core.encodeSceneJson(badBpm), /transport\.bpm/);
+});
+
+function sceneDevice(transport, fixture, options = {}) {
+  transport.active = false;
+  transport.received = 0;
+  transport.applied = null;
+  transport.downloadCalls = 0;
+  transport.failChunkAt = options.failChunkAt ?? -1;
+  transport.send = async function send(frame) {
+    const decoded = Core.decodeFrame(frame);
+    assert.ok(decoded, "device received a valid frame");
+    this.frames.push(decoded);
+    const seq = decoded.seq;
+    const payload = decoded.payload;
+    const ack = (result, detail = 0) => this.emitFrame(Core.OP.ACK, seq,
+      Uint8Array.from([decoded.opcode, result, detail & 0xff,
+        (detail >> 8) & 0xff]));
+    if (decoded.opcode === Core.OP.GET_SCENE) {
+      ack(0);
+      return;
+    }
+    if (decoded.opcode === Core.OP.GET_SCENE_CHUNK) {
+      if (this.downloadCalls++ === 0) {
+        ack(3);
+        return;
+      }
+      const offset = payloadView(payload).getUint16(0, true);
+      const max = payloadView(payload).getUint16(2, true);
+      const data = fixture.subarray(offset, Math.min(offset + max,
+        fixture.length));
+      const reply = new Uint8Array(8 + data.length);
+      const view = payloadView(reply);
+      view.setUint16(0, fixture.length, true);
+      view.setUint32(2, Core.crc32(fixture), true);
+      view.setUint16(6, offset, true);
+      reply.set(data, 8);
+      this.emitFrame(Core.OP.SCENE_DATA, seq, reply);
+      return;
+    }
+    if (decoded.opcode === Core.OP.SCENE_BEGIN) {
+      const view = payloadView(payload);
+      this.active = true;
+      this.total = view.getUint16(0, true);
+      this.checksum = view.getUint32(2, true);
+      this.received = 0;
+      this.data = new Uint8Array(this.total);
+      ack(0);
+      return;
+    }
+    if (decoded.opcode === Core.OP.SCENE_CHUNK ||
+        decoded.opcode === Core.OP.SCENE_BASE64_CHUNK) {
+      const offset = payloadView(payload).getUint16(0, true);
+      const chunk = decoded.opcode === Core.OP.SCENE_CHUNK
+        ? payload.slice(2)
+        : Core.base64Decode(String.fromCharCode(...payload.slice(2)));
+      if (!this.active || offset !== this.received) {
+        ack(1, 3);
+        return;
+      }
+      if (this.failChunkAt === offset) {
+        ack(1, 3);
+        return;
+      }
+      if (offset + chunk.length > this.total) {
+        ack(1, 2);
+        return;
+      }
+      this.data.set(chunk, offset);
+      this.received += chunk.length;
+      ack(0);
+      return;
+    }
+    if (decoded.opcode === Core.OP.SCENE_ABORT) {
+      this.active = false;
+      ack(0);
+      return;
+    }
+    if (decoded.opcode === Core.OP.SCENE_COMMIT) {
+      if (!this.active || this.received !== this.total) {
+        ack(1, 2);
+        return;
+      }
+      if (Core.crc32(this.data) !== this.checksum) {
+        ack(1, 4);
+        return;
+      }
+      this.applied = this.data.slice();
+      this.active = false;
+      ack(0);
+    }
+  };
+  return transport;
+}
+
+test("scene download reassembles chunks and retries while DRIFT is busy",
+  async () => {
+    const fixture = await loadSceneFixture("scene-a.bin");
+    const transport = sceneDevice(mockTransport(), fixture);
+    const client = new Core.DriftClient(transport);
+    const bytes = await client.downloadScene();
+    assert.deepEqual(Array.from(bytes), Array.from(fixture));
+    assert.equal(transport.downloadCalls > 1, true);
+  });
+
+test("scene download rejects a corrupted stream", async () => {
+  const fixture = await loadSceneFixture("scene-a.bin");
+  const transport = sceneDevice(mockTransport(), fixture);
+  transport.send = async function send(frame) {
+    const decoded = Core.decodeFrame(frame);
+    if (decoded.opcode === Core.OP.GET_SCENE) {
+      this.emitFrame(Core.OP.ACK, decoded.seq,
+        Uint8Array.from([decoded.opcode, 0]));
+      return;
+    }
+    const chunk = fixture.subarray(0, 16);
+    const reply = new Uint8Array(8 + chunk.length);
+    const view = payloadView(reply);
+    view.setUint16(0, fixture.length, true);
+    view.setUint32(2, Core.crc32(fixture), true);
+    view.setUint16(6, 32, true);
+    reply.set(chunk, 8);
+    this.emitFrame(Core.OP.SCENE_DATA, decoded.seq, reply);
+  };
+  const client = new Core.DriftClient(transport);
+  await assert.rejects(client.downloadScene(), /instead of 0/);
+});
+
+test("binary scene upload applies exactly and recovers mid-transfer",
+  async () => {
+    const fixture = await loadSceneFixture("scene-a.bin");
+    const transport = sceneDevice(mockTransport(), fixture, {
+      failChunkAt: 480,
+    });
+    const client = new Core.DriftClient(transport);
+    await assert.rejects(client.uploadScene(fixture), /out of order/);
+    assert.equal(transport.applied, null);
+    transport.failChunkAt = -1;
+    await client.uploadScene(fixture);
+    assert.deepEqual(Array.from(transport.applied), Array.from(fixture));
+  });
+
+test("scene upload completes cleanly after reconnecting", async () => {
+  const fixture = await loadSceneFixture("scene-a.bin");
+  const first = sceneDevice(mockTransport(), fixture, { failChunkAt: 160 });
+  const client = new Core.DriftClient(first);
+  await assert.rejects(client.uploadScene(fixture), /out of order/);
+  assert.equal(first.applied, null);
+  assert.equal(first.active, false);
+  const second = sceneDevice(mockTransport(), fixture);
+  client.attach(second);
+  await client.uploadScene(fixture);
+  assert.deepEqual(Array.from(second.applied), Array.from(fixture));
+});
+
+test("serial scene upload uses base64 chunks", async () => {
+  const fixture = await loadSceneFixture("scene-default.bin");
+  const transport = mockTransport();
+  transport.kind = "serial";
+  transport.maxSceneChunk = 384;
+  sceneDevice(transport, fixture);
+  const client = new Core.DriftClient(transport);
+  await client.uploadScene(fixture);
+  assert.deepEqual(Array.from(transport.applied), Array.from(fixture));
+  assert.equal(transport.frames.some((frame) =>
+    frame.opcode === Core.OP.SCENE_BASE64_CHUNK), true);
+  assert.equal(transport.frames.some((frame) =>
+    frame.opcode === Core.OP.SCENE_CHUNK), false);
 });

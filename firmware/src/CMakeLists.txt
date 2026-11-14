@@ -18,6 +18,7 @@ idf_component_register(
     "audio/percussion.c"
     "audio/quality_profile.c"
     "audio/scene.c"
+    "audio/scene_transfer.c"
         "audio/reverb.c"
         "audio/sequencer.c"
         "audio/svf.c"

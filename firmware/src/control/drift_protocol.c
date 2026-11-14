@@ -244,6 +244,64 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
         command->seq = frame->seq;
         return DRIFT_RESULT_OK;
     }
+    if (frame->opcode == DRIFT_OP_GET_SCENE ||
+        frame->opcode == DRIFT_OP_SCENE_COMMIT ||
+        frame->opcode == DRIFT_OP_SCENE_ABORT) {
+        if (frame->payload_len != 0u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        command->kind = frame->opcode == DRIFT_OP_GET_SCENE
+                            ? DRIFT_CMD_GET_SCENE
+                            : frame->opcode == DRIFT_OP_SCENE_COMMIT
+                                  ? DRIFT_CMD_SCENE_COMMIT
+                                  : DRIFT_CMD_SCENE_ABORT;
+        command->seq = frame->seq;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_GET_SCENE_CHUNK) {
+        if (frame->payload_len != 4u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint16_t offset = get_u16(frame->payload);
+        uint16_t max_len = get_u16(frame->payload + 2);
+        if (max_len < 1u || max_len > DRIFT_SCENE_CHUNK_MAX) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_GET_SCENE_CHUNK;
+        command->seq = frame->seq;
+        command->param = offset;
+        command->value = (int32_t)max_len;
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_SCENE_BEGIN) {
+        if (frame->payload_len != 6u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint16_t total = get_u16(frame->payload);
+        if (total <= 16u || total > DRIFT_SCENE_MAX_BYTES) {
+            return DRIFT_RESULT_RANGE;
+        }
+        command->kind = DRIFT_CMD_SCENE_BEGIN;
+        command->seq = frame->seq;
+        command->param = total;
+        command->value = (int32_t)get_u32(frame->payload + 2);
+        return DRIFT_RESULT_OK;
+    }
+    if (frame->opcode == DRIFT_OP_SCENE_CHUNK ||
+        frame->opcode == DRIFT_OP_SCENE_BASE64_CHUNK) {
+        if (frame->payload_len < 3u) {
+            return DRIFT_RESULT_PROTOCOL;
+        }
+        uint16_t data_len = (uint16_t)(frame->payload_len - 2u);
+        command->kind = frame->opcode == DRIFT_OP_SCENE_CHUNK
+                            ? DRIFT_CMD_SCENE_CHUNK
+                            : DRIFT_CMD_SCENE_BASE64_CHUNK;
+        command->seq = frame->seq;
+        command->param = get_u16(frame->payload);
+        command->data_len = data_len;
+        memcpy(command->data, frame->payload + 2, data_len);
+        return DRIFT_RESULT_OK;
+    }
     if (frame->opcode == DRIFT_OP_SET_PARAM) {
         if (frame->payload_len != 6u) {
             return DRIFT_RESULT_PROTOCOL;
@@ -1190,6 +1248,113 @@ size_t drift_protocol_encode_ack(uint8_t seq, uint8_t acked_opcode,
 {
     uint8_t payload[2] = {acked_opcode, (uint8_t)result};
     return drift_protocol_encode(DRIFT_OP_ACK, seq, payload, sizeof(payload),
+                                 out, capacity);
+}
+
+size_t drift_protocol_encode_ack_detail(uint8_t seq, uint8_t acked_opcode,
+                                        drift_result_t result, uint16_t detail,
+                                        uint8_t *out, size_t capacity)
+{
+    if (detail == 0u) {
+        return drift_protocol_encode_ack(seq, acked_opcode, result, out,
+                                         capacity);
+    }
+    uint8_t payload[4] = {acked_opcode, (uint8_t)result, 0u, 0u};
+    put_u16(payload + 2, detail);
+    return drift_protocol_encode(DRIFT_OP_ACK, seq, payload, sizeof(payload),
+                                 out, capacity);
+}
+
+size_t drift_protocol_encode_get_scene(uint8_t seq, uint8_t *out,
+                                       size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_GET_SCENE, seq, NULL, 0u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_get_scene_chunk(uint8_t seq, uint16_t offset,
+                                             uint16_t max_len, uint8_t *out,
+                                             size_t capacity)
+{
+    uint8_t payload[4];
+    put_u16(payload, offset);
+    put_u16(payload + 2, max_len);
+    return drift_protocol_encode(DRIFT_OP_GET_SCENE_CHUNK, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_scene_begin(uint8_t seq, uint16_t total,
+                                         uint32_t checksum, uint8_t *out,
+                                         size_t capacity)
+{
+    uint8_t payload[6];
+    put_u16(payload, total);
+    put_u32(payload + 2, checksum);
+    return drift_protocol_encode(DRIFT_OP_SCENE_BEGIN, seq, payload,
+                                 sizeof(payload), out, capacity);
+}
+
+size_t drift_protocol_encode_scene_chunk(uint8_t seq, uint16_t offset,
+                                         const uint8_t *data, uint16_t length,
+                                         uint8_t *out, size_t capacity)
+{
+    if (!data || length == 0u ||
+        length > DRIFT_PROTOCOL_MAX_PAYLOAD - 2u) {
+        return 0u;
+    }
+    uint8_t payload[DRIFT_PROTOCOL_MAX_PAYLOAD];
+    put_u16(payload, offset);
+    memcpy(payload + 2, data, length);
+    return drift_protocol_encode(DRIFT_OP_SCENE_CHUNK, seq, payload,
+                                 (uint16_t)(length + 2u), out, capacity);
+}
+
+size_t drift_protocol_encode_scene_base64_chunk(uint8_t seq, uint16_t offset,
+                                                const char *text,
+                                                uint16_t length, uint8_t *out,
+                                                size_t capacity)
+{
+    if (!text || length == 0u ||
+        length > DRIFT_PROTOCOL_MAX_PAYLOAD - 2u) {
+        return 0u;
+    }
+    uint8_t payload[DRIFT_PROTOCOL_MAX_PAYLOAD];
+    put_u16(payload, offset);
+    memcpy(payload + 2, text, length);
+    return drift_protocol_encode(DRIFT_OP_SCENE_BASE64_CHUNK, seq, payload,
+                                 (uint16_t)(length + 2u), out, capacity);
+}
+
+size_t drift_protocol_encode_scene_commit(uint8_t seq, uint8_t *out,
+                                          size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_SCENE_COMMIT, seq, NULL, 0u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_scene_abort(uint8_t seq, uint8_t *out,
+                                         size_t capacity)
+{
+    return drift_protocol_encode(DRIFT_OP_SCENE_ABORT, seq, NULL, 0u, out,
+                                 capacity);
+}
+
+size_t drift_protocol_encode_scene_data(uint8_t seq, uint16_t total,
+                                        uint32_t checksum, uint16_t offset,
+                                        const uint8_t *data, uint16_t length,
+                                        uint8_t *out, size_t capacity)
+{
+    if (!data || length == 0u ||
+        length > DRIFT_PROTOCOL_MAX_PAYLOAD - DRIFT_SCENE_DATA_HEADER) {
+        return 0u;
+    }
+    uint8_t payload[DRIFT_PROTOCOL_MAX_PAYLOAD];
+    put_u16(payload, total);
+    put_u32(payload + 2, checksum);
+    put_u16(payload + 6, offset);
+    memcpy(payload + DRIFT_SCENE_DATA_HEADER, data, length);
+    return drift_protocol_encode(DRIFT_OP_SCENE_DATA, seq, payload,
+                                 (uint16_t)(length + DRIFT_SCENE_DATA_HEADER),
                                  out, capacity);
 }
 

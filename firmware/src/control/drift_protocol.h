@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 17u
+#define DRIFT_PROTOCOL_VERSION 18u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 1024u
@@ -13,9 +13,12 @@
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
 #define DRIFT_STATE_PAYLOAD_SIZE 1024u
 #define DRIFT_STATE_SCHEMA 16u
+#define DRIFT_SCENE_MAX_BYTES 32768u
+#define DRIFT_SCENE_CHUNK_MAX 512u
+#define DRIFT_SCENE_DATA_HEADER 8u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 19u
+#define DRIFT_FW_VERSION_MINOR 20u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -178,6 +181,13 @@ typedef enum {
     DRIFT_OP_PERCUSSION_NOTE_ON = 0x1f,
     DRIFT_OP_SCENE_SAVE = 0x20,
     DRIFT_OP_SCENE_RECALL = 0x21,
+    DRIFT_OP_GET_SCENE = 0x22,
+    DRIFT_OP_GET_SCENE_CHUNK = 0x23,
+    DRIFT_OP_SCENE_BEGIN = 0x24,
+    DRIFT_OP_SCENE_CHUNK = 0x25,
+    DRIFT_OP_SCENE_COMMIT = 0x26,
+    DRIFT_OP_SCENE_ABORT = 0x27,
+    DRIFT_OP_SCENE_BASE64_CHUNK = 0x28,
     DRIFT_OP_HELLO_REPLY = 0x80,
     DRIFT_OP_ACK = 0x81,
     DRIFT_OP_STATE = 0x82,
@@ -185,6 +195,7 @@ typedef enum {
     DRIFT_OP_LANE_DATA = 0x84,
     DRIFT_OP_TEXTURE_LANE_DATA = 0x85,
     DRIFT_OP_PERCUSSION_LANE_DATA = 0x86,
+    DRIFT_OP_SCENE_DATA = 0x87,
 } drift_opcode_t;
 
 typedef enum {
@@ -335,6 +346,13 @@ typedef enum {
     DRIFT_CMD_PERCUSSION_NOTE_ON,
     DRIFT_CMD_SCENE_SAVE,
     DRIFT_CMD_SCENE_RECALL,
+    DRIFT_CMD_GET_SCENE,
+    DRIFT_CMD_GET_SCENE_CHUNK,
+    DRIFT_CMD_SCENE_BEGIN,
+    DRIFT_CMD_SCENE_CHUNK,
+    DRIFT_CMD_SCENE_BASE64_CHUNK,
+    DRIFT_CMD_SCENE_COMMIT,
+    DRIFT_CMD_SCENE_ABORT,
 } drift_command_kind_t;
 
 typedef struct {
@@ -647,6 +665,32 @@ size_t drift_protocol_encode_hello_reply(uint8_t seq, uint8_t *out,
 size_t drift_protocol_encode_ack(uint8_t seq, uint8_t acked_opcode,
                                  drift_result_t result, uint8_t *out,
                                  size_t capacity);
+size_t drift_protocol_encode_ack_detail(uint8_t seq, uint8_t acked_opcode,
+                                        drift_result_t result, uint16_t detail,
+                                        uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_get_scene(uint8_t seq, uint8_t *out,
+                                       size_t capacity);
+size_t drift_protocol_encode_get_scene_chunk(uint8_t seq, uint16_t offset,
+                                             uint16_t max_len, uint8_t *out,
+                                             size_t capacity);
+size_t drift_protocol_encode_scene_begin(uint8_t seq, uint16_t total,
+                                         uint32_t checksum, uint8_t *out,
+                                         size_t capacity);
+size_t drift_protocol_encode_scene_chunk(uint8_t seq, uint16_t offset,
+                                         const uint8_t *data, uint16_t length,
+                                         uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_scene_base64_chunk(uint8_t seq, uint16_t offset,
+                                                const char *text,
+                                                uint16_t length, uint8_t *out,
+                                                size_t capacity);
+size_t drift_protocol_encode_scene_commit(uint8_t seq, uint8_t *out,
+                                          size_t capacity);
+size_t drift_protocol_encode_scene_abort(uint8_t seq, uint8_t *out,
+                                         size_t capacity);
+size_t drift_protocol_encode_scene_data(uint8_t seq, uint16_t total,
+                                        uint32_t checksum, uint16_t offset,
+                                        const uint8_t *data, uint16_t length,
+                                        uint8_t *out, size_t capacity);
 size_t drift_protocol_encode_state(uint8_t seq, const drift_state_t *state,
                                    uint8_t *out, size_t capacity);
 size_t drift_protocol_encode_state_chunk(uint8_t seq, uint8_t snapshot_seq,

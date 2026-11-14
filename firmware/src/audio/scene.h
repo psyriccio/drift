@@ -110,6 +110,8 @@ typedef struct {
     uint64_t now_sample;
 } scene_runtime_t;
 
+uint32_t scene_checksum(const uint8_t *data, size_t length);
+
 void scene_defaults(scene_t *scene);
 scene_result_t scene_validate(const scene_t *scene);
 scene_result_t scene_encode(const scene_t *scene, uint8_t *buffer,

@@ -157,7 +157,7 @@ static bool reader_bool(scene_reader_t *reader)
     return reader_u8(reader) != 0u;
 }
 
-static uint32_t scene_crc32(const uint8_t *data, size_t length)
+uint32_t scene_checksum(const uint8_t *data, size_t length)
 {
     uint32_t crc = 0xffffffffu;
     for (size_t i = 0u; i < length; ++i) {
@@ -1177,7 +1177,7 @@ scene_result_t scene_encode(const scene_t *scene, uint8_t *buffer,
     size_t payload_length = writer.length - SCENE_HEADER_SIZE;
     writer_patch_u32(&writer, 8u, (uint32_t)payload_length);
     writer_patch_u32(&writer, 12u,
-                     scene_crc32(buffer + SCENE_HEADER_SIZE, payload_length));
+                     scene_checksum(buffer + SCENE_HEADER_SIZE, payload_length));
     if (!writer.ok) {
         return SCENE_ERR_LENGTH;
     }
@@ -1209,7 +1209,7 @@ scene_result_t scene_decode(const uint8_t *buffer, size_t length,
         payload_length > length - SCENE_HEADER_SIZE) {
         return SCENE_ERR_LENGTH;
     }
-    if (scene_crc32(buffer + SCENE_HEADER_SIZE, payload_length) !=
+    if (scene_checksum(buffer + SCENE_HEADER_SIZE, payload_length) !=
         read_u32_at(buffer + 12u)) {
         return SCENE_ERR_CHECKSUM;
     }

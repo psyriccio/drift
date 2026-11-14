@@ -219,9 +219,32 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   the live Scene unchanged.
 - The Perform panel exposes **Save scene** and **Recall scene**. Save and Recall
   are protocol opcodes `0x20` and `0x21`; both are also available over Bluetooth.
-- The snapshot is volatile and is lost at power-off. The schema already reserves
-  seed policy and lock-mask fields for the later generative variation ticket.
-  NVS slots, autosave and JSON archive transfer remain later tickets.
+- The snapshot is volatile and is lost at power-off. NVS slots, autosave and
+  factory scenes remain later tickets.
+
+## Scene transfer and JSON archive
+
+- **Download JSON** asks the firmware to capture the live Scene and streams the
+  versioned binary snapshot in offset-addressed chunks (`0x22` GET_SCENE,
+  `0x23` GET_SCENE_CHUNK, `0x87` SCENE_DATA). Each chunk carries the total
+  length, the end-to-end CRC-32 and its byte offset. The browser converts the
+  binary to human-readable, versioned JSON and downloads it; no firmware JSON
+  parser is involved.
+- **Import JSON** validates the archive in the browser (format, schema major,
+  every section and field range) and re-encodes it into the binary Scene. Upload
+  uses `0x24` SCENE_BEGIN with the total length and CRC-32, then `0x25`
+  SCENE_CHUNK (binary, Bluetooth) or `0x28` SCENE_BASE64_CHUNK (base64 text,
+  Web Serial), and finally `0x26` SCENE_COMMIT. `0x27` SCENE_ABORT cancels a
+  transfer.
+- The device accepts only contiguous, in-order chunks that fit the declared
+  length. Incomplete, reordered, corrupted or incompatible transfers leave the
+  live Scene unchanged. Commit verifies the end-to-end checksum, decodes and
+  validates the whole Scene, then applies it through the same atomic recall path
+  as a volatile snapshot.
+- JSON is lossless: a binary Scene decoded to JSON and encoded back produces
+  identical bytes. Incompatible schema versions and invalid values are reported
+  in the English UI before any transfer starts, and device-side failures carry a
+  scene error detail in the ACK.
 
 ## Harmonic sequencer
 
@@ -542,7 +565,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.19.0 uses protocol version 17. The maximum payload is 1024 bytes. Frames use little-endian fields:
+Firmware 0.20.0 uses protocol version 18. The maximum payload is 1024 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -573,13 +596,21 @@ opcodes:
 | `0x1f` | client to device | PERCUSSION_NOTE_ON, note and velocity `0..127` |
 | `0x20` | client to device | SCENE_SAVE, empty payload |
 | `0x21` | client to device | SCENE_RECALL, empty payload |
+| `0x22` | client to device | GET_SCENE, empty payload; captures the live scene |
+| `0x23` | client to device | GET_SCENE_CHUNK, `u16` offset plus `u16` maximum length |
+| `0x24` | client to device | SCENE_BEGIN, `u16` total length plus `u32` CRC-32 |
+| `0x25` | client to device | SCENE_CHUNK, `u16` offset followed by binary bytes |
+| `0x26` | client to device | SCENE_COMMIT, empty payload; validates and applies |
+| `0x27` | client to device | SCENE_ABORT, empty payload |
+| `0x28` | client to device | SCENE_BASE64_CHUNK, `u16` offset followed by base64 text |
 | `0x80` | device to client | HELLO_REPLY |
-| `0x81` | device to client | ACK, acked opcode and result |
+| `0x81` | device to client | ACK, acked opcode, result and optional `u16` detail |
 | `0x82` | device to client | STATE |
 | `0x83` | device to client | STATE_CHUNK |
 | `0x84` | device to client | LANE_DATA, lane, start, count and step bytes |
 | `0x85` | device to client | TEXTURE_LANE_DATA, texture lane, start, count and step bytes |
 | `0x86` | device to client | PERCUSSION_LANE_DATA, percussion lane, start, count and step bytes |
+| `0x87` | device to client | SCENE_DATA, `u16` total, `u32` CRC-32, `u16` offset and bytes |
 
 Stable parameter ids are `0x0100` tempo BPM, `0x0101` metronome level Q15,
 `0x0102` diagnostic tone enable, `0x0200..0x0224` for Harmonic level, pan,
@@ -747,6 +778,12 @@ The tests cover:
 - complete Scene binary round trips, stable sections, missing/unknown field
   handling, corrupted length/CRC/schema rejection, invalid-range rejection,
   atomic failed recall and full engine/pattern application;
+- Scene transfer assembly: chunked binary and base64 transfers, in-order offset
+  enforcement, incomplete/reordered/corrupted/version-mismatch rejection with
+  the destination scene left untouched, abort and restart;
+- browser JSON codec round trips against firmware-generated fixtures, schema and
+  range diagnostics, chunk retry while the device captures the scene, corrupted
+  download rejection, binary and base64 upload, and interrupted-upload recovery;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
   master, modulation, macro and quality parameter ranges and schema-16 state
   encoding;
@@ -764,6 +801,7 @@ Render deterministic WAV files for listening:
 .\build-host\drift_drone_render.exe build-host\drift-drone.wav 8 45 2500 4000
 .\build-host\drift_texture_render.exe build-host\drift-texture.wav 8 1
 .\build-host\drift_percussion_render.exe build-host\drift-percussion.wav 8
+.\build-host\drift_scene_render.exe tests\web\fixtures\scene-default.bin tests\web\fixtures\scene-a.bin
 ```
 
 The tone renderer arguments are output file, duration in seconds and level in

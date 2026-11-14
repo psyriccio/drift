@@ -37,6 +37,7 @@
 #include "audio/quality_profile.h"
 #include "audio/reverb.h"
 #include "audio/scene.h"
+#include "audio/scene_transfer.h"
 #include "audio/sequencer.h"
 #include "audio/texture.h"
 #include "audio/tone.h"
@@ -179,6 +180,7 @@ typedef enum {
     CONTROL_MACRO,
     CONTROL_SCENE_SAVE,
     CONTROL_SCENE_RECALL,
+    CONTROL_SCENE_EXPORT,
 } control_type_t;
 
 typedef struct {
@@ -279,8 +281,14 @@ static TaskHandle_t s_diag_task;
 static TaskHandle_t s_link_task;
 static pattern_variation_set_t s_variations;
 static scene_t s_scene;
+static scene_t s_scene_incoming;
 static SemaphoreHandle_t s_scene_lock;
 static volatile bool s_scene_saved;
+static scene_transfer_t s_scene_transfer;
+static uint16_t s_scene_export_len;
+static uint32_t s_scene_export_checksum;
+static volatile bool s_scene_export_ready;
+static volatile uint16_t s_scene_error_detail;
 static scene_seed_policy_t s_seed_policy = {
     .policy = SCENE_SEED_POLICY_REPEAT,
     .lock_mask = 0u,
@@ -1829,6 +1837,24 @@ static void audio_task(void *arg)
                     xSemaphoreGive(s_scene_lock);
                 }
                 break;
+            case CONTROL_SCENE_EXPORT:
+                if (s_scene_lock &&
+                    xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+                    s_scene_export_len = 0u;
+                    s_scene_export_checksum = 0u;
+                    if (scene_transfer_active(&s_scene_transfer)) {
+                        s_scene_export_ready = false;
+                    } else {
+                        portENTER_CRITICAL(&s_pattern_lock);
+                        scene_capture_runtime(&s_scene_incoming,
+                                              &scene_runtime);
+                        portEXIT_CRITICAL(&s_pattern_lock);
+                        s_scene_export_ready =
+                            scene_validate(&s_scene_incoming) == SCENE_OK;
+                    }
+                    xSemaphoreGive(s_scene_lock);
+                }
+                break;
             case CONTROL_SCENE_RECALL:
                 if (s_scene_saved && s_scene_lock &&
                     xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
@@ -2563,6 +2589,132 @@ static void build_state(drift_state_t *state)
     }
 }
 
+static void scene_error_set(scene_xfer_result_t result)
+{
+    s_scene_error_detail = (uint16_t)result;
+}
+
+uint16_t scene_error_detail(void)
+{
+    return s_scene_error_detail;
+}
+
+static bool scene_import_begin(const drift_command_t *command)
+{
+    bool ok = false;
+    if (s_scene_lock &&
+        xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+        s_scene_export_ready = false;
+        s_scene_export_len = 0u;
+        scene_xfer_result_t result = scene_transfer_begin(
+            &s_scene_transfer, (uint16_t)command->param,
+            (uint32_t)command->value);
+        scene_error_set(result);
+        ok = result == SCENE_XFER_OK;
+        xSemaphoreGive(s_scene_lock);
+    }
+    return ok;
+}
+
+static bool scene_import_append(const drift_command_t *command, bool base64)
+{
+    bool ok = false;
+    if (s_scene_lock &&
+        xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+        scene_xfer_result_t result =
+            base64 ? scene_transfer_append_base64(
+                         &s_scene_transfer, (uint16_t)command->param,
+                         (const char *)command->data, command->data_len)
+                   : scene_transfer_append(
+                         &s_scene_transfer, (uint16_t)command->param,
+                         command->data, command->data_len);
+        scene_error_set(result);
+        ok = result == SCENE_XFER_OK;
+        xSemaphoreGive(s_scene_lock);
+    }
+    return ok;
+}
+
+static bool scene_import_commit(void)
+{
+    bool ok = false;
+    if (s_scene_lock &&
+        xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+        scene_xfer_result_t result = scene_transfer_commit(
+            &s_scene_transfer, &s_scene_incoming);
+        scene_error_set(result);
+        if (result == SCENE_XFER_OK) {
+            s_scene = s_scene_incoming;
+            s_scene_saved = true;
+            s_scene_export_ready = false;
+            s_scene_export_len = 0u;
+            ok = queue_control(CONTROL_SCENE_RECALL, 0);
+        }
+        xSemaphoreGive(s_scene_lock);
+    }
+    return ok;
+}
+
+static bool scene_import_abort(void)
+{
+    if (s_scene_lock &&
+        xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+        scene_transfer_abort(&s_scene_transfer);
+        scene_error_set(SCENE_XFER_OK);
+        xSemaphoreGive(s_scene_lock);
+    }
+    return true;
+}
+
+static void scene_send_ack(uint8_t seq, uint8_t opcode,
+                           drift_result_t result)
+{
+    static uint8_t frame[DRIFT_PROTOCOL_MAX_FRAME];
+    size_t length = drift_protocol_encode_ack_detail(
+        seq, opcode, result, result == DRIFT_RESULT_OK ? 0u
+                                                       : scene_error_detail(),
+        frame, sizeof(frame));
+    if (length) {
+        ble_control_notify_frame(frame, length);
+    }
+}
+
+static size_t scene_export_chunk(uint8_t seq, uint16_t offset,
+                                 uint16_t max_len, uint8_t *out,
+                                 size_t capacity)
+{
+    if (max_len > DRIFT_SCENE_CHUNK_MAX) {
+        max_len = DRIFT_SCENE_CHUNK_MAX;
+    }
+    size_t length = 0u;
+    if (s_scene_lock &&
+        xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
+        if (s_scene_export_ready && !s_scene_transfer.active) {
+            if (s_scene_export_len == 0u) {
+                size_t encoded = 0u;
+                if (scene_encode(&s_scene_incoming, s_scene_transfer.data,
+                                 sizeof(s_scene_transfer.data),
+                                 &encoded) == SCENE_OK) {
+                    s_scene_export_len = (uint16_t)encoded;
+                    s_scene_export_checksum =
+                        scene_checksum(s_scene_transfer.data, encoded);
+                }
+            }
+            if (s_scene_export_len > offset) {
+                uint16_t available =
+                    (uint16_t)(s_scene_export_len - offset);
+                uint16_t data_len =
+                    available < max_len ? available : max_len;
+                length = drift_protocol_encode_scene_data(
+                    seq, s_scene_export_len, s_scene_export_checksum, offset,
+                    s_scene_transfer.data + offset, data_len, out, capacity);
+            }
+        }
+        xSemaphoreGive(s_scene_lock);
+    }
+    return length;
+}
+
 static bool protocol_submit(const drift_command_t *command)
 {
     if (command->kind == DRIFT_CMD_SCENE_SAVE) {
@@ -2570,6 +2722,56 @@ static bool protocol_submit(const drift_command_t *command)
     }
     if (command->kind == DRIFT_CMD_SCENE_RECALL) {
         return s_scene_saved && queue_control(CONTROL_SCENE_RECALL, 0);
+    }
+    if (command->kind == DRIFT_CMD_GET_SCENE) {
+        s_scene_export_ready = false;
+        s_scene_export_len = 0u;
+        bool queued = queue_control(CONTROL_SCENE_EXPORT, 0);
+        scene_send_ack(command->seq, DRIFT_OP_GET_SCENE,
+                       queued ? DRIFT_RESULT_OK : DRIFT_RESULT_BUSY);
+        return true;
+    }
+    if (command->kind == DRIFT_CMD_GET_SCENE_CHUNK) {
+        static uint8_t frame[DRIFT_PROTOCOL_MAX_FRAME];
+        size_t length = scene_export_chunk(
+            command->seq, (uint16_t)command->param,
+            (uint16_t)command->value, frame, sizeof(frame));
+        if (length == 0u) {
+            scene_send_ack(command->seq, DRIFT_OP_GET_SCENE_CHUNK,
+                           DRIFT_RESULT_BUSY);
+            return true;
+        }
+        (void)ble_control_notify_frame(frame, length);
+        return true;
+    }
+    if (command->kind == DRIFT_CMD_SCENE_BEGIN) {
+        bool ok = scene_import_begin(command);
+        scene_send_ack(command->seq, DRIFT_OP_SCENE_BEGIN,
+                       ok ? DRIFT_RESULT_OK : DRIFT_RESULT_RANGE);
+        return true;
+    }
+    if (command->kind == DRIFT_CMD_SCENE_CHUNK ||
+        command->kind == DRIFT_CMD_SCENE_BASE64_CHUNK) {
+        uint8_t opcode = command->kind == DRIFT_CMD_SCENE_CHUNK
+                             ? DRIFT_OP_SCENE_CHUNK
+                             : DRIFT_OP_SCENE_BASE64_CHUNK;
+        bool ok = scene_import_append(
+            command, command->kind == DRIFT_CMD_SCENE_BASE64_CHUNK);
+        scene_send_ack(command->seq, opcode,
+                       ok ? DRIFT_RESULT_OK : DRIFT_RESULT_RANGE);
+        return true;
+    }
+    if (command->kind == DRIFT_CMD_SCENE_COMMIT) {
+        bool ok = scene_import_commit();
+        scene_send_ack(command->seq, DRIFT_OP_SCENE_COMMIT,
+                       ok ? DRIFT_RESULT_OK : DRIFT_RESULT_RANGE);
+        return true;
+    }
+    if (command->kind == DRIFT_CMD_SCENE_ABORT) {
+        scene_import_abort();
+        scene_send_ack(command->seq, DRIFT_OP_SCENE_ABORT,
+                       DRIFT_RESULT_OK);
+        return true;
     }
     if (command->kind == DRIFT_CMD_TRANSPORT) {
         return queue_control(command->action == DRIFT_TRANSPORT_PLAY
@@ -3177,6 +3379,65 @@ static void serial_process_frame(const drift_frame_t *frame)
     if (command.kind == DRIFT_CMD_GET_PERCUSSION_LANE) {
         serial_send_percussion_lane(command.seq, command.lane, command.start,
                                     command.count);
+        return;
+    }
+    if (command.kind == DRIFT_CMD_GET_SCENE) {
+        s_scene_export_ready = false;
+        s_scene_export_len = 0u;
+        bool queued = queue_control(CONTROL_SCENE_EXPORT, 0);
+        len = drift_protocol_encode_ack_detail(
+            command.seq, frame->opcode,
+            queued ? DRIFT_RESULT_OK : DRIFT_RESULT_BUSY, 0u, out,
+            sizeof(out));
+        if (len) {
+            binary_write(out, len);
+        }
+        return;
+    }
+    if (command.kind == DRIFT_CMD_GET_SCENE_CHUNK) {
+        uint8_t data[DRIFT_PROTOCOL_MAX_FRAME];
+        size_t data_len = scene_export_chunk(
+            command.seq, (uint16_t)command.param, (uint16_t)command.value,
+            data, sizeof(data));
+        if (data_len) {
+            binary_write(data, data_len);
+        } else {
+            len = drift_protocol_encode_ack(command.seq, frame->opcode,
+                                            DRIFT_RESULT_BUSY, out,
+                                            sizeof(out));
+            if (len) {
+                binary_write(out, len);
+            }
+        }
+        return;
+    }
+    if (command.kind == DRIFT_CMD_SCENE_BEGIN ||
+        command.kind == DRIFT_CMD_SCENE_CHUNK ||
+        command.kind == DRIFT_CMD_SCENE_BASE64_CHUNK ||
+        command.kind == DRIFT_CMD_SCENE_COMMIT ||
+        command.kind == DRIFT_CMD_SCENE_ABORT) {
+        bool ok = true;
+        if (command.kind == DRIFT_CMD_SCENE_BEGIN) {
+            ok = scene_import_begin(&command);
+        } else if (command.kind == DRIFT_CMD_SCENE_CHUNK ||
+                   command.kind == DRIFT_CMD_SCENE_BASE64_CHUNK) {
+            ok = scene_import_append(
+                &command, command.kind == DRIFT_CMD_SCENE_BASE64_CHUNK);
+        } else if (command.kind == DRIFT_CMD_SCENE_COMMIT) {
+            ok = scene_import_commit();
+        } else {
+            scene_import_abort();
+        }
+        result = ok ? DRIFT_RESULT_OK : DRIFT_RESULT_RANGE;
+        len = drift_protocol_encode_ack_detail(
+            command.seq, frame->opcode, result,
+            ok ? 0u : scene_error_detail(), out, sizeof(out));
+        if (len) {
+            binary_write(out, len);
+        }
+        if (ok && command.kind == DRIFT_CMD_SCENE_COMMIT) {
+            serial_send_state(command.seq);
+        }
         return;
     }
     result = protocol_submit(&command) ? DRIFT_RESULT_OK : DRIFT_RESULT_BUSY;
