@@ -454,7 +454,7 @@ esp_err_t ble_control_init(ble_control_submit_fn submit,
     if (rc != 0) {
         return ESP_FAIL;
     }
-    rc = ble_svc_gap_device_name_set("DRIFT-C3");
+    rc = ble_svc_gap_device_name_set("DRIFT");
     if (rc != 0) {
         return ESP_FAIL;
     }

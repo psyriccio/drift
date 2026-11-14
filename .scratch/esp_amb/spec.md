@@ -136,7 +136,7 @@ The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The desig
 
 ### 1. Product and scope boundary
 
-- The product name is **DRIFT**, the firmware project remains **esp_amb**, and the initial BLE device name is **DRIFT-C3**.
+- The product name is **DRIFT**, the firmware project remains **esp_amb**, and the BLE device name is **DRIFT** across supported boards.
 - The instrument is an autonomous hybrid, not a MIDI-only module, a general-purpose groovebox or an expanded ESP-303.
 - Harmonic, Texture and Percussion are the only primary sound layers in the MVP.
 - Autonomous operation, manual macro performance, internal sequencing and external MIDI control operate on one shared scene state.
@@ -144,12 +144,12 @@ The initial hardware target remains ESP32-C3 Super Mini with PCM5102A. The desig
 
 ### 2. Hardware and portability
 
-- The initial target is ESP32-C3 Super Mini with PCM5102A, using the established I2S pin assignment and no mandatory additional controls.
+- The primary target is ESP32-S3-DevKitC-1 N16R8 with PCM5102A, using the established I2S pin assignment and no mandatory additional controls. ESP32-C3 Super Mini remains a supported fallback.
 - Output is 44.1 kHz, 16-bit stereo. Both PCM5102A channels are part of the required hardware verification.
 - No display, encoder, potentiometer, ADC, audio input or CV interface is required by the MVP.
 - Board setup, peripheral configuration and pin assignments are isolated behind a small platform boundary.
-- DSP, sequencing, modulation and scene logic must not depend on NimBLE, NVS or C3-specific types.
-- PSRAM and S3-specific optimizations are excluded from the common implementation. A later S3 profile may raise capacity without changing scene semantics.
+- DSP, sequencing, modulation and scene logic must not depend on NimBLE, NVS or board-specific types.
+- The S3 profile enables 16 MB flash, 8 MB octal PSRAM and 240 MHz, and pins the audio task to core 1. PSRAM is enabled for future capacity work; DSP buffers remain in internal RAM until measured.
 
 ### 3. Module boundaries
 

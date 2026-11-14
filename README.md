@@ -1,6 +1,7 @@
 # DRIFT
 
-DRIFT is an ESP32-C3 + PCM5102A instrument for ambient, noise, drone and IDM.
+DRIFT is an ESP32-S3 + PCM5102A instrument for ambient, noise, drone and IDM,
+with the original ESP32-C3 Super Mini still buildable as a fallback.
 The current firmware provides a sample-accurate transport, an audible metronome,
 independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
 Drone modes (two in Balanced Space, three in Wide Harmony), two editable sample-offset Harmonic sequencer lanes, a root/scale
@@ -30,7 +31,10 @@ over Web Bluetooth and Web Serial.
 
 ## Hardware
 
-| PCM5102A | ESP32-C3 Super Mini |
+The primary target is the ESP32-S3-DevKitC-1 N16R8. The same wiring works on
+the ESP32-C3 Super Mini.
+
+| PCM5102A | ESP32-S3 / ESP32-C3 |
 |---|---|
 | BCK | GPIO4 |
 | LRCK / WS | GPIO5 |
@@ -53,8 +57,13 @@ The PlatformIO environment is pinned to:
 - PlatformIO Core 6.2.0 or compatible
 - `platform-espressif32` 8.0.0
 - `framework-espidf` 4.60100.0, which is ESP-IDF 6.1.0
-- RISC-V GCC 15.2.0+20251204
-- target `esp32c3`, 160 MHz, 4 MB flash
+- Xtensa GCC 15.2.0+20251204 for `esp32s3`
+- RISC-V GCC 15.2.0+20251204 for `esp32c3`
+- primary target `esp32s3`, 240 MHz, 16 MB flash, 8 MB octal PSRAM
+- fallback target `esp32c3`, 160 MHz, 4 MB flash
+
+The audio task is pinned to core 1 on the dual-core S3; BLE, Serial and diagnostics
+stay on core 0.
 
 Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 128-frame render blocks. One block is approximately 2.90 ms.
@@ -447,14 +456,14 @@ not pay their per-sample cost.
 Run PlatformIO as a module from the repository root:
 
 ```powershell
-python -m platformio run -d firmware
-python -m platformio run -d firmware -t upload
-python -m platformio device monitor -d firmware
+python -m platformio run -d firmware -e esp32s3
+python -m platformio run -d firmware -e esp32s3 -t upload
+python -m platformio device monitor -d firmware -e esp32s3
 ```
 
-`firmware/platformio.ini` uses COM4 for upload and monitoring. Change both ports
-if the board enumerates elsewhere. Close any other program using the port before
-flashing or monitoring.
+For the ESP32-C3 fallback, use `-e esp32c3`. The C3 environment is pinned to
+COM4; the S3 environment uses PlatformIO port auto-detection. Close any other
+program using the port before flashing or monitoring.
 
 ## Serial control
 
@@ -521,7 +530,7 @@ ratchet, swing, microtiming and seed controls, oscillator balance and waveform,
 semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
 mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
 drift, attack/release, level, pan, pitch bend and diagnostics over both transports.
-Bluetooth devices are advertised as `DRIFT-C3`. Connecting, disconnecting or
+Bluetooth devices are advertised as `DRIFT`. Connecting, disconnecting or
 reconnecting the page never sends Stop, and the firmware never stops audio because
 a control link changed. Note pads trigger on pointer down and release on pointer up
 in Poly and Mono. In Drone mode the pads latch; pressing a sounding pad again

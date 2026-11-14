@@ -6,6 +6,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "sdkconfig.h"
+
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -264,6 +266,12 @@ static QueueHandle_t s_control_queue;
 static SemaphoreHandle_t s_console_lock;
 static event_queue_t s_events;
 static portMUX_TYPE s_stats_lock = portMUX_INITIALIZER_UNLOCKED;
+#if defined(CONFIG_FREERTOS_UNICORE) && CONFIG_FREERTOS_UNICORE
+#define AUDIO_TASK_CORE 0
+#else
+#define AUDIO_TASK_CORE 1
+#endif
+
 static audio_stats_t s_stats;
 static TaskHandle_t s_audio_task;
 static TaskHandle_t s_serial_task;
@@ -3583,7 +3591,7 @@ static void serial_task(void *arg)
                   "off <0..127> | panic | mode <poly|mono|drone> | "
                   "glide <0..5000> | tempo <30..300> | level <0..100> | "
                   "tone <on|off> | status\r\n");
-    console_write("browser link: BLE DRIFT-C3, BLE-MIDI ch 1/2/10, or Web Serial "
+    console_write("browser link: BLE DRIFT, BLE-MIDI ch 1/2/10, or Web Serial "
                   "binary v13\r\n");
 
     for (;;) {
@@ -3693,8 +3701,9 @@ void app_main(void)
              DRIFT_SAMPLE_RATE, BOARD_I2S_BCLK_GPIO, BOARD_I2S_WS_GPIO,
              BOARD_I2S_DOUT_GPIO, DRIFT_BLOCK_FRAMES);
 
-    if (xTaskCreate(audio_task, "audio", 16384, NULL,
-                    configMAX_PRIORITIES - 1, &s_audio_task) != pdPASS ||
+    if (xTaskCreatePinnedToCore(audio_task, "audio", 16384, NULL,
+                                configMAX_PRIORITIES - 1, &s_audio_task,
+                                AUDIO_TASK_CORE) != pdPASS ||
         xTaskCreate(diag_task, "diag", 3072, NULL, tskIDLE_PRIORITY,
                     &s_diag_task) != pdPASS ||
         xTaskCreate(serial_task, "serial", 16384, NULL, 2, &s_serial_task) !=
@@ -3708,7 +3717,7 @@ void app_main(void)
         esp_err_t ble =
             ble_control_init(protocol_submit, build_state, midi_event);
         if (ble == ESP_OK) {
-            ESP_LOGI(TAG, "BLE control advertising as DRIFT-C3");
+            ESP_LOGI(TAG, "BLE control advertising as DRIFT");
         } else {
             ESP_LOGE(TAG, "BLE control init failed: %s",
                      esp_err_to_name(ble));
