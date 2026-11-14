@@ -5,21 +5,21 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 18u
+#define DRIFT_PROTOCOL_VERSION 19u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 1024u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
 #define DRIFT_STATE_PAYLOAD_SIZE 1024u
-#define DRIFT_STATE_SCHEMA 16u
+#define DRIFT_STATE_SCHEMA 17u
 #define DRIFT_SCENE_MAX_BYTES 32768u
 #define DRIFT_SCENE_CHUNK_MAX 512u
 #define DRIFT_SCENE_SLOT_COUNT 8u
 #define DRIFT_SCENE_DATA_HEADER 8u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 20u
+#define DRIFT_FW_VERSION_MINOR 21u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -109,6 +109,8 @@
 #define DRIFT_MACRO_STATE_BASE 836u
 #define DRIFT_MACRO_STATE_BYTES 8u
 #define DRIFT_QUALITY_STATE_BASE 844u
+#define DRIFT_GENERATIVE_STATE_BASE 848u
+#define DRIFT_GENERATIVE_STATE_BYTES 20u
 #define DRIFT_MOD_STATE_BYTES 384u
 
 #define DRIFT_TEXTURE_LANE_COUNT 2u
@@ -319,6 +321,17 @@ typedef enum {
     DRIFT_PARAM_MACRO_CHAOS = 5u,
     DRIFT_PARAM_QUALITY_PROFILE = 0x0d00u,
     DRIFT_PARAM_HARMONIC_VOICE_LIMIT = 0x0d01u,
+    DRIFT_PARAM_GENERATIVE_SEED = 0x0e00u,
+    DRIFT_PARAM_GENERATIVE_LOCK_MASK = 0x0e01u,
+    DRIFT_PARAM_GENERATIVE_POLICY = 0x0e02u,
+    DRIFT_PARAM_GENERATIVE_PHRASE_BARS = 0x0e03u,
+    DRIFT_PARAM_GENERATIVE_DENSITY = 0x0e04u,
+    DRIFT_PARAM_GENERATIVE_MAX_CHANGE = 0x0e05u,
+    DRIFT_PARAM_GENERATIVE_FILL = 0x0e06u,
+    DRIFT_PARAM_GENERATIVE_NOTE_LOW = 0x0e07u,
+    DRIFT_PARAM_GENERATIVE_NOTE_HIGH = 0x0e08u,
+    DRIFT_PARAM_GENERATIVE_DEGREES = 0x0e09u,
+    DRIFT_PARAM_GENERATIVE_REGENERATE = 0x0e0au,
 } drift_param_id_t;
 
 typedef enum {
@@ -579,7 +592,18 @@ typedef struct {
     uint8_t macro_reserved[2];
     uint8_t quality_profile;
     uint8_t harmonic_voice_limit;
-    uint8_t mod_reserved[198];
+    uint32_t generative_seed;
+    uint32_t generative_generation;
+    uint16_t generative_lock_mask;
+    uint16_t generative_degrees;
+    uint8_t generative_policy;
+    uint8_t generative_phrase_bars;
+    uint8_t generative_density;
+    uint8_t generative_max_change;
+    uint8_t generative_fill;
+    uint8_t generative_note_low;
+    uint8_t generative_note_high;
+    uint8_t mod_reserved[170];
 } drift_state_t;
 
 typedef struct {

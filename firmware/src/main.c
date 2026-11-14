@@ -160,6 +160,17 @@ typedef enum {
     CONTROL_VARIATION_MODE,
     CONTROL_VARIATION_PROBABILITY,
     CONTROL_VARIATION_SEED,
+    CONTROL_GENERATIVE_SEED,
+    CONTROL_GENERATIVE_LOCK_MASK,
+    CONTROL_GENERATIVE_POLICY,
+    CONTROL_GENERATIVE_PHRASE_BARS,
+    CONTROL_GENERATIVE_DENSITY,
+    CONTROL_GENERATIVE_MAX_CHANGE,
+    CONTROL_GENERATIVE_FILL,
+    CONTROL_GENERATIVE_NOTE_LOW,
+    CONTROL_GENERATIVE_NOTE_HIGH,
+    CONTROL_GENERATIVE_DEGREES,
+    CONTROL_GENERATIVE_REGENERATE,
     CONTROL_REVERB_HARMONIC_SEND,
     CONTROL_REVERB_TEXTURE_SEND,
     CONTROL_REVERB_PERCUSSION_SEND,
@@ -267,6 +278,17 @@ typedef struct {
     uint32_t variation_seed;
     uint32_t variation_draws;
     uint32_t variation_switches;
+    uint32_t generative_seed;
+    uint32_t generative_generation;
+    uint16_t generative_lock_mask;
+    uint16_t generative_degrees;
+    uint8_t generative_policy;
+    uint8_t generative_phrase_bars;
+    uint8_t generative_density;
+    uint8_t generative_max_change;
+    uint8_t generative_fill;
+    uint8_t generative_note_low;
+    uint8_t generative_note_high;
 } audio_stats_t;
 
 static QueueHandle_t s_control_queue;
@@ -307,7 +329,19 @@ static volatile TickType_t s_autosave_deadline;
 static scene_seed_policy_t s_seed_policy = {
     .policy = SCENE_SEED_POLICY_REPEAT,
     .lock_mask = 0u,
+    .seed = GENERATIVE_DEFAULT_SEED,
+    .generation = 0u,
+    .phrase_bars = GENERATIVE_DEFAULT_PHRASE_BARS,
+    .density = GENERATIVE_DEFAULT_DENSITY,
+    .max_change = GENERATIVE_DEFAULT_MAX_CHANGE,
+    .fill = GENERATIVE_DEFAULT_FILL,
+    .note_low = HARMONIC_FIELD_DEFAULT_LOW,
+    .note_high = HARMONIC_FIELD_DEFAULT_HIGH,
+    .degrees = 0x0fffu,
 };
+static pattern_variation_t s_generative;
+static pattern_variation_t s_generative_base;
+static bool s_generative_dirty;
 static portMUX_TYPE s_pattern_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_pattern_version;
 
@@ -350,6 +384,16 @@ static pattern_variation_t *active_variation(void)
 #define s_patterns (active_variation()->sequence)
 #define s_texture_patterns (active_variation()->texture)
 #define s_percussion_patterns (active_variation()->percussion)
+
+static void generative_rebuild(const harmonic_field_t *field,
+                               uint32_t phrase)
+{
+    portENTER_CRITICAL(&s_pattern_lock);
+    s_generative_base = *active_variation();
+    portEXIT_CRITICAL(&s_pattern_lock);
+    generative_build(&s_generative, &s_generative_base, &s_seed_policy,
+                     field, phrase);
+}
 
 static unsigned stack_hwm(TaskHandle_t task)
 {
@@ -789,6 +833,7 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     uint32_t variation_seed = s_variations.seed;
     uint32_t variation_draws = s_variations.draw_count;
     uint32_t variation_switches = s_variations.switch_count;
+    scene_seed_policy_t generative = s_seed_policy;
     portEXIT_CRITICAL(&s_pattern_lock);
     portENTER_CRITICAL(&s_stats_lock);
     s_stats.variation_active = variation_active;
@@ -798,6 +843,17 @@ static void publish_stats(uint64_t sample_counter, uint64_t render_us_total,
     s_stats.variation_seed = variation_seed;
     s_stats.variation_draws = variation_draws;
     s_stats.variation_switches = variation_switches;
+    s_stats.generative_seed = generative.seed;
+    s_stats.generative_generation = generative.generation;
+    s_stats.generative_lock_mask = generative.lock_mask;
+    s_stats.generative_degrees = generative.degrees;
+    s_stats.generative_policy = generative.policy;
+    s_stats.generative_phrase_bars = generative.phrase_bars;
+    s_stats.generative_density = generative.density;
+    s_stats.generative_max_change = generative.max_change;
+    s_stats.generative_fill = generative.fill;
+    s_stats.generative_note_low = generative.note_low;
+    s_stats.generative_note_high = generative.note_high;
     s_stats.sample_counter = sample_counter;
     s_stats.render_us_total = render_us_total;
     s_stats.blocks = blocks;
@@ -1016,6 +1072,9 @@ static void audio_task(void *arg)
     bool variation_switch_due = false;
     bool variation_restart = false;
     bool texture_modulation_applied = false;
+    bool generative_boundary = false;
+    uint64_t bar_index = 0u;
+    uint32_t generative_phrase = 0u;
 
     transport_t transport;
     transport_init(&transport, DRIFT_SAMPLE_RATE, TRANSPORT_DEFAULT_BPM);
@@ -1053,6 +1112,8 @@ static void audio_task(void *arg)
     scene_runtime.metronome_level_q15 = &metronome_level_q15;
     scene_runtime.tone_enabled = &tone_enabled;
 
+    generative_rebuild(&field, 0u);
+
     for (;;) {
         uint64_t block_start = audio_clock_frames(&clock);
 
@@ -1084,16 +1145,38 @@ static void audio_task(void *arg)
                 variation_restart = true;
             }
         }
-
         uint32_t pattern_version;
         portENTER_CRITICAL(&s_pattern_lock);
         pattern_version = s_pattern_version;
         portEXIT_CRITICAL(&s_pattern_lock);
-        if (pattern_version != lane_version) {
-            sequencer_pattern_t pattern;
-            portENTER_CRITICAL(&s_pattern_lock);
-            pattern = s_patterns[0];
-            portEXIT_CRITICAL(&s_pattern_lock);
+        bool overlay_changed = false;
+        if (s_generative_dirty) {
+            s_generative_dirty = false;
+            generative_phrase = 0u;
+            generative_rebuild(&field, 0u);
+            pattern_variation_clear_events(&s_events, block_start);
+            lane_version = 0xffffffffu;
+            variation_restart = true;
+            overlay_changed = true;
+        }
+        if (generative_boundary) {
+            generative_boundary = false;
+            if (s_seed_policy.policy == GENERATIVE_POLICY_EVOLVE) {
+                ++generative_phrase;
+                generative_rebuild(&field, generative_phrase);
+                pattern_variation_clear_events(&s_events, block_start);
+                lane_version = 0xffffffffu;
+                variation_restart = true;
+                overlay_changed = true;
+            }
+        }
+        if (pattern_version != lane_version && !overlay_changed) {
+            generative_phrase = 0u;
+            generative_rebuild(&field, 0u);
+            overlay_changed = true;
+        }
+        if (overlay_changed) {
+            sequencer_pattern_t pattern = s_generative.sequence[0];
             sequencer_lane_set_pattern(&lane, &pattern, block_start,
                                        transport_running(&transport));
             if (variation_restart && pattern.enabled &&
@@ -1107,10 +1190,7 @@ static void audio_task(void *arg)
                     &s_events, EVENT_SEQ_RATCHET, 0u, block_start);
                 sequencer_lane_release(&lane, &harmonic);
             }
-            sequencer_pattern_t pattern2;
-            portENTER_CRITICAL(&s_pattern_lock);
-            pattern2 = s_patterns[7];
-            portEXIT_CRITICAL(&s_pattern_lock);
+            sequencer_pattern_t pattern2 = s_generative.sequence[7];
             sequencer_lane_set_pattern(&lane2, &pattern2, block_start,
                                        transport_running(&transport));
             if (variation_restart && pattern2.enabled &&
@@ -1125,12 +1205,9 @@ static void audio_task(void *arg)
                 sequencer_lane_release(&lane2, &harmonic);
             }
             for (uint8_t i = 0u; i < TEXTURE_LANE_COUNT; ++i) {
-                portENTER_CRITICAL(&s_pattern_lock);
-                sequencer_pattern_t texture_setting = s_patterns[1u + i];
-                texture_pattern_t texture_pattern =
-                    s_texture_patterns[i];
-                portEXIT_CRITICAL(&s_pattern_lock);
-                texture_patterns[i] = texture_pattern;
+                sequencer_pattern_t texture_setting =
+                    s_generative.sequence[1u + i];
+                texture_patterns[i] = s_generative.texture[i];
                 sequencer_lane_set_pattern(&texture_lanes[i],
                                            &texture_setting, block_start,
                                            transport_running(&transport));
@@ -1149,12 +1226,9 @@ static void audio_task(void *arg)
                 }
             }
             for (uint8_t i = 0u; i < PERCUSSION_LANE_COUNT; ++i) {
-                portENTER_CRITICAL(&s_pattern_lock);
-                sequencer_pattern_t percussion_setting = s_patterns[3u + i];
-                percussion_pattern_t percussion_pattern =
-                    s_percussion_patterns[i];
-                portEXIT_CRITICAL(&s_pattern_lock);
-                percussion_patterns[i] = percussion_pattern;
+                sequencer_pattern_t percussion_setting =
+                    s_generative.sequence[3u + i];
+                percussion_patterns[i] = s_generative.percussion[i];
                 sequencer_lane_set_pattern(&percussion_lanes[i],
                                            &percussion_setting, block_start,
                                            transport_running(&transport));
@@ -1179,6 +1253,9 @@ static void audio_task(void *arg)
         while (xQueueReceive(s_control_queue, &msg, 0) == pdTRUE) {
             switch (msg.type) {
             case CONTROL_PLAY:
+                bar_index = 0u;
+                generative_phrase = 0u;
+                generative_boundary = false;
                 transport_start(&transport, &s_events, block_start);
                 if (lane.pattern.enabled && !lane.running) {
                     sequencer_lane_start(&lane, block_start);
@@ -1201,6 +1278,9 @@ static void audio_task(void *arg)
                 }
                 break;
             case CONTROL_STOP:
+                bar_index = 0u;
+                generative_phrase = 0u;
+                generative_boundary = false;
                 transport_stop(&transport, &s_events, block_start);
                 sequencer_lane_stop(&lane);
                 event_queue_remove_type_target_from(
@@ -1873,6 +1953,71 @@ static void audio_task(void *arg)
                                            (uint32_t)msg.value);
                 portEXIT_CRITICAL(&s_pattern_lock);
                 break;
+            case CONTROL_GENERATIVE_SEED:
+                s_seed_policy.seed = (uint32_t)msg.value;
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_LOCK_MASK:
+                s_seed_policy.lock_mask = (uint16_t)msg.value;
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_POLICY:
+                if (msg.value == SCENE_SEED_POLICY_REPEAT ||
+                    msg.value == SCENE_SEED_POLICY_EVOLVE) {
+                    s_seed_policy.policy = (uint8_t)msg.value;
+                    s_generative_dirty = true;
+                }
+                break;
+            case CONTROL_GENERATIVE_PHRASE_BARS:
+                s_seed_policy.phrase_bars = (uint8_t)clamp_i32(
+                    msg.value, 1, 16);
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_DENSITY:
+                s_seed_policy.density = (uint8_t)clamp_i32(
+                    msg.value, 0, 100);
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_MAX_CHANGE:
+                s_seed_policy.max_change = (uint8_t)clamp_i32(
+                    msg.value, 1, GENERATIVE_MAX_CHANGE);
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_FILL:
+                s_seed_policy.fill = (uint8_t)clamp_i32(
+                    msg.value, 0, 100);
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_NOTE_LOW:
+                s_seed_policy.note_low = (uint8_t)clamp_i32(
+                    msg.value, 0, 127);
+                if (s_seed_policy.note_low > s_seed_policy.note_high) {
+                    s_seed_policy.note_high = s_seed_policy.note_low;
+                }
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_NOTE_HIGH:
+                s_seed_policy.note_high = (uint8_t)clamp_i32(
+                    msg.value, 0, 127);
+                if (s_seed_policy.note_high < s_seed_policy.note_low) {
+                    s_seed_policy.note_low = s_seed_policy.note_high;
+                }
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_DEGREES:
+                s_seed_policy.degrees =
+                    (uint16_t)((uint32_t)msg.value & 0x0fffu);
+                if (s_seed_policy.degrees == 0u) {
+                    s_seed_policy.degrees = 1u;
+                }
+                s_generative_dirty = true;
+                break;
+            case CONTROL_GENERATIVE_REGENERATE:
+                if (msg.value != 0) {
+                    ++s_seed_policy.generation;
+                    s_generative_dirty = true;
+                }
+                break;
             case CONTROL_SCENE_SAVE:
                 if (s_scene_lock &&
                     xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
@@ -2132,6 +2277,20 @@ static void audio_task(void *arg)
             uint64_t now = block_start + rendered;
             while (event_index < due_count &&
                    due[event_index].sample_time <= now) {
+                if (due[event_index].type == EVENT_METRONOME) {
+                    if (due[event_index].value == 1) {
+                        ++bar_index;
+                        uint8_t phrase_bars = s_seed_policy.phrase_bars;
+                        if (phrase_bars < 1u || phrase_bars > 16u) {
+                            phrase_bars = GENERATIVE_DEFAULT_PHRASE_BARS;
+                        }
+                        if ((bar_index % phrase_bars) == 0u) {
+                            generative_boundary = true;
+                        }
+                    }
+                    ++event_index;
+                    continue;
+                }
                 if (due[event_index].type == EVENT_SEQ_TICK ||
                     due[event_index].type == EVENT_SEQ_RATCHET) {
                     bool ratchet =
@@ -2481,6 +2640,17 @@ static void build_state(drift_state_t *state)
     state->harmonic_active_voices = stats.harmonic_active_voices;
     state->harmonic_voice_limit = stats.harmonic_voice_limit;
     state->quality_profile = stats.quality_profile;
+    state->generative_seed = stats.generative_seed;
+    state->generative_generation = stats.generative_generation;
+    state->generative_lock_mask = stats.generative_lock_mask;
+    state->generative_degrees = stats.generative_degrees;
+    state->generative_policy = stats.generative_policy;
+    state->generative_phrase_bars = stats.generative_phrase_bars;
+    state->generative_density = stats.generative_density;
+    state->generative_max_change = stats.generative_max_change;
+    state->generative_fill = stats.generative_fill;
+    state->generative_note_low = stats.generative_note_low;
+    state->generative_note_high = stats.generative_note_high;
     state->harmonic_capacity = stats.harmonic_capacity;
     state->harmonic_gate_voices = stats.harmonic_gate_voices;
     state->harmonic_glide_ms = stats.harmonic_glide_ms;
@@ -3516,6 +3686,30 @@ static bool protocol_submit(const drift_command_t *command)
         return queue_control(CONTROL_VARIATION_PROBABILITY, command->value);
     case DRIFT_PARAM_VARIATION_SEED:
         return queue_control(CONTROL_VARIATION_SEED, command->value);
+    case DRIFT_PARAM_GENERATIVE_SEED:
+        return queue_control(CONTROL_GENERATIVE_SEED, command->value);
+    case DRIFT_PARAM_GENERATIVE_LOCK_MASK:
+        return queue_control(CONTROL_GENERATIVE_LOCK_MASK, command->value);
+    case DRIFT_PARAM_GENERATIVE_POLICY:
+        return queue_control(CONTROL_GENERATIVE_POLICY, command->value);
+    case DRIFT_PARAM_GENERATIVE_PHRASE_BARS:
+        return queue_control(CONTROL_GENERATIVE_PHRASE_BARS,
+                             command->value);
+    case DRIFT_PARAM_GENERATIVE_DENSITY:
+        return queue_control(CONTROL_GENERATIVE_DENSITY, command->value);
+    case DRIFT_PARAM_GENERATIVE_MAX_CHANGE:
+        return queue_control(CONTROL_GENERATIVE_MAX_CHANGE,
+                             command->value);
+    case DRIFT_PARAM_GENERATIVE_FILL:
+        return queue_control(CONTROL_GENERATIVE_FILL, command->value);
+    case DRIFT_PARAM_GENERATIVE_NOTE_LOW:
+        return queue_control(CONTROL_GENERATIVE_NOTE_LOW, command->value);
+    case DRIFT_PARAM_GENERATIVE_NOTE_HIGH:
+        return queue_control(CONTROL_GENERATIVE_NOTE_HIGH, command->value);
+    case DRIFT_PARAM_GENERATIVE_DEGREES:
+        return queue_control(CONTROL_GENERATIVE_DEGREES, command->value);
+    case DRIFT_PARAM_GENERATIVE_REGENERATE:
+        return queue_control(CONTROL_GENERATIVE_REGENERATE, command->value);
     default:
         return false;
     }

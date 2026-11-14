@@ -14,8 +14,9 @@ movement and two scheduler lanes, a four-voice Percussion engine with Pulse/Kick
 Noise/Snare, Metal/Hat and Modal/Ping models and four more scheduler lanes,
 Euclidean masks, event probability, bounded velocity variation, ratchets, swing and
 signed microtiming across all eight lanes, four independent A/B/C/D pattern
-variations with bar-aligned manual and seeded probabilistic switching, a shared
-stereo delay with independent
+variations with bar-aligned manual and seeded probabilistic switching, a
+non-destructive seeded generative overlay with global and per-lane locks, a
+shared stereo delay with independent
 Harmonic, Texture and Percussion sends, ping-pong and multi-tap modes, filtered
 feedback and interpolated time modulation, a four-line half-rate FDN reverb with
 damping and modulated stereo tails, a protected master stage with soft saturation,
@@ -327,6 +328,27 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   randomisation. A queued switch is shown beside the currently active variation;
   after the bar, lane editors reload from the newly active bank.
 
+## Generative variation
+
+- The generative overlay is a separate copy of the active A/B/C/D bank. It
+  changes permitted steps, notes, velocities, ratchets, microtiming and step
+  parameters without modifying the authored base, so clearing the overlay or
+  regenerating it cannot destroy edited patterns.
+- A 32-bit base seed is independent of the A/B/C/D switching seed. Each domain
+  and lane derives its own stream from the seed, generation counter, phrase and
+  lane index, so editing one layer does not reshuffle another.
+- **Lock seed** freezes the overlay and makes the same seed reproduce the same
+  musical decisions. **Evolve** rebuilds the unlocked layers at phrase
+  boundaries. **Regenerate** explicitly advances the generation counter and
+  rebuilds immediately; it never happens as a side effect of editing.
+- Global and per-lane locks preserve the selected lanes. The note range, allowed
+  degree mask, density, fill chance and maximum changes per phrase bound every
+  generated gesture. Fills are only introduced at phrase boundaries.
+- Seed, generation, policy, locks, note range, degrees, density, maximum change,
+  fill and phrase length are stored in the Scene seed-policy section, survive
+  binary/JSON round trips and autosave, and are exposed as `0x0e00..0x0e0a`
+  parameters.
+
 ### Harmonic profiling
 
 Steady-state measurements on the ESP32-C3 at 44.1 kHz with 128-frame blocks,
@@ -588,7 +610,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.20.0 uses protocol version 18. The maximum payload is 1024 bytes. Frames use little-endian fields:
+Firmware 0.21.0 uses protocol version 19. The maximum payload is 1024 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -661,8 +683,10 @@ phase settings, `0x0a40..0x0a5f` for two random-walk rates and seeds,
 `0x0a60..0x0a7f` for two sample-and-hold seeds, `0x0a80..0x0abf` for four MIDI CC
 source numbers, `0x0b00..0x0b73` for eight modulation-slot source,
 destination, signed amount and bipolar fields, `0x0c00..0x0c05` for the six
-performance macros and `0x0d00`/`0x0d01` for quality profile and Harmonic voice
-limit. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+performance macros, `0x0d00`/`0x0d01` for quality profile and Harmonic voice
+limit, and `0x0e00..0x0e0a` for generative seed, lock mask, policy, phrase length,
+density, maximum change, fill chance, note low/high, degree mask and explicit
+regenerate. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
 through 6, and the second Harmonic lane uses slot 7. Lane fields are enabled
 (`0`), length (`1`), division (`2`), direction (`3`), probability (`4`),
@@ -678,7 +702,7 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 1024-byte schema-16 STATE payload contains transport,
+every supported control link. The 1024-byte schema-17 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
@@ -700,8 +724,10 @@ state starts at offset 640: twenty signed source values, four 8-byte LFO records
 two 8-byte random-walk records, two 4-byte sample-and-hold seeds, four CC numbers,
 eight 8-byte route records and fourteen signed destination values. Six macro
 values and two reserved bytes follow at offset 836; quality profile and active
-Harmonic voice limit are at offsets 844 and 845. The remaining space is reserved
-for later state extensions. Scene snapshots use a separate versioned blob and
+Harmonic voice limit are at offsets 844 and 845. The 20-byte generative block at
+offset 848 carries seed, generation, lock mask, degree mask, policy, phrase length,
+density, maximum change, fill, note low/high and reserved bytes. The remaining
+space is reserved for later state extensions. Scene snapshots use a separate versioned blob and
 are not carried in the 1024-byte STATE payload.
 
 Bluetooth GATT UUIDs:
@@ -799,6 +825,9 @@ The tests cover:
   reporting;
 - complete A/B/C/D variation copies, manual and seeded probabilistic bar-boundary
   switching, queued-event cleanup, independent edits and bounded repeatable choices;
+- deterministic non-destructive generative overlays, global/per-lane locks,
+  note-range/degree bounds, maximum per-phrase change, phrase fills, independent
+  domain streams and seed/policy Scene round trips;
 - modulation destinations, bipolar/unipolar mapping, smoothing, independent
   source seeds, invalid/nested routes and LFO configuration;
 - macro curves, base-parameter preservation, smoothing, deterministic Chaos and
@@ -816,7 +845,7 @@ The tests cover:
   restart recovery, latest-debounced-edit persistence, corrupt/truncated/
   wrong-slot/version rejection, failed-write preservation and slot isolation;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
-  master, modulation, macro and quality parameter ranges and schema-16 state
+  master, modulation, macro, quality and generative parameter ranges and schema-17 state
   encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;

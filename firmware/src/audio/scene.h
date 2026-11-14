@@ -6,6 +6,7 @@
 
 #include "audio/delay.h"
 #include "audio/event_queue.h"
+#include "audio/generative.h"
 #include "audio/harmonic_field.h"
 #include "audio/harmonic_performer.h"
 #include "audio/master.h"
@@ -19,7 +20,7 @@
 #include "audio/transport.h"
 
 #define SCENE_SCHEMA_MAJOR 1u
-#define SCENE_SCHEMA_MINOR 0u
+#define SCENE_SCHEMA_MINOR 1u
 #define SCENE_SCHEMA ((uint16_t)((SCENE_SCHEMA_MAJOR << 8) | SCENE_SCHEMA_MINOR))
 #define SCENE_HEADER_SIZE 16u
 #define SCENE_MAX_BYTES 32768u
@@ -53,10 +54,7 @@ typedef enum {
     SCENE_ERR_RANGE,
 } scene_result_t;
 
-typedef struct {
-    uint8_t policy;
-    uint16_t lock_mask;
-} scene_seed_policy_t;
+typedef generative_config_t scene_seed_policy_t;
 
 typedef struct {
     uint16_t bpm;

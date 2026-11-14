@@ -205,6 +205,15 @@ static void make_distinct_scene(scene_t *scene)
     scene->quality.voice_limit = 3u;
     scene->seed_policy.policy = SCENE_SEED_POLICY_EVOLVE;
     scene->seed_policy.lock_mask = 0xaa55u;
+    scene->seed_policy.seed = 0x2468ace0u;
+    scene->seed_policy.generation = 7u;
+    scene->seed_policy.phrase_bars = 8u;
+    scene->seed_policy.density = 61u;
+    scene->seed_policy.max_change = 5u;
+    scene->seed_policy.fill = 47u;
+    scene->seed_policy.note_low = 41u;
+    scene->seed_policy.note_high = 83u;
+    scene->seed_policy.degrees = 0x0a95u;
 }
 
 static uint32_t crc32_bytes(const uint8_t *data, size_t length)
@@ -267,6 +276,51 @@ static bool remove_section(uint8_t *buffer, size_t *length, uint16_t id)
     return false;
 }
 
+static bool shrink_seed_section(uint8_t *buffer, size_t *length)
+{
+    size_t position = SCENE_HEADER_SIZE;
+    while (position + 4u <= *length) {
+        uint16_t section = (uint16_t)(buffer[position] |
+                                      ((uint16_t)buffer[position + 1u] << 8));
+        uint16_t section_length =
+            (uint16_t)(buffer[position + 2u] |
+                       ((uint16_t)buffer[position + 3u] << 8));
+        size_t total = 4u + section_length;
+        if (section == SCENE_SECTION_SEED_POLICY) {
+            if (section_length < 3u) {
+                return false;
+            }
+            size_t removed = section_length - 3u;
+            memmove(buffer + position + 4u + 3u,
+                    buffer + position + 4u + section_length,
+                    *length - position - total);
+            buffer[position + 2u] = 3u;
+            buffer[position + 3u] = 0u;
+            *length -= removed;
+            update_header(buffer, *length);
+            return true;
+        }
+        position += total;
+    }
+    return false;
+}
+
+static void test_legacy_seed_policy_section(void)
+{
+    make_distinct_scene(&scene_a);
+    size_t length = 0u;
+    CHECK(scene_encode(&scene_a, encoded_a, sizeof(encoded_a), &length) ==
+          SCENE_OK);
+    CHECK(shrink_seed_section(encoded_a, &length));
+    CHECK(scene_decode(encoded_a, length, &scene_b) == SCENE_OK);
+    CHECK(scene_b.seed_policy.policy == scene_a.seed_policy.policy);
+    CHECK(scene_b.seed_policy.lock_mask == scene_a.seed_policy.lock_mask);
+    CHECK(scene_b.seed_policy.seed == GENERATIVE_DEFAULT_SEED);
+    CHECK(scene_b.seed_policy.generation == 0u);
+    CHECK(scene_b.seed_policy.max_change ==
+          GENERATIVE_DEFAULT_MAX_CHANGE);
+}
+
 static void test_defaults_and_roundtrip(void)
 {
     scene_defaults(&scene_a);
@@ -320,6 +374,15 @@ static void test_complete_roundtrip(void)
     CHECK(scene_b.quality.profile == QUALITY_PROFILE_WIDE_HARMONY);
     CHECK(scene_b.seed_policy.policy == SCENE_SEED_POLICY_EVOLVE);
     CHECK(scene_b.seed_policy.lock_mask == 0xaa55u);
+    CHECK(scene_b.seed_policy.seed == 0x2468ace0u);
+    CHECK(scene_b.seed_policy.generation == 7u);
+    CHECK(scene_b.seed_policy.phrase_bars == 8u);
+    CHECK(scene_b.seed_policy.density == 61u);
+    CHECK(scene_b.seed_policy.max_change == 5u);
+    CHECK(scene_b.seed_policy.fill == 47u);
+    CHECK(scene_b.seed_policy.note_low == 41u);
+    CHECK(scene_b.seed_policy.note_high == 83u);
+    CHECK(scene_b.seed_policy.degrees == 0x0a95u);
 }
 
 static void test_unknown_and_missing_sections(void)
@@ -482,6 +545,7 @@ int main(void)
 {
     test_defaults_and_roundtrip();
     test_complete_roundtrip();
+    test_legacy_seed_policy_section();
     test_unknown_and_missing_sections();
     test_corruption_rejected();
     test_invalid_ranges();

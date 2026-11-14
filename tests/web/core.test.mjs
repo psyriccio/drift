@@ -23,7 +23,7 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 16,
+    schema: 17,
     bpm: 137,
     level: 20000,
     flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
@@ -814,6 +814,87 @@ test("variation parameters encode stable ids", async () => {
   assert.equal(Core.VARIATION_MODE.PROBABILITY, 1);
 });
 
+test("generative parameters and state expose seed policy", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  const entries = [
+    [Core.PARAM.GENERATIVE_SEED, 0x12345678],
+    [Core.PARAM.GENERATIVE_LOCK_MASK, 0x8103],
+    [Core.PARAM.GENERATIVE_POLICY, Core.GENERATIVE_POLICY.EVOLVE],
+    [Core.PARAM.GENERATIVE_PHRASE_BARS, 8],
+    [Core.PARAM.GENERATIVE_DENSITY, 66],
+    [Core.PARAM.GENERATIVE_MAX_CHANGE, 5],
+    [Core.PARAM.GENERATIVE_FILL, 44],
+    [Core.PARAM.GENERATIVE_NOTE_LOW, 40],
+    [Core.PARAM.GENERATIVE_NOTE_HIGH, 88],
+    [Core.PARAM.GENERATIVE_DEGREES, 0x0ab5],
+    [Core.PARAM.GENERATIVE_REGENERATE, 1],
+  ];
+  for (const [param, value] of entries) {
+    await client.setParam(param, value);
+    const frame = transport.frames.at(-1);
+    assert.equal(frame.opcode, Core.OP.SET_PARAM);
+    const view = payloadView(frame.payload);
+    assert.equal(view.getUint16(0, true), param);
+    assert.equal(view.getInt32(2, true), value);
+  }
+  const state = sampleState({
+    schema: 17,
+    generativeSeed: 0x12345678,
+    generativeGeneration: 4,
+    generativeLockMask: 0x8103,
+    generativePolicy: Core.GENERATIVE_POLICY.EVOLVE,
+    generativePhraseBars: 8,
+    generativeDensity: 66,
+    generativeMaxChange: 5,
+    generativeFill: 44,
+    generativeNoteLow: 40,
+    generativeNoteHigh: 88,
+    generativeDegrees: 0x0ab5,
+  });
+  const decoded = Core.decodeState(Core.statePayload(state));
+  assert.equal(decoded.generativeSeed, 0x12345678);
+  assert.equal(decoded.generativeGeneration, 4);
+  assert.equal(decoded.generativeLockMask, 0x8103);
+  assert.equal(decoded.generativePolicy, Core.GENERATIVE_POLICY.EVOLVE);
+  assert.equal(decoded.generativePhraseBars, 8);
+  assert.equal(decoded.generativeDensity, 66);
+  assert.equal(decoded.generativeMaxChange, 5);
+  assert.equal(decoded.generativeFill, 44);
+  assert.equal(decoded.generativeNoteLow, 40);
+  assert.equal(decoded.generativeNoteHigh, 88);
+  assert.equal(decoded.generativeDegrees, 0x0ab5);
+  assert.equal(Core.GENERATIVE_LOCK_GLOBAL, 0x8000);
+});
+
+test("scene JSON preserves generative seed policy", async () => {
+  const fixture = Core.decodeSceneBinary(
+    await loadSceneFixture("scene-default.bin"));
+  fixture.schemaMinor = 1;
+  fixture.seedPolicy = {
+    policy: Core.GENERATIVE_POLICY.EVOLVE,
+    lockMask: 0x8103,
+    seed: 0x2468ace0,
+    generation: 7,
+    phraseBars: 8,
+    density: 61,
+    maxChange: 5,
+    fill: 47,
+    noteLow: 41,
+    noteHigh: 83,
+    degrees: 0x0a95,
+  };
+  const encoded = Core.encodeSceneJson(fixture);
+  const decoded = Core.decodeSceneBinary(encoded);
+  assert.equal(decoded.schemaMinor, 1);
+  for (const key of ["policy", "lockMask", "seed", "generation",
+    "phraseBars", "density", "maxChange", "fill", "noteLow", "noteHigh",
+    "degrees"]) {
+    assert.equal(decoded.seedPolicy[key], fixture.seedPolicy[key]);
+  }
+  assert.equal(Core.validateSceneJson(decoded), null);
+});
+
 test("state frames update diagnostics without polling", () => {
   const transport = mockTransport();
   const states = [];
@@ -945,7 +1026,7 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].macros), [64, 80, 40, 96, 55, 0]);
   assert.equal(Core.STATE_SIZE, 1024);
   assert.equal(Core.MAX_PAYLOAD, 1024);
-  assert.equal(Core.VERSION, 18);
+  assert.equal(Core.VERSION, 19);
 });
 
 test("state assembler accepts low-MTU chunk counts above 64", () => {

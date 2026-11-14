@@ -14,6 +14,7 @@ add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/beat_clock.c"
     "${DRIFT_AUDIO_DIR}/delay.c"
     "${DRIFT_AUDIO_DIR}/event_queue.c"
+    "${DRIFT_AUDIO_DIR}/generative.c"
     "${DRIFT_AUDIO_DIR}/harmonic_field.c"
     "${DRIFT_AUDIO_DIR}/harmonic_performer.c"
     "${DRIFT_AUDIO_DIR}/harmonic_voice.c"
@@ -67,6 +68,14 @@ endif()
 
 add_executable(drift_sequencer_tests test_sequencer.c)
 target_link_libraries(drift_sequencer_tests PRIVATE drift_audio)
+
+add_executable(drift_generative_tests test_generative.c)
+target_link_libraries(drift_generative_tests PRIVATE drift_audio)
+if(MSVC)
+    target_compile_options(drift_generative_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_generative_tests PRIVATE -Wall -Wextra -Werror)
+endif()
 if(MSVC)
     target_compile_options(drift_sequencer_tests PRIVATE /W4 /WX)
 else()
@@ -288,6 +297,7 @@ add_test(NAME ble_midi COMMAND drift_midi_tests)
 add_test(NAME texture_engine COMMAND drift_texture_tests)
 add_test(NAME percussion_engine COMMAND drift_percussion_tests)
 add_test(NAME pattern_variations COMMAND drift_variation_tests)
+add_test(NAME generative_variation COMMAND drift_generative_tests)
 add_test(NAME delay_engine COMMAND drift_delay_tests)
 add_test(NAME reverb_engine COMMAND drift_reverb_tests)
 add_test(NAME master_engine COMMAND drift_master_tests)

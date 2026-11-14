@@ -161,6 +161,15 @@ static void make_scene(scene_t *scene, uint16_t bpm)
     scene->quality.voice_limit = 3u;
     scene->seed_policy.policy = SCENE_SEED_POLICY_EVOLVE;
     scene->seed_policy.lock_mask = 0x0021u;
+    scene->seed_policy.seed = 0x0badf00du;
+    scene->seed_policy.generation = 3u;
+    scene->seed_policy.phrase_bars = 8u;
+    scene->seed_policy.density = 64u;
+    scene->seed_policy.max_change = 4u;
+    scene->seed_policy.fill = 55u;
+    scene->seed_policy.note_low = 43u;
+    scene->seed_policy.note_high = 79u;
+    scene->seed_policy.degrees = 0x0a55u;
 }
 
 static size_t encoded_bytes(const scene_t *scene, uint8_t *out)
@@ -199,6 +208,9 @@ static void test_all_slots_roundtrip(void)
         CHECK(loaded.quality.profile == QUALITY_PROFILE_WIDE_HARMONY);
         CHECK(loaded.seed_policy.policy == SCENE_SEED_POLICY_EVOLVE);
         CHECK(loaded.seed_policy.lock_mask == 0x0021u);
+        CHECK(loaded.seed_policy.seed == 0x0badf00du);
+        CHECK(loaded.seed_policy.generation == 3u);
+        CHECK(loaded.seed_policy.degrees == 0x0a55u);
     }
     CHECK(scene_store_slot_mask(&backend) == 0xffu);
 }
@@ -222,6 +234,10 @@ static void test_autosave_and_restart(void)
                            sizeof(scratch)) == SCENE_STORE_OK);
     CHECK(loaded.bpm == 137u);
     CHECK(loaded.seed_policy.lock_mask == 0x0021u);
+    CHECK(loaded.seed_policy.seed == 0x0badf00du);
+    CHECK(loaded.seed_policy.generation == 3u);
+    CHECK(loaded.seed_policy.fill == 55u);
+    CHECK(loaded.seed_policy.note_low == 43u);
     CHECK(loaded.quality.voice_limit == 3u);
 }
 

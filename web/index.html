@@ -217,6 +217,30 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
+          <label>Generative variation</label>
+          <output id="generativeStatus">Seed locked</output>
+        </div>
+        <div class="inline">
+          <label class="toggle">Base seed <input id="generativeSeed" type="number" min="0" max="4294967295" step="1" value="0" disabled></label>
+          <button id="generativeSeedRandomize" disabled>Randomize seed</button>
+          <label class="toggle"><input id="generativeLockSeed" type="checkbox" disabled> Lock seed</label>
+          <button id="generativeRegenerate" disabled>Regenerate</button>
+        </div>
+        <div class="inline">
+          <label class="toggle">Note low <input id="generativeNoteLow" type="number" min="0" max="127" step="1" value="36" disabled></label>
+          <label class="toggle">Note high <input id="generativeNoteHigh" type="number" min="0" max="127" step="1" value="96" disabled></label>
+          <label class="toggle">Density <input id="generativeDensity" type="number" min="0" max="100" step="1" value="35" disabled></label>
+          <label class="toggle">Max change <input id="generativeMaxChange" type="number" min="1" max="8" step="1" value="2" disabled></label>
+          <label class="toggle">Phrase bars <input id="generativePhraseBars" type="number" min="1" max="16" step="1" value="4" disabled></label>
+          <label class="toggle">Fill <input id="generativeFill" type="number" min="0" max="100" step="1" value="30" disabled></label>
+        </div>
+        <div id="generativeLocks" class="inline"></div>
+        <div id="generativeDegrees" class="inline"></div>
+        <p class="hint">The overlay never edits the stored A/B/C/D pattern. A locked seed freezes the generated result; evolving mode advances it only on phrase boundaries. Locks preserve selected lanes or everything. Every generated note is constrained by the note range and allowed degree mask, and each lane changes at most the configured number of steps per phrase. Regenerate is always explicit.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
           <label>Harmonic sequencer lane</label>
           <output id="lanePosition">1 / 16</output>
         </div>
@@ -947,7 +971,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 18;
+  const VERSION = 19;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 1024;
@@ -1108,6 +1132,17 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     MACRO_CHAOS: 5,
     QUALITY_PROFILE: 0x0d00,
     HARMONIC_VOICE_LIMIT: 0x0d01,
+    GENERATIVE_SEED: 0x0e00,
+    GENERATIVE_LOCK_MASK: 0x0e01,
+    GENERATIVE_POLICY: 0x0e02,
+    GENERATIVE_PHRASE_BARS: 0x0e03,
+    GENERATIVE_DENSITY: 0x0e04,
+    GENERATIVE_MAX_CHANGE: 0x0e05,
+    GENERATIVE_FILL: 0x0e06,
+    GENERATIVE_NOTE_LOW: 0x0e07,
+    GENERATIVE_NOTE_HIGH: 0x0e08,
+    GENERATIVE_DEGREES: 0x0e09,
+    GENERATIVE_REGENERATE: 0x0e0a,
   });
 
   const QUALITY_PROFILE = Object.freeze({
@@ -1279,6 +1314,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   const MACRO_STATE_BASE = 836;
   const MACRO_STATE_BYTES = 8;
   const QUALITY_STATE_BASE = 844;
+  const GENERATIVE_STATE_BASE = 848;
   const HARMONIC_CAPACITY = 4;
   const HARMONIC_VOICE_LIMIT_MAX = 3;
   const MACRO_COUNT = 6;
@@ -1794,6 +1830,26 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       state.qualityProfile ?? QUALITY_PROFILE.BALANCED_SPACE);
     view.setUint8(QUALITY_STATE_BASE + 1,
       qualityVoiceLimit(state.qualityProfile, state.harmonicVoiceLimit));
+    writeU32(view, GENERATIVE_STATE_BASE, state.generativeSeed ?? 0);
+    writeU32(view, GENERATIVE_STATE_BASE + 4, state.generativeGeneration ?? 0);
+    writeU16(view, GENERATIVE_STATE_BASE + 8,
+      state.generativeLockMask ?? 0);
+    writeU16(view, GENERATIVE_STATE_BASE + 10,
+      state.generativeDegrees ?? 0x0fff);
+    view.setUint8(GENERATIVE_STATE_BASE + 12,
+      state.generativePolicy ?? 0);
+    view.setUint8(GENERATIVE_STATE_BASE + 13,
+      state.generativePhraseBars ?? 4);
+    view.setUint8(GENERATIVE_STATE_BASE + 14,
+      state.generativeDensity ?? 35);
+    view.setUint8(GENERATIVE_STATE_BASE + 15,
+      state.generativeMaxChange ?? 2);
+    view.setUint8(GENERATIVE_STATE_BASE + 16,
+      state.generativeFill ?? 30);
+    view.setUint8(GENERATIVE_STATE_BASE + 17,
+      state.generativeNoteLow ?? 36);
+    view.setUint8(GENERATIVE_STATE_BASE + 18,
+      state.generativeNoteHigh ?? 96);
     return new Uint8Array(buffer);
   }
 
@@ -1985,6 +2041,18 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       variationSeed: view.getUint32(VARIATION_STATE_BASE + 4, true),
       variationDraws: view.getUint32(VARIATION_STATE_BASE + 8, true),
       variationSwitches: view.getUint32(VARIATION_STATE_BASE + 12, true),
+      generativeSeed: view.getUint32(GENERATIVE_STATE_BASE, true),
+      generativeGeneration:
+        view.getUint32(GENERATIVE_STATE_BASE + 4, true),
+      generativeLockMask: view.getUint16(GENERATIVE_STATE_BASE + 8, true),
+      generativeDegrees: view.getUint16(GENERATIVE_STATE_BASE + 10, true),
+      generativePolicy: view.getUint8(GENERATIVE_STATE_BASE + 12),
+      generativePhraseBars: view.getUint8(GENERATIVE_STATE_BASE + 13),
+      generativeDensity: view.getUint8(GENERATIVE_STATE_BASE + 14),
+      generativeMaxChange: view.getUint8(GENERATIVE_STATE_BASE + 15),
+      generativeFill: view.getUint8(GENERATIVE_STATE_BASE + 16),
+      generativeNoteLow: view.getUint8(GENERATIVE_STATE_BASE + 17),
+      generativeNoteHigh: view.getUint8(GENERATIVE_STATE_BASE + 18),
       reverbHarmonicSend: view.getUint16(REVERB_STATE_BASE, true),
       reverbTextureSend: view.getUint16(REVERB_STATE_BASE + 2, true),
       reverbPercussionSend: view.getUint16(REVERB_STATE_BASE + 4, true),
@@ -2045,7 +2113,25 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
   const SCENE_MAGIC = 0x43535244;
   const SCENE_SCHEMA_MAJOR = 1;
-  const SCENE_SCHEMA_MINOR = 0;
+  const SCENE_SCHEMA_MINOR = 1;
+  const GENERATIVE_POLICY = Object.freeze({
+    REPEAT: 0,
+    EVOLVE: 1,
+  });
+  const GENERATIVE_LOCK_GLOBAL = 0x8000;
+  const GENERATIVE_DEFAULTS = Object.freeze({
+    seed: 0x6d2b79f5,
+    generation: 0,
+    policy: 0,
+    lockMask: 0,
+    phraseBars: 4,
+    density: 35,
+    maxChange: 2,
+    fill: 30,
+    noteLow: 36,
+    noteHigh: 96,
+    degrees: 0x0fff,
+  });
   const SCENE_HEADER_SIZE = 16;
   const SCENE_MAX_BYTES = 32768;
   const SCENE_SLOT_COUNT = 8;
@@ -2789,9 +2875,36 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         case SCENE_SECTION.QUALITY:
           scene.quality = { profile: sub.u8(), voiceLimit: sub.u8() };
           break;
-        case SCENE_SECTION.SEED_POLICY:
-          scene.seedPolicy = { policy: sub.u8(), lockMask: sub.u16() };
+        case SCENE_SECTION.SEED_POLICY: {
+          const policy = sub.u8();
+          const lockMask = sub.u16();
+          const seedPolicy = {
+            policy,
+            lockMask,
+            seed: GENERATIVE_DEFAULTS.seed,
+            generation: GENERATIVE_DEFAULTS.generation,
+            phraseBars: GENERATIVE_DEFAULTS.phraseBars,
+            density: GENERATIVE_DEFAULTS.density,
+            maxChange: GENERATIVE_DEFAULTS.maxChange,
+            fill: GENERATIVE_DEFAULTS.fill,
+            noteLow: GENERATIVE_DEFAULTS.noteLow,
+            noteHigh: GENERATIVE_DEFAULTS.noteHigh,
+            degrees: GENERATIVE_DEFAULTS.degrees,
+          };
+          if (sub.remaining() >= 16) {
+            seedPolicy.seed = sub.u32();
+            seedPolicy.generation = sub.u32();
+            seedPolicy.phraseBars = sub.u8();
+            seedPolicy.density = sub.u8();
+            seedPolicy.maxChange = sub.u8();
+            seedPolicy.fill = sub.u8();
+            seedPolicy.noteLow = sub.u8();
+            seedPolicy.noteHigh = sub.u8();
+            seedPolicy.degrees = sub.u16();
+          }
+          scene.seedPolicy = seedPolicy;
           break;
+        }
         default:
           break;
       }
@@ -2845,7 +2958,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
     const writer = new SceneWriter();
     writer.u32(SCENE_MAGIC);
-    writer.u16((SCENE_SCHEMA_MAJOR << 8) | SCENE_SCHEMA_MINOR);
+    writer.u16((SCENE_SCHEMA_MAJOR << 8) |
+      (scene.schemaMinor ?? SCENE_SCHEMA_MINOR));
     writer.u16(SCENE_HEADER_SIZE);
     writer.u32(0);
     writer.u32(0);
@@ -2962,6 +3076,20 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     section = writer.beginSection(SCENE_SECTION.SEED_POLICY);
     writer.u8(scene.seedPolicy.policy);
     writer.u16(scene.seedPolicy.lockMask);
+    if ((scene.schemaMinor ?? SCENE_SCHEMA_MINOR) >= 1) {
+      writer.u32(scene.seedPolicy.seed ?? GENERATIVE_DEFAULTS.seed);
+      writer.u32(scene.seedPolicy.generation ??
+        GENERATIVE_DEFAULTS.generation);
+      writer.u8(scene.seedPolicy.phraseBars ??
+        GENERATIVE_DEFAULTS.phraseBars);
+      writer.u8(scene.seedPolicy.density ?? GENERATIVE_DEFAULTS.density);
+      writer.u8(scene.seedPolicy.maxChange ??
+        GENERATIVE_DEFAULTS.maxChange);
+      writer.u8(scene.seedPolicy.fill ?? GENERATIVE_DEFAULTS.fill);
+      writer.u8(scene.seedPolicy.noteLow ?? GENERATIVE_DEFAULTS.noteLow);
+      writer.u8(scene.seedPolicy.noteHigh ?? GENERATIVE_DEFAULTS.noteHigh);
+      writer.u16(scene.seedPolicy.degrees ?? GENERATIVE_DEFAULTS.degrees);
+    }
     writer.endSection(section);
 
     const payloadLength = writer.position - SCENE_HEADER_SIZE;
@@ -3268,8 +3396,27 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       quality.profile === 1 ? 3 : 2);
 
     const seed = section("seedPolicy");
+    const seedDefaults = GENERATIVE_DEFAULTS;
     range("seedPolicy.policy", seed.policy, 0, 1);
     range("seedPolicy.lockMask", seed.lockMask, 0, 65535);
+    range("seedPolicy.seed", seed.seed ?? seedDefaults.seed, 0,
+      0xffffffff);
+    range("seedPolicy.generation", seed.generation ??
+      seedDefaults.generation, 0, 0xffffffff);
+    range("seedPolicy.phraseBars", seed.phraseBars ??
+      seedDefaults.phraseBars, 1, 16);
+    range("seedPolicy.density", seed.density ?? seedDefaults.density, 0, 100);
+    range("seedPolicy.maxChange", seed.maxChange ??
+      seedDefaults.maxChange, 1, 8);
+    range("seedPolicy.fill", seed.fill ?? seedDefaults.fill, 0, 100);
+    range("seedPolicy.noteLow", seed.noteLow ?? seedDefaults.noteLow, 0, 127);
+    range("seedPolicy.noteHigh", seed.noteHigh ??
+      seedDefaults.noteHigh, 0, 127);
+    check("seedPolicy.noteLow <= seedPolicy.noteHigh",
+      (seed.noteLow ?? seedDefaults.noteLow) <=
+      (seed.noteHigh ?? seedDefaults.noteHigh));
+    const degrees = seed.degrees ?? seedDefaults.degrees;
+    range("seedPolicy.degrees", degrees, 1, 0x0fff);
 
     return errors.length ? `invalid scene value: ${errors[0]}` : null;
   }
@@ -4517,6 +4664,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     qualityProfileName,
     qualityVoiceLimit,
     QUALITY_PROFILE,
+    GENERATIVE_POLICY,
+    GENERATIVE_LOCK_GLOBAL,
+    GENERATIVE_DEFAULTS,
     HARMONIC_CAPACITY,
     HARMONIC_VOICE_LIMIT_MAX,
     MACRO_COUNT,
@@ -4654,6 +4804,19 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     variationProbability: document.getElementById("variationProbability"),
     variationSeed: document.getElementById("variationSeed"),
     variationSeedRandomize: document.getElementById("variationSeedRandomize"),
+    generativeStatus: document.getElementById("generativeStatus"),
+    generativeSeed: document.getElementById("generativeSeed"),
+    generativeSeedRandomize: document.getElementById("generativeSeedRandomize"),
+    generativeLockSeed: document.getElementById("generativeLockSeed"),
+    generativeRegenerate: document.getElementById("generativeRegenerate"),
+    generativeNoteLow: document.getElementById("generativeNoteLow"),
+    generativeNoteHigh: document.getElementById("generativeNoteHigh"),
+    generativeDensity: document.getElementById("generativeDensity"),
+    generativeMaxChange: document.getElementById("generativeMaxChange"),
+    generativePhraseBars: document.getElementById("generativePhraseBars"),
+    generativeFill: document.getElementById("generativeFill"),
+    generativeLocks: document.getElementById("generativeLocks"),
+    generativeDegrees: document.getElementById("generativeDegrees"),
     lanePosition: document.getElementById("lanePosition"),
     laneEnabled: document.getElementById("laneEnabled"),
     laneLength: document.getElementById("laneLength"),
@@ -5078,6 +5241,115 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
   }
 
+  const generativeLocks = [
+    { bit: 0, label: "H1" },
+    { bit: 7, label: "H2" },
+    { bit: 1, label: "T1" },
+    { bit: 2, label: "T2" },
+    { bit: 3, label: "P1" },
+    { bit: 4, label: "P2" },
+    { bit: 5, label: "P3" },
+    { bit: 6, label: "P4" },
+  ];
+  const generativeDegreeNames = [
+    "1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7",
+  ];
+  const generativeLockInputs = [];
+  const generativeDegreeInputs = [];
+
+  function buildGenerativeControls() {
+    ui.generativeLocks.replaceChildren();
+    generativeLockInputs.length = 0;
+    const allLabel = document.createElement("label");
+    allLabel.className = "toggle";
+    const all = document.createElement("input");
+    all.type = "checkbox";
+    all.dataset.bit = String(Core.GENERATIVE_LOCK_GLOBAL);
+    allLabel.append(all, document.createTextNode(" All"));
+    ui.generativeLocks.append(allLabel);
+    generativeLockInputs.push(all);
+    for (const [index, lock] of generativeLocks.entries()) {
+      const label = document.createElement("label");
+      label.className = "toggle";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.dataset.bit = String(lock.bit);
+      label.append(input, document.createTextNode(` ${lock.label}`));
+      ui.generativeLocks.append(label);
+      generativeLockInputs.push(input);
+      if (index === 3) {
+        ui.generativeLocks.append(document.createElement("br"));
+      }
+    }
+    for (const input of generativeLockInputs) {
+      input.disabled = true;
+      input.addEventListener("change", () => {
+        let mask = 0;
+        for (const item of generativeLockInputs) {
+          if (item.checked) {
+            mask |= 1 << Number(item.dataset.bit);
+          }
+        }
+        sendAction(() => client.setParam(
+          Core.PARAM.GENERATIVE_LOCK_MASK, mask >>> 0));
+      });
+    }
+
+    ui.generativeDegrees.replaceChildren();
+    generativeDegreeInputs.length = 0;
+    for (let degree = 0; degree < generativeDegreeNames.length; degree += 1) {
+      const label = document.createElement("label");
+      label.className = "toggle";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.dataset.degree = String(degree);
+      label.append(input,
+        document.createTextNode(` ${generativeDegreeNames[degree]}`));
+      ui.generativeDegrees.append(label);
+      generativeDegreeInputs.push(input);
+      input.disabled = true;
+      input.addEventListener("change", () => {
+        let mask = 0;
+        for (const item of generativeDegreeInputs) {
+          if (item.checked) {
+            mask |= 1 << Number(item.dataset.degree);
+          }
+        }
+        sendAction(() => client.setParam(
+          Core.PARAM.GENERATIVE_DEGREES, mask || 1));
+      });
+    }
+  }
+
+  function renderGenerative(state) {
+    setIfIdle(ui.generativeSeed, state.generativeSeed ?? 0);
+    const locked =
+      (state.generativePolicy ?? Core.GENERATIVE_POLICY.REPEAT) ===
+        Core.GENERATIVE_POLICY.REPEAT;
+    if (document.activeElement !== ui.generativeLockSeed) {
+      ui.generativeLockSeed.checked = locked;
+    }
+    setIfIdle(ui.generativeNoteLow, state.generativeNoteLow ?? 36);
+    setIfIdle(ui.generativeNoteHigh, state.generativeNoteHigh ?? 96);
+    setIfIdle(ui.generativeDensity, state.generativeDensity ?? 35);
+    setIfIdle(ui.generativeMaxChange, state.generativeMaxChange ?? 2);
+    setIfIdle(ui.generativePhraseBars, state.generativePhraseBars ?? 4);
+    setIfIdle(ui.generativeFill, state.generativeFill ?? 30);
+    const mask = state.generativeLockMask ?? 0;
+    for (const input of generativeLockInputs) {
+      const bit = Number(input.dataset.bit);
+      input.checked = (mask & (1 << bit)) !== 0;
+    }
+    const degrees = state.generativeDegrees ?? 0x0fff;
+    for (const input of generativeDegreeInputs) {
+      const degree = Number(input.dataset.degree);
+      input.checked = (degrees & (1 << degree)) !== 0;
+    }
+    ui.generativeStatus.textContent =
+      `${locked ? "Seed locked" : "Evolving"} - generation ` +
+      `${state.generativeGeneration ?? 0}`;
+  }
+
   function renderVariations(state) {
     const active = Math.max(0, Math.min(Core.VARIATION_COUNT - 1,
       state.variationActive ?? 0));
@@ -5123,6 +5395,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   }
 
   buildVariationButtons();
+  buildGenerativeControls();
   buildPercussionControls();
 
   function log(message, kind) {
@@ -5147,7 +5420,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.macroDensity, ui.macroMotion, ui.macroTension, ui.macroSpace,
       ui.macroDirt, ui.macroChaos, ui.performMasterVolume,
       ui.variationMode, ui.variationProbability, ui.variationSeed,
-      ui.variationSeedRandomize,
+      ui.variationSeedRandomize, ui.generativeSeed,
+      ui.generativeSeedRandomize, ui.generativeLockSeed,
+      ui.generativeRegenerate, ui.generativeNoteLow,
+      ui.generativeNoteHigh, ui.generativeDensity,
+      ui.generativeMaxChange, ui.generativePhraseBars, ui.generativeFill,
       ui.harmonicMode, ui.qualityProfile, ui.harmonicVoices,
       ui.root, ui.scale, ui.quantize, ui.rangeLow, ui.rangeHigh,
       ui.octave, ui.velocity, ui.glide, ui.allNotes, ui.harmonicLevel, ui.pan,
@@ -5205,6 +5482,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
     for (const button of variationButtons) {
       button.disabled = !enabled;
+    }
+    for (const input of [...generativeLockInputs, ...generativeDegreeInputs]) {
+      input.disabled = !enabled;
     }
     for (const button of ui.laneSteps.querySelectorAll("button")) {
       button.disabled = !enabled;
@@ -6401,6 +6681,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     const previousVariation = clientState?.variationActive;
     clientState = state;
     renderVariations(state);
+    renderGenerative(state);
     if (previousVariation !== undefined &&
         previousVariation !== (state.variationActive ?? 0)) {
       requestLane();
@@ -7416,6 +7697,59 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     const seed = Math.floor(Math.random() * 0x100000000);
     ui.variationSeed.value = String(seed);
     sendAction(() => client.setParam(Core.PARAM.VARIATION_SEED, seed));
+  });
+  ui.generativeSeed.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.GENERATIVE_SEED,
+      Math.max(0, Math.min(0xffffffff,
+        Math.round(Number(ui.generativeSeed.value) || 0)))));
+  });
+  ui.generativeSeedRandomize.addEventListener("click", () => {
+    const seed = Math.floor(Math.random() * 0x100000000);
+    ui.generativeSeed.value = String(seed);
+    sendAction(async () => {
+      await client.setParam(Core.PARAM.GENERATIVE_SEED, seed);
+      await client.setParam(Core.PARAM.GENERATIVE_REGENERATE, 1);
+    });
+  });
+  ui.generativeLockSeed.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.GENERATIVE_POLICY,
+      ui.generativeLockSeed.checked
+        ? Core.GENERATIVE_POLICY.REPEAT
+        : Core.GENERATIVE_POLICY.EVOLVE));
+  });
+  ui.generativeRegenerate.addEventListener("click", () => {
+    sendAction(() => client.setParam(
+      Core.PARAM.GENERATIVE_REGENERATE, 1));
+  });
+  function sendGenerativeNumber(element, param, min, max) {
+    const value = Math.max(min, Math.min(max,
+      Math.round(Number(element.value) || min)));
+    element.value = String(value);
+    sendAction(() => client.setParam(param, value));
+  }
+  ui.generativeNoteLow.addEventListener("change", () => {
+    sendGenerativeNumber(ui.generativeNoteLow,
+      Core.PARAM.GENERATIVE_NOTE_LOW, 0, 127);
+  });
+  ui.generativeNoteHigh.addEventListener("change", () => {
+    sendGenerativeNumber(ui.generativeNoteHigh,
+      Core.PARAM.GENERATIVE_NOTE_HIGH, 0, 127);
+  });
+  ui.generativeDensity.addEventListener("change", () => {
+    sendGenerativeNumber(ui.generativeDensity,
+      Core.PARAM.GENERATIVE_DENSITY, 0, 100);
+  });
+  ui.generativeMaxChange.addEventListener("change", () => {
+    sendGenerativeNumber(ui.generativeMaxChange,
+      Core.PARAM.GENERATIVE_MAX_CHANGE, 1, 8);
+  });
+  ui.generativePhraseBars.addEventListener("change", () => {
+    sendGenerativeNumber(ui.generativePhraseBars,
+      Core.PARAM.GENERATIVE_PHRASE_BARS, 1, 16);
+  });
+  ui.generativeFill.addEventListener("change", () => {
+    sendGenerativeNumber(ui.generativeFill,
+      Core.PARAM.GENERATIVE_FILL, 0, 100);
   });
 
   function setTextureLaneSetting(lane, field, value) {

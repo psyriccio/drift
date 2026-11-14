@@ -736,6 +736,15 @@ void scene_defaults(scene_t *scene)
     quality_config_init(&scene->quality);
     scene->seed_policy.policy = SCENE_SEED_POLICY_REPEAT;
     scene->seed_policy.lock_mask = 0u;
+    scene->seed_policy.seed = GENERATIVE_DEFAULT_SEED;
+    scene->seed_policy.generation = 0u;
+    scene->seed_policy.phrase_bars = GENERATIVE_DEFAULT_PHRASE_BARS;
+    scene->seed_policy.density = GENERATIVE_DEFAULT_DENSITY;
+    scene->seed_policy.max_change = GENERATIVE_DEFAULT_MAX_CHANGE;
+    scene->seed_policy.fill = GENERATIVE_DEFAULT_FILL;
+    scene->seed_policy.note_low = HARMONIC_FIELD_DEFAULT_LOW;
+    scene->seed_policy.note_high = HARMONIC_FIELD_DEFAULT_HIGH;
+    scene->seed_policy.degrees = 0x0fffu;
 }
 
 scene_result_t scene_validate(const scene_t *scene)
@@ -836,7 +845,16 @@ scene_result_t scene_validate(const scene_t *scene)
             quality_profile_max_voices(scene->quality.profile)) {
         return SCENE_ERR_RANGE;
     }
-    if (scene->seed_policy.policy > SCENE_SEED_POLICY_EVOLVE) {
+    if (scene->seed_policy.policy > SCENE_SEED_POLICY_EVOLVE ||
+        scene->seed_policy.phrase_bars < 1u ||
+        scene->seed_policy.phrase_bars > 16u ||
+        scene->seed_policy.density > 100u ||
+        scene->seed_policy.max_change < 1u ||
+        scene->seed_policy.max_change > GENERATIVE_MAX_CHANGE ||
+        scene->seed_policy.fill > 100u ||
+        scene->seed_policy.note_low > scene->seed_policy.note_high ||
+        scene->seed_policy.note_high > 127u ||
+        (scene->seed_policy.degrees & 0x0fffu) == 0u) {
         return SCENE_ERR_RANGE;
     }
     return SCENE_OK;
@@ -892,6 +910,45 @@ static void read_patterns(scene_reader_t *reader, scene_t *scene)
                 &scene->variations.variations[variation].percussion[lane]);
         }
     }
+}
+
+static void write_seed_policy(scene_writer_t *writer,
+                              const scene_seed_policy_t *policy)
+{
+    writer_u8(writer, policy->policy);
+    writer_u16(writer, policy->lock_mask);
+    writer_u32(writer, policy->seed);
+    writer_u32(writer, policy->generation);
+    writer_u8(writer, policy->phrase_bars);
+    writer_u8(writer, policy->density);
+    writer_u8(writer, policy->max_change);
+    writer_u8(writer, policy->fill);
+    writer_u8(writer, policy->note_low);
+    writer_u8(writer, policy->note_high);
+    writer_u16(writer, policy->degrees);
+}
+
+static void read_seed_policy(scene_reader_t *reader,
+                             scene_seed_policy_t *policy)
+{
+    policy->policy = reader_u8(reader);
+    policy->lock_mask = reader_u16(reader);
+    if (!reader->ok || reader->position == reader->length) {
+        return;
+    }
+    if (reader->length - reader->position < 16u) {
+        reader->ok = false;
+        return;
+    }
+    policy->seed = reader_u32(reader);
+    policy->generation = reader_u32(reader);
+    policy->phrase_bars = reader_u8(reader);
+    policy->density = reader_u8(reader);
+    policy->max_change = reader_u8(reader);
+    policy->fill = reader_u8(reader);
+    policy->note_low = reader_u8(reader);
+    policy->note_high = reader_u8(reader);
+    policy->degrees = reader_u16(reader);
 }
 
 static void write_modulation(scene_writer_t *writer, const scene_t *scene)
@@ -1166,8 +1223,7 @@ scene_result_t scene_encode(const scene_t *scene, uint8_t *buffer,
     writer_end_section(&writer, section);
 
     section = writer_begin_section(&writer, SCENE_SECTION_SEED_POLICY);
-    writer_u8(&writer, scene->seed_policy.policy);
-    writer_u16(&writer, scene->seed_policy.lock_mask);
+    write_seed_policy(&writer, &scene->seed_policy);
     writer_end_section(&writer, section);
 
     if (!writer.ok || writer.length > SCENE_MAX_BYTES ||
@@ -1322,8 +1378,7 @@ scene_result_t scene_decode(const uint8_t *buffer, size_t length,
             out->quality.voice_limit = reader_u8(&sub);
             break;
         case SCENE_SECTION_SEED_POLICY:
-            out->seed_policy.policy = reader_u8(&sub);
-            out->seed_policy.lock_mask = reader_u16(&sub);
+            read_seed_policy(&sub, &out->seed_policy);
             break;
         default:
             sub.position = sub.length;

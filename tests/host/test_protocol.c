@@ -381,6 +381,22 @@ static void test_harmonic_params(void)
         63u, DRIFT_PARAM_VARIATION_SEED, 0x7fffffff, buffer, sizeof(buffer));
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    len = drift_protocol_encode_set_param(
+        64u, DRIFT_PARAM_GENERATIVE_MAX_CHANGE, 5, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.param == DRIFT_PARAM_GENERATIVE_MAX_CHANGE);
+    CHECK(command.value == 5);
+    len = drift_protocol_encode_set_param(
+        65u, DRIFT_PARAM_GENERATIVE_MAX_CHANGE, 9, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+    len = drift_protocol_encode_set_param(
+        66u, DRIFT_PARAM_GENERATIVE_DEGREES, 0, buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
 }
 
 static void test_state_roundtrip(void)
@@ -449,6 +465,17 @@ static void test_state_roundtrip(void)
         .harmonic_active_voices = 3u,
         .harmonic_voice_limit = 3u,
         .quality_profile = 1u,
+        .generative_seed = 0x12345678u,
+        .generative_generation = 9u,
+        .generative_lock_mask = 0x8103u,
+        .generative_degrees = 0x0ab5u,
+        .generative_policy = 1u,
+        .generative_phrase_bars = 8u,
+        .generative_density = 66u,
+        .generative_max_change = 5u,
+        .generative_fill = 44u,
+        .generative_note_low = 40u,
+        .generative_note_high = 88u,
         .harmonic_capacity = 4u,
         .harmonic_gate_voices = 1u,
         .harmonic_glide_ms = 2750u,
@@ -814,10 +841,21 @@ static void test_state_roundtrip(void)
     for (uint8_t i = 0u; i < 6u; ++i) {
         CHECK(decoded.macro_value[i] == state.macro_value[i]);
     }
+    CHECK(decoded.generative_seed == 0x12345678u);
+    CHECK(decoded.generative_generation == 9u);
+    CHECK(decoded.generative_lock_mask == 0x8103u);
+    CHECK(decoded.generative_degrees == 0x0ab5u);
+    CHECK(decoded.generative_policy == 1u);
+    CHECK(decoded.generative_phrase_bars == 8u);
+    CHECK(decoded.generative_density == 66u);
+    CHECK(decoded.generative_max_change == 5u);
+    CHECK(decoded.generative_fill == 44u);
+    CHECK(decoded.generative_note_low == 40u);
+    CHECK(decoded.generative_note_high == 88u);
     CHECK(DRIFT_STATE_PAYLOAD_SIZE == 1024u);
     CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 1024u);
-    CHECK(DRIFT_STATE_SCHEMA == 16u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 18u);
+    CHECK(DRIFT_STATE_SCHEMA == 17u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 19u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,

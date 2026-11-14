@@ -345,8 +345,40 @@ drift_result_t drift_protocol_decode_command(const drift_frame_t *frame,
             if (value < 0 || value > 100) {
                 return DRIFT_RESULT_RANGE;
             }
-        } else if (param == DRIFT_PARAM_VARIATION_SEED) {
+        } else if (param == DRIFT_PARAM_VARIATION_SEED ||
+                   param == DRIFT_PARAM_GENERATIVE_SEED ||
+                   param == DRIFT_PARAM_GENERATIVE_LOCK_MASK) {
             (void)value;
+        } else if (param == DRIFT_PARAM_GENERATIVE_POLICY) {
+            if (value < 0 || value > 1) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_GENERATIVE_PHRASE_BARS) {
+            if (value < 1 || value > 16) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_GENERATIVE_DENSITY ||
+                   param == DRIFT_PARAM_GENERATIVE_FILL) {
+            if (value < 0 || value > 100) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_GENERATIVE_MAX_CHANGE) {
+            if (value < 1 || value > 8) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_GENERATIVE_NOTE_LOW ||
+                   param == DRIFT_PARAM_GENERATIVE_NOTE_HIGH) {
+            if (value < 0 || value > 127) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_GENERATIVE_DEGREES) {
+            if (value < 1 || value > 0x0fff) {
+                return DRIFT_RESULT_RANGE;
+            }
+        } else if (param == DRIFT_PARAM_GENERATIVE_REGENERATE) {
+            if (value < 0 || value > 1) {
+                return DRIFT_RESULT_RANGE;
+            }
         } else if (param >= DRIFT_LANE_PARAM_BASE &&
                    param < DRIFT_LANE_PARAM_BASE +
                                DRIFT_LANE_COUNT * DRIFT_LANE_PARAM_STRIDE) {
@@ -1685,6 +1717,20 @@ size_t drift_protocol_encode_state_payload(const drift_state_t *state,
     }
     out[DRIFT_QUALITY_STATE_BASE] = state->quality_profile;
     out[DRIFT_QUALITY_STATE_BASE + 1u] = state->harmonic_voice_limit;
+    put_u32(out + DRIFT_GENERATIVE_STATE_BASE, state->generative_seed);
+    put_u32(out + DRIFT_GENERATIVE_STATE_BASE + 4u,
+            state->generative_generation);
+    put_u16(out + DRIFT_GENERATIVE_STATE_BASE + 8u,
+            state->generative_lock_mask);
+    put_u16(out + DRIFT_GENERATIVE_STATE_BASE + 10u,
+            state->generative_degrees);
+    out[DRIFT_GENERATIVE_STATE_BASE + 12u] = state->generative_policy;
+    out[DRIFT_GENERATIVE_STATE_BASE + 13u] = state->generative_phrase_bars;
+    out[DRIFT_GENERATIVE_STATE_BASE + 14u] = state->generative_density;
+    out[DRIFT_GENERATIVE_STATE_BASE + 15u] = state->generative_max_change;
+    out[DRIFT_GENERATIVE_STATE_BASE + 16u] = state->generative_fill;
+    out[DRIFT_GENERATIVE_STATE_BASE + 17u] = state->generative_note_low;
+    out[DRIFT_GENERATIVE_STATE_BASE + 18u] = state->generative_note_high;
     return DRIFT_STATE_PAYLOAD_SIZE;
 }
 
@@ -1983,6 +2029,24 @@ bool drift_protocol_decode_state_payload(const uint8_t *payload,
     }
     state->quality_profile = payload[DRIFT_QUALITY_STATE_BASE];
     state->harmonic_voice_limit = payload[DRIFT_QUALITY_STATE_BASE + 1u];
+    state->generative_seed = get_u32(payload + DRIFT_GENERATIVE_STATE_BASE);
+    state->generative_generation =
+        get_u32(payload + DRIFT_GENERATIVE_STATE_BASE + 4u);
+    state->generative_lock_mask =
+        get_u16(payload + DRIFT_GENERATIVE_STATE_BASE + 8u);
+    state->generative_degrees =
+        get_u16(payload + DRIFT_GENERATIVE_STATE_BASE + 10u);
+    state->generative_policy = payload[DRIFT_GENERATIVE_STATE_BASE + 12u];
+    state->generative_phrase_bars =
+        payload[DRIFT_GENERATIVE_STATE_BASE + 13u];
+    state->generative_density = payload[DRIFT_GENERATIVE_STATE_BASE + 14u];
+    state->generative_max_change =
+        payload[DRIFT_GENERATIVE_STATE_BASE + 15u];
+    state->generative_fill = payload[DRIFT_GENERATIVE_STATE_BASE + 16u];
+    state->generative_note_low =
+        payload[DRIFT_GENERATIVE_STATE_BASE + 17u];
+    state->generative_note_high =
+        payload[DRIFT_GENERATIVE_STATE_BASE + 18u];
     return true;
 }
 
