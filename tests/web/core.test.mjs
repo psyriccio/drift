@@ -23,10 +23,11 @@ const Core = await loadCore();
 
 function sampleState(overrides = {}) {
   return {
-    schema: 17,
+    schema: 18,
     bpm: 137,
     level: 20000,
-    flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED,
+    flags: Core.FLAGS.PLAYING | Core.FLAGS.BLE_CONNECTED |
+      Core.FLAGS.AUTOSTART,
     clock: 44100 * 65,
     beat: 12,
     clicks: 13,
@@ -1026,7 +1027,9 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].macros), [64, 80, 40, 96, 55, 0]);
   assert.equal(Core.STATE_SIZE, 1024);
   assert.equal(Core.MAX_PAYLOAD, 1024);
-  assert.equal(Core.VERSION, 19);
+  assert.equal(Core.VERSION, 20);
+  assert.equal(Core.FLAGS.AUTOSTART, 0x40);
+  assert.equal(Core.FLAGS.AUTOSTART & states[0].flags, 0x40);
 });
 
 test("state assembler accepts low-MTU chunk counts above 64", () => {
@@ -1305,6 +1308,18 @@ function slotDevice(transport, mask = 0) {
       ack(this.saved.has(payload[0]) ? 0 : 1, 1);
       return;
     }
+    if (decoded.opcode === Core.OP.SCENE_FACTORY_LOAD) {
+      this.factoryLoaded = payload[0];
+      ack(0);
+      return;
+    }
+    if (decoded.opcode === Core.OP.SCENE_FACTORY_COPY) {
+      this.factoryCopied = [payload[0], payload[1]];
+      this.saved.add(payload[1]);
+      this.mask |= 1 << payload[1];
+      ack(0);
+      return;
+    }
     if (decoded.opcode === Core.OP.SCENE_SLOT_INFO) {
       this.emitFrame(Core.OP.SCENE_SLOT_DATA, seq, Uint8Array.of(this.mask));
     }
@@ -1331,6 +1346,39 @@ test("scene slot commands save, load and report the occupied mask", async () => 
   assert.equal(missing.result, 1);
   assert.match(Core.sceneSlotAckError(missing).message, /no scene is saved/);
   assert.throws(() => client.saveSceneSlot(8), /scene slot/);
+});
+
+test("factory scenes load and copy without touching the user mask", async () => {
+  const transport = slotDevice(mockTransport());
+  const client = new Core.DriftClient(transport);
+  assert.equal(Core.FACTORY_SCENES.length, 4);
+  assert.equal(Core.FACTORY_SCENES[0], "Slow Field");
+  const loaded = await client.loadFactoryScene(2);
+  assert.equal(loaded.result, 0);
+  assert.equal(transport.factoryLoaded, 2);
+  assert.equal(transport.frames[0].opcode, Core.OP.SCENE_FACTORY_LOAD);
+  assert.deepEqual(Array.from(transport.frames[0].payload), [2]);
+  assert.equal(await client.requestSceneSlots(), 0);
+  const copied = await client.copyFactoryScene(3, 5);
+  assert.equal(copied.result, 0);
+  assert.deepEqual(transport.factoryCopied, [3, 5]);
+  assert.equal(transport.frames[2].opcode, Core.OP.SCENE_FACTORY_COPY);
+  assert.deepEqual(Array.from(transport.frames[2].payload), [3, 5]);
+  assert.equal(await client.requestSceneSlots(), 0x20);
+  assert.throws(() => client.loadFactoryScene(4), /factory scene/);
+  assert.throws(() => client.copyFactoryScene(0, 8), /scene slot/);
+});
+
+test("autostart is a persistent parameter and state flag", async () => {
+  const transport = mockTransport();
+  const client = new Core.DriftClient(transport);
+  await client.setParam(Core.PARAM.AUTOSTART, 0);
+  const frame = transport.frames[0];
+  assert.equal(frame.opcode, Core.OP.SET_PARAM);
+  assert.equal(frame.payload[0] | (frame.payload[1] << 8),
+    Core.PARAM.AUTOSTART);
+  assert.equal(frame.payload[2] | (frame.payload[3] << 8) |
+    (frame.payload[4] << 16) | (frame.payload[5] << 24), 0);
 });
 
 test("scene download reassembles chunks and retries while DRIFT is busy",

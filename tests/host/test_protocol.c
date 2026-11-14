@@ -148,6 +148,20 @@ static void test_param_commands(void)
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) ==
           DRIFT_RESULT_RANGE);
+
+    len = drift_protocol_encode_set_param(7u, DRIFT_PARAM_AUTOSTART, 0,
+                                          buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SET_PARAM);
+    CHECK(command.param == DRIFT_PARAM_AUTOSTART);
+    CHECK(command.value == 0);
+
+    len = drift_protocol_encode_set_param(8u, DRIFT_PARAM_AUTOSTART, 2,
+                                          buffer, sizeof(buffer));
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
 }
 
 static void test_note_and_bend_commands(void)
@@ -854,8 +868,8 @@ static void test_state_roundtrip(void)
     CHECK(decoded.generative_note_high == 88u);
     CHECK(DRIFT_STATE_PAYLOAD_SIZE == 1024u);
     CHECK(DRIFT_PROTOCOL_MAX_PAYLOAD == 1024u);
-    CHECK(DRIFT_STATE_SCHEMA == 17u);
-    CHECK(DRIFT_PROTOCOL_VERSION == 19u);
+    CHECK(DRIFT_STATE_SCHEMA == 18u);
+    CHECK(DRIFT_PROTOCOL_VERSION == 20u);
 
     uint8_t buffer[DRIFT_PROTOCOL_MAX_FRAME];
     size_t len = drift_protocol_encode_state(12u, &state, buffer,
@@ -1624,6 +1638,39 @@ static void test_scene_transfer_commands(void)
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
     CHECK(command.kind == DRIFT_CMD_SCENE_SLOT_INFO);
+
+    len = drift_protocol_encode_scene_factory_load(41u, 2u, buffer,
+                                                   sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SCENE_FACTORY_LOAD);
+    CHECK(command.param == 2u);
+
+    len = drift_protocol_encode_scene_factory_copy(42u, 3u, 5u, buffer,
+                                                   sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
+    CHECK(command.kind == DRIFT_CMD_SCENE_FACTORY_COPY);
+    CHECK(command.param == 3u);
+    CHECK(command.value == 5u);
+
+    uint8_t invalid_factory[2] = {DRIFT_SCENE_FACTORY_COUNT, 0u};
+    len = drift_protocol_encode(DRIFT_OP_SCENE_FACTORY_LOAD, 43u,
+                                invalid_factory, 1u, buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
+
+    uint8_t invalid_copy[2] = {0u, DRIFT_SCENE_SLOT_COUNT};
+    len = drift_protocol_encode(DRIFT_OP_SCENE_FACTORY_COPY, 44u,
+                                invalid_copy, 2u, buffer, sizeof(buffer));
+    CHECK(len > 0u);
+    CHECK(drift_protocol_decode_frame(buffer, len, &frame));
+    CHECK(drift_protocol_decode_command(&frame, &command) ==
+          DRIFT_RESULT_RANGE);
 
     uint8_t invalid_slot = DRIFT_SCENE_SLOT_COUNT;
     len = drift_protocol_encode(DRIFT_OP_SCENE_SLOT_SAVE, 41u, &invalid_slot,

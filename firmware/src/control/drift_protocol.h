@@ -5,21 +5,22 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIFT_PROTOCOL_VERSION 19u
+#define DRIFT_PROTOCOL_VERSION 20u
 #define DRIFT_PROTOCOL_MAGIC_0 0xa5u
 #define DRIFT_PROTOCOL_MAGIC_1 0x5au
 #define DRIFT_PROTOCOL_MAX_PAYLOAD 1024u
 #define DRIFT_PROTOCOL_HEADER_SIZE 7u
 #define DRIFT_PROTOCOL_MAX_FRAME (DRIFT_PROTOCOL_HEADER_SIZE + DRIFT_PROTOCOL_MAX_PAYLOAD + 1u)
 #define DRIFT_STATE_PAYLOAD_SIZE 1024u
-#define DRIFT_STATE_SCHEMA 17u
+#define DRIFT_STATE_SCHEMA 18u
 #define DRIFT_SCENE_MAX_BYTES 32768u
 #define DRIFT_SCENE_CHUNK_MAX 512u
 #define DRIFT_SCENE_SLOT_COUNT 8u
+#define DRIFT_SCENE_FACTORY_COUNT 4u
 #define DRIFT_SCENE_DATA_HEADER 8u
 
 #define DRIFT_FW_VERSION_MAJOR 0u
-#define DRIFT_FW_VERSION_MINOR 21u
+#define DRIFT_FW_VERSION_MINOR 22u
 #define DRIFT_FW_VERSION_PATCH 0u
 
 #define DRIFT_TRANSPORT_STOP 0u
@@ -31,6 +32,7 @@
 #define DRIFT_STATE_FLAG_HARMONIC 0x08u
 #define DRIFT_STATE_FLAG_TEXTURE 0x10u
 #define DRIFT_STATE_FLAG_PERCUSSION 0x20u
+#define DRIFT_STATE_FLAG_AUTOSTART 0x40u
 
 #define DRIFT_LANE_COUNT 8u
 #define DRIFT_LANE_STEP_BYTES 6u
@@ -194,6 +196,8 @@ typedef enum {
     DRIFT_OP_SCENE_SLOT_SAVE = 0x29,
     DRIFT_OP_SCENE_SLOT_LOAD = 0x2a,
     DRIFT_OP_SCENE_SLOT_INFO = 0x2b,
+    DRIFT_OP_SCENE_FACTORY_LOAD = 0x2c,
+    DRIFT_OP_SCENE_FACTORY_COPY = 0x2d,
     DRIFT_OP_HELLO_REPLY = 0x80,
     DRIFT_OP_ACK = 0x81,
     DRIFT_OP_STATE = 0x82,
@@ -332,6 +336,7 @@ typedef enum {
     DRIFT_PARAM_GENERATIVE_NOTE_HIGH = 0x0e08u,
     DRIFT_PARAM_GENERATIVE_DEGREES = 0x0e09u,
     DRIFT_PARAM_GENERATIVE_REGENERATE = 0x0e0au,
+    DRIFT_PARAM_AUTOSTART = 0x0f00u,
 } drift_param_id_t;
 
 typedef enum {
@@ -374,6 +379,8 @@ typedef enum {
     DRIFT_CMD_SCENE_SLOT_SAVE,
     DRIFT_CMD_SCENE_SLOT_LOAD,
     DRIFT_CMD_SCENE_SLOT_INFO,
+    DRIFT_CMD_SCENE_FACTORY_LOAD,
+    DRIFT_CMD_SCENE_FACTORY_COPY,
 } drift_command_kind_t;
 
 typedef struct {
@@ -731,6 +738,11 @@ size_t drift_protocol_encode_scene_slot_info(uint8_t seq, uint8_t *out,
                                              size_t capacity);
 size_t drift_protocol_encode_scene_slot_data(uint8_t seq, uint8_t mask,
                                              uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_scene_factory_load(uint8_t seq, uint8_t factory,
+                                                uint8_t *out, size_t capacity);
+size_t drift_protocol_encode_scene_factory_copy(uint8_t seq, uint8_t factory,
+                                                uint8_t slot, uint8_t *out,
+                                                size_t capacity);
 size_t drift_protocol_encode_state(uint8_t seq, const drift_state_t *state,
                                    uint8_t *out, size_t capacity);
 size_t drift_protocol_encode_state_chunk(uint8_t seq, uint8_t snapshot_seq,

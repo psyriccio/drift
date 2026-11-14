@@ -14,6 +14,7 @@ add_library(drift_audio STATIC
     "${DRIFT_AUDIO_DIR}/beat_clock.c"
     "${DRIFT_AUDIO_DIR}/delay.c"
     "${DRIFT_AUDIO_DIR}/event_queue.c"
+    "${DRIFT_AUDIO_DIR}/factory_scenes.c"
     "${DRIFT_AUDIO_DIR}/generative.c"
     "${DRIFT_AUDIO_DIR}/harmonic_field.c"
     "${DRIFT_AUDIO_DIR}/harmonic_performer.c"
@@ -250,6 +251,14 @@ else()
     target_compile_options(drift_scene_store_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 
+add_executable(drift_factory_scene_tests test_factory_scenes.c)
+target_link_libraries(drift_factory_scene_tests PRIVATE drift_scene_store)
+if(MSVC)
+    target_compile_options(drift_factory_scene_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(drift_factory_scene_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+
 add_library(drift_midi STATIC "${DRIFT_CONTROL_DIR}/ble_midi.c")
 target_include_directories(drift_midi PUBLIC "${DRIFT_FIRMWARE_DIR}/src")
 if(MSVC)
@@ -307,3 +316,4 @@ add_test(NAME quality_profiles COMMAND drift_quality_tests)
 add_test(NAME scene_snapshot COMMAND drift_scene_tests)
 add_test(NAME scene_transfer COMMAND drift_scene_transfer_tests)
 add_test(NAME scene_store COMMAND drift_scene_store_tests)
+add_test(NAME factory_scenes COMMAND drift_factory_scene_tests)

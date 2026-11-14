@@ -171,7 +171,26 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <button id="sceneSlotSave" type="button" disabled>Save slot</button>
           <button id="sceneSlotLoad" type="button" disabled>Load slot</button>
         </div>
-          <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound. Save slot and Load slot keep eight complete scenes in flash; MIDI Program Change 0-7 loads slots 1-8. Parameter edits autosave the working state after a short debounce and survive an ordinary restart. Download exports the complete scene as versioned JSON; Import validates a JSON archive end to end before one atomic recall. Interrupted or corrupted transfers leave the live scene unchanged.</p>
+        <div class="control-head" style="margin-top:10px">
+          <label>Factory scenes</label>
+          <output id="factoryStatus">Read-only</output>
+        </div>
+        <div class="inline">
+          <label>Scene
+            <select id="factoryScene" disabled>
+              <option value="0">Slow Field</option>
+              <option value="1">Shortwave Garden</option>
+              <option value="2">Rust Mechanics</option>
+              <option value="3">Falling Orbits</option>
+            </select>
+          </label>
+          <button id="factoryLoad" type="button" disabled>Load factory</button>
+          <button id="factoryCopy" type="button" disabled>Copy to slot</button>
+        </div>
+        <div class="inline">
+          <label class="toggle"><input id="autostart" type="checkbox" checked disabled> Resume last scene on power-on</label>
+        </div>
+          <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound. Save slot and Load slot keep eight complete scenes in flash; MIDI Program Change 0-7 loads slots 1-8. Four read-only factory scenes can be auditioned or copied into any user slot without changing the original. The autosaved working state restores on power-on, and Resume last scene controls whether it starts playing again. Download exports the complete scene as versioned JSON; Import validates a JSON archive end to end before one atomic recall. Interrupted or corrupted transfers leave the live scene unchanged.</p>
       </div>
 
       <div class="control">
@@ -971,7 +990,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 19;
+  const VERSION = 20;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 1024;
@@ -1009,6 +1028,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     SCENE_SLOT_SAVE: 0x29,
     SCENE_SLOT_LOAD: 0x2a,
     SCENE_SLOT_INFO: 0x2b,
+    SCENE_FACTORY_LOAD: 0x2c,
+    SCENE_FACTORY_COPY: 0x2d,
     HELLO_REPLY: 0x80,
     ACK: 0x81,
     STATE: 0x82,
@@ -1143,6 +1164,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     GENERATIVE_NOTE_HIGH: 0x0e08,
     GENERATIVE_DEGREES: 0x0e09,
     GENERATIVE_REGENERATE: 0x0e0a,
+    AUTOSTART: 0x0f00,
   });
 
   const QUALITY_PROFILE = Object.freeze({
@@ -1192,6 +1214,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     HARMONIC: 0x08,
     TEXTURE: 0x10,
     PERCUSSION: 0x20,
+    AUTOSTART: 0x40,
   });
 
   const HARMONIC_FLAGS = Object.freeze({
@@ -2135,6 +2158,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   const SCENE_HEADER_SIZE = 16;
   const SCENE_MAX_BYTES = 32768;
   const SCENE_SLOT_COUNT = 8;
+  const FACTORY_SCENES = Object.freeze([
+    "Slow Field",
+    "Shortwave Garden",
+    "Rust Mechanics",
+    "Falling Orbits",
+  ]);
   const SCENE_SECTION = Object.freeze({
     TRANSPORT: 1,
     HARMONIC_FIELD: 2,
@@ -3880,6 +3909,30 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       return this.sendAndWaitAck(OP.SCENE_SLOT_LOAD, Uint8Array.of(index));
     }
 
+    loadFactoryScene(factory) {
+      const index = Math.round(Number(factory));
+      if (!Number.isFinite(index) || index < 0 ||
+          index >= FACTORY_SCENES.length) {
+        throw new RangeError(`factory scene must be 0..${FACTORY_SCENES.length - 1}`);
+      }
+      return this.sendAndWaitAck(OP.SCENE_FACTORY_LOAD, Uint8Array.of(index));
+    }
+
+    copyFactoryScene(factory, slot) {
+      const index = Math.round(Number(factory));
+      const target = Math.round(Number(slot));
+      if (!Number.isFinite(index) || index < 0 ||
+          index >= FACTORY_SCENES.length) {
+        throw new RangeError(`factory scene must be 0..${FACTORY_SCENES.length - 1}`);
+      }
+      if (!Number.isFinite(target) || target < 0 ||
+          target >= SCENE_SLOT_COUNT) {
+        throw new RangeError(`scene slot must be 0..${SCENE_SLOT_COUNT - 1}`);
+      }
+      return this.sendAndWaitAck(OP.SCENE_FACTORY_COPY,
+        Uint8Array.of(index, target));
+    }
+
     async requestSceneSlots() {
       const seq = this.nextSeq();
       const outcome = await this.request(seq,
@@ -4688,6 +4741,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     SCENE_HEADER_SIZE,
     SCENE_MAX_BYTES,
     SCENE_SLOT_COUNT,
+    FACTORY_SCENES,
     encodeFrame,
     decodeFrame,
     FrameDecoder,
@@ -4783,6 +4837,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     sceneSlotSave: document.getElementById("sceneSlotSave"),
     sceneSlotLoad: document.getElementById("sceneSlotLoad"),
     slotStatus: document.getElementById("slotStatus"),
+    factoryScene: document.getElementById("factoryScene"),
+    factoryLoad: document.getElementById("factoryLoad"),
+    factoryCopy: document.getElementById("factoryCopy"),
+    factoryStatus: document.getElementById("factoryStatus"),
+    autostart: document.getElementById("autostart"),
     macroStatus: document.getElementById("macroStatus"),
     macroDensity: document.getElementById("macroDensity"),
     macroMotion: document.getElementById("macroMotion"),
@@ -5415,7 +5474,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     for (const element of [
       ui.play, ui.stop, ui.sceneSave, ui.sceneRecall, ui.sceneDownload,
       ui.sceneImport, ui.sceneFile, ui.sceneSlot, ui.sceneSlotSave,
-      ui.sceneSlotLoad, ui.tempo, ui.tempoNumber,
+      ui.sceneSlotLoad, ui.factoryScene, ui.factoryLoad, ui.factoryCopy,
+      ui.autostart, ui.tempo, ui.tempoNumber,
       ui.level, ui.tone, ui.requestState,
       ui.macroDensity, ui.macroMotion, ui.macroTension, ui.macroSpace,
       ui.macroDirt, ui.macroChaos, ui.performMasterVolume,
@@ -6653,6 +6713,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
     ui.levelOut.textContent = `${Core.levelPercent(state.level)}%`;
     ui.tone.checked = Boolean(state.flags & Core.FLAGS.TONE);
+    ui.autostart.checked = Boolean(state.flags & Core.FLAGS.AUTOSTART);
     ui.play.classList.toggle("active", Boolean(state.flags & Core.FLAGS.PLAYING));
     ui.stop.classList.toggle("active", !(state.flags & Core.FLAGS.PLAYING));
 
@@ -8081,6 +8142,53 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.slotStatus.textContent = `Slot load failed: ${error.message}`;
       log(`Scene slot load failed: ${error.message}`, "bad");
     }
+  });
+  ui.factoryLoad.addEventListener("click", async () => {
+    if (!client || !transport) {
+      ui.factoryStatus.textContent = "Connect DRIFT before loading a factory scene";
+      return;
+    }
+    const factory = Number(ui.factoryScene.value);
+    const name = Core.FACTORY_SCENES[factory] || "Factory scene";
+    ui.factoryStatus.textContent = `Loading ${name}`;
+    try {
+      const ack = await client.loadFactoryScene(factory);
+      if (ack.result !== 0) {
+        throw Core.sceneSlotAckError(ack);
+      }
+      ui.factoryStatus.textContent = `${name} loaded`;
+      log(`Factory scene loaded: ${name}`, "good");
+      client.requestState().catch(() => {});
+    } catch (error) {
+      ui.factoryStatus.textContent = `Factory load failed: ${error.message}`;
+      log(`Factory scene load failed: ${error.message}`, "bad");
+    }
+  });
+  ui.factoryCopy.addEventListener("click", async () => {
+    if (!client || !transport) {
+      ui.factoryStatus.textContent = "Connect DRIFT before copying a factory scene";
+      return;
+    }
+    const factory = Number(ui.factoryScene.value);
+    const slot = Number(ui.sceneSlot.value);
+    const name = Core.FACTORY_SCENES[factory] || "Factory scene";
+    ui.factoryStatus.textContent = `Copying ${name} to slot ${slot + 1}`;
+    try {
+      const ack = await client.copyFactoryScene(factory, slot);
+      if (ack.result !== 0) {
+        throw Core.sceneSlotAckError(ack);
+      }
+      ui.factoryStatus.textContent = `${name} copied to slot ${slot + 1}`;
+      log(`Factory ${name} copied to slot ${slot + 1}`, "good");
+      refreshSceneSlots();
+    } catch (error) {
+      ui.factoryStatus.textContent = `Factory copy failed: ${error.message}`;
+      log(`Factory scene copy failed: ${error.message}`, "bad");
+    }
+  });
+  ui.autostart.addEventListener("change", () => {
+    sendAction(() => client.setParam(Core.PARAM.AUTOSTART,
+      ui.autostart.checked ? 1 : 0));
   });
   ui.sceneImport.addEventListener("click", () => ui.sceneFile.click());
   ui.sceneFile.addEventListener("change", async () => {

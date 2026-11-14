@@ -74,3 +74,32 @@ bool scene_store_nvs_init(scene_store_backend_t *backend)
     backend->size = nvs_size;
     return true;
 }
+
+bool scene_store_nvs_get_autostart(bool *enabled)
+{
+    if (!s_ready || !enabled) {
+        return false;
+    }
+    uint8_t value = 1u;
+    esp_err_t result = nvs_get_u8(s_handle, "autostart", &value);
+    if (result == ESP_ERR_NVS_NOT_FOUND) {
+        *enabled = true;
+        return true;
+    }
+    if (result != ESP_OK) {
+        return false;
+    }
+    *enabled = value != 0u;
+    return true;
+}
+
+bool scene_store_nvs_set_autostart(bool enabled)
+{
+    if (!s_ready) {
+        return false;
+    }
+    if (nvs_set_u8(s_handle, "autostart", enabled ? 1u : 0u) != ESP_OK) {
+        return false;
+    }
+    return nvs_commit(s_handle) == ESP_OK;
+}

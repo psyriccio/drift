@@ -221,8 +221,8 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 - The Perform panel exposes **Save scene** and **Recall scene**. Save and Recall
   are protocol opcodes `0x20` and `0x21`; both are also available over Bluetooth.
 - The volatile snapshot is separate from the eight user slots and the autosaved
-  working state, which survive power-off in NVS. Factory scenes remain a later
-  ticket.
+  working state, which survive power-off in NVS. Four read-only factory scenes
+  are firmware content and never occupy user-slot storage.
 
 ## Scene transfer and JSON archive
 
@@ -262,11 +262,21 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   the same atomic recall path as a volatile snapshot. The browser marks occupied
   slots from the slot mask (`0x2b` SCENE_SLOT_INFO, `0x88` SCENE_SLOT_DATA).
 - MIDI Program Change values 0-7 load user slots 1-8 on any channel.
+- Four read-only factory scenes are built into the firmware: **Slow Field**,
+  **Shortwave Garden**, **Rust Mechanics** and **Falling Orbits**. **Load
+  factory** applies one through the same validated recall path; **Copy to slot**
+  writes a factory scene into any user slot without changing the live Scene or
+  the factory original (`0x2c` SCENE_FACTORY_LOAD, `0x2d` SCENE_FACTORY_COPY).
 - A separate storage task debounces working-state autosave by 1.5 seconds and
   writes only after parameter movement stops. The audio task captures the Scene
   and never reads or writes NVS. On boot the autosaved working state is
   validated and recalled if present; otherwise the instrument starts with its
-  defaults.
+  defaults. **Resume last scene on power-on** is a persistent NVS setting
+  (`0x0f00` AUTOSTART): when enabled, a Scene that was playing resumes; when
+  disabled, the Scene is restored stopped. Seed policy and locks are part of the
+  Scene and therefore persist through the same autosave.
+- The BOOT button toggles transport on a short press (30-1000 ms) and ignores
+  longer holds. GPIO0 is used on the ESP32-S3 and GPIO9 on the ESP32-C3.
 
 ## Harmonic sequencer
 
@@ -567,8 +577,8 @@ Program Change slot loads.
 
 ## Browser control
 
-Open `web/index.html` directly, or serve the repository locally if the browser
-does not allow Web Bluetooth or Web Serial from `file://`:
+Serve the repository locally. Web Bluetooth and Web Serial require a secure
+context; `localhost` qualifies but `file://` does not:
 
 ```powershell
 python -m http.server 8000
@@ -590,7 +600,8 @@ ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
 a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
 a Quality profile selector with Balanced Space and Wide Harmony plus a voice
 limit selector, volatile Scene Save/Recall controls, eight user Scene slots with
-save/load and occupied-slot identification, a Performance macros panel
+save/load and occupied-slot identification, four read-only Factory scenes with
+load and copy-to-slot, persistent Resume-on-power-on, a Performance macros panel
 with Density, Motion, Tension, Space, Dirt, Chaos and Master Volume, a Modulation panel with four LFOs, six random/triggered
 sources, four MIDI CC sources and eight editable routes,
 a Rhythm lane editor with Euclidean, probability, velocity,
@@ -610,7 +621,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.21.0 uses protocol version 19. The maximum payload is 1024 bytes. Frames use little-endian fields:
+Firmware 0.22.0 uses protocol version 20. The maximum payload is 1024 bytes. Frames use little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -651,6 +662,8 @@ opcodes:
 | `0x29` | client to device | SCENE_SLOT_SAVE, `u8` slot `0..7` |
 | `0x2a` | client to device | SCENE_SLOT_LOAD, `u8` slot `0..7` |
 | `0x2b` | client to device | SCENE_SLOT_INFO, empty payload |
+| `0x2c` | client to device | SCENE_FACTORY_LOAD, `u8` factory `0..3` |
+| `0x2d` | client to device | SCENE_FACTORY_COPY, `u8` factory `0..3`, `u8` user slot `0..7` |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode, result and optional `u16` detail |
 | `0x82` | device to client | STATE |
@@ -684,9 +697,9 @@ phase settings, `0x0a40..0x0a5f` for two random-walk rates and seeds,
 source numbers, `0x0b00..0x0b73` for eight modulation-slot source,
 destination, signed amount and bipolar fields, `0x0c00..0x0c05` for the six
 performance macros, `0x0d00`/`0x0d01` for quality profile and Harmonic voice
-limit, and `0x0e00..0x0e0a` for generative seed, lock mask, policy, phrase length,
+limit, `0x0e00..0x0e0a` for generative seed, lock mask, policy, phrase length,
 density, maximum change, fill chance, note low/high, degree mask and explicit
-regenerate. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
+regenerate, and `0x0f00` for persistent automatic start. Lane parameters use `0x0300 + lane * 0x10 + field`, so the same ids cover
 all eight lanes; Texture lanes use slots 1 and 2, Percussion lanes use slots 3
 through 6, and the second Harmonic lane uses slot 7. Lane fields are enabled
 (`0`), length (`1`), division (`2`), direction (`3`), probability (`4`),
@@ -702,7 +715,7 @@ Harmonic lane step bytes are four notes (`0xff` is an empty slot), velocity and
 reserved flags. Texture lane step bytes are flags, velocity, cutoff, resonance,
 burst and hold. Percussion lane step bytes are flags, velocity, tune offset,
 decay scale, tone offset and dirt offset. A chunk carries at most 16 steps to fit
-every supported control link. The 1024-byte schema-17 STATE payload contains transport,
+every supported control link. The 1024-byte schema-18 STATE payload contains transport,
 audio clock, render timing, heap, task stack high-water marks, fault counters,
 Harmonic voice state, performance mode, active/gate voice counts, capacity,
 glide, ratio, dissonance, the harmonic field (root, scale, quantize flag,
@@ -844,8 +857,10 @@ The tests cover:
 - NVS container round trips for all eight user slots and autosave, simulated
   restart recovery, latest-debounced-edit persistence, corrupt/truncated/
   wrong-slot/version rejection, failed-write preservation and slot isolation;
+- all four factory scenes validate, differ musically and round-trip through a
+  user-slot container; rebuilding after a copy proves the source stays unchanged;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
-  master, modulation, macro, quality and generative parameter ranges and schema-17 state
+  master, modulation, macro, quality, generative and autostart parameter ranges and schema-18 state
   encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;

@@ -8,6 +8,7 @@
 
 #include "sdkconfig.h"
 
+#include "driver/gpio.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -24,6 +25,7 @@
 #include "audio/audio_config.h"
 #include "audio/delay.h"
 #include "audio/event_queue.h"
+#include "audio/factory_scenes.h"
 #include "audio/harmonic_field.h"
 #include "audio/harmonic_performer.h"
 #include "audio/harmonic_voice.h"
@@ -171,6 +173,7 @@ typedef enum {
     CONTROL_GENERATIVE_NOTE_HIGH,
     CONTROL_GENERATIVE_DEGREES,
     CONTROL_GENERATIVE_REGENERATE,
+    CONTROL_AUTOSTART,
     CONTROL_REVERB_HARMONIC_SEND,
     CONTROL_REVERB_TEXTURE_SEND,
     CONTROL_REVERB_PERCUSSION_SEND,
@@ -326,6 +329,9 @@ static volatile bool s_scene_store_capture_ready;
 static QueueHandle_t s_scene_store_queue;
 static portMUX_TYPE s_autosave_lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile TickType_t s_autosave_deadline;
+static portMUX_TYPE s_boot_lock = portMUX_INITIALIZER_UNLOCKED;
+static bool s_autostart_enabled = true;
+static bool s_autostart_dirty;
 static scene_seed_policy_t s_seed_policy = {
     .policy = SCENE_SEED_POLICY_REPEAT,
     .lock_mask = 0u,
@@ -353,6 +359,36 @@ static void autosave_touch(void)
     portEXIT_CRITICAL(&s_autosave_lock);
 }
 
+static bool autostart_enabled(void)
+{
+    bool enabled;
+    portENTER_CRITICAL(&s_boot_lock);
+    enabled = s_autostart_enabled;
+    portEXIT_CRITICAL(&s_boot_lock);
+    return enabled;
+}
+
+static void autostart_set(bool enabled)
+{
+    portENTER_CRITICAL(&s_boot_lock);
+    s_autostart_enabled = enabled;
+    s_autostart_dirty = true;
+    portEXIT_CRITICAL(&s_boot_lock);
+}
+
+static bool autostart_take_dirty(bool *enabled)
+{
+    bool dirty;
+    portENTER_CRITICAL(&s_boot_lock);
+    dirty = s_autostart_dirty;
+    if (dirty) {
+        s_autostart_dirty = false;
+        *enabled = s_autostart_enabled;
+    }
+    portEXIT_CRITICAL(&s_boot_lock);
+    return dirty;
+}
+
 static bool control_persistent(control_type_t type)
 {
     switch (type) {
@@ -370,6 +406,7 @@ static bool control_persistent(control_type_t type)
     case CONTROL_SCENE_SAVE:
     case CONTROL_SCENE_EXPORT:
     case CONTROL_SCENE_STORE_CAPTURE:
+    case CONTROL_AUTOSTART:
         return false;
     default:
         return true;
@@ -982,6 +1019,47 @@ static audio_stats_t stats_snapshot(void)
     copy = s_stats;
     portEXIT_CRITICAL(&s_stats_lock);
     return copy;
+}
+
+static void button_task(void *arg)
+{
+    (void)arg;
+    const gpio_config_t config = {
+        .pin_bit_mask = 1ull << BOARD_BOOT_BUTTON_GPIO,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    if (gpio_config(&config) != ESP_OK) {
+        ESP_LOGE(TAG, "boot button GPIO setup failed");
+        vTaskDelete(NULL);
+        return;
+    }
+
+    bool pressed = false;
+    TickType_t pressed_at = 0u;
+    for (;;) {
+        bool down = gpio_get_level(BOARD_BOOT_BUTTON_GPIO) == 0;
+        if (down && !pressed) {
+            pressed = true;
+            pressed_at = xTaskGetTickCount();
+        } else if (!down && pressed) {
+            pressed = false;
+            TickType_t duration = xTaskGetTickCount() - pressed_at;
+            if (duration >= pdMS_TO_TICKS(30) &&
+                duration <= pdMS_TO_TICKS(1000)) {
+                bool running = stats_snapshot().transport_running;
+                control_type_t control =
+                    running ? CONTROL_STOP : CONTROL_PLAY;
+                if (queue_control(control, 0)) {
+                    ESP_LOGI(TAG, "boot button %s",
+                             running ? "stop" : "play");
+                }
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 }
 
 static void audio_task(void *arg)
@@ -2018,6 +2096,9 @@ static void audio_task(void *arg)
                     s_generative_dirty = true;
                 }
                 break;
+            case CONTROL_AUTOSTART:
+                autostart_set(msg.value != 0);
+                break;
             case CONTROL_SCENE_SAVE:
                 if (s_scene_lock &&
                     xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
@@ -2551,6 +2632,9 @@ static void build_state(drift_state_t *state)
     if (ble_control_connected()) {
         state->flags |= DRIFT_STATE_FLAG_BLE_CONNECTED;
     }
+    if (autostart_enabled()) {
+        state->flags |= DRIFT_STATE_FLAG_AUTOSTART;
+    }
     state->audio_clock = stats.sample_counter;
     state->beat_count = stats.beat_count;
     state->click_count = stats.click_count;
@@ -3081,6 +3165,10 @@ static scene_store_result_t scene_store_read_and_apply(uint8_t slot,
             result = scene_store_unpack(slot, s_scene_transfer.data, blob_len,
                                         &s_scene_incoming);
             if (result == SCENE_STORE_OK) {
+                if (slot == SCENE_STORE_AUTOSAVE &&
+                    !autostart_enabled()) {
+                    s_scene_incoming.running = false;
+                }
                 s_scene = s_scene_incoming;
                 s_scene_saved = true;
                 if (!queue_control(CONTROL_SCENE_RECALL, 0)) {
@@ -3117,6 +3205,87 @@ static scene_store_result_t scene_store_load_slot(uint8_t slot)
         return SCENE_STORE_ERR_BUSY;
     }
     scene_store_result_t result = scene_store_read_and_apply(slot, true);
+    xSemaphoreGive(s_scene_store_lock);
+    return result;
+}
+
+static scene_store_result_t scene_store_load_factory(uint8_t factory)
+{
+    if (!scene_store_ready()) {
+        return SCENE_STORE_ERR_IO;
+    }
+    if (!factory_scene_valid(factory)) {
+        return SCENE_STORE_ERR_ARGUMENT;
+    }
+    if (xSemaphoreTake(s_scene_store_lock, pdMS_TO_TICKS(2000)) != pdTRUE) {
+        return SCENE_STORE_ERR_BUSY;
+    }
+    scene_store_result_t result = SCENE_STORE_ERR_BUSY;
+    if (scene_store_reserve()) {
+        bool locked = s_scene_lock &&
+                      xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE;
+        if (locked) {
+            scene_result_t built =
+                factory_scene_build(factory, &s_scene_incoming);
+            if (built == SCENE_OK) {
+                s_scene = s_scene_incoming;
+                s_scene_saved = true;
+                if (queue_control(CONTROL_SCENE_RECALL, 0)) {
+                    autosave_touch();
+                    result = SCENE_STORE_OK;
+                }
+            } else {
+                result = SCENE_STORE_ERR_FORMAT;
+            }
+            s_scene_store_busy = false;
+            xSemaphoreGive(s_scene_lock);
+        } else {
+            scene_store_unreserve();
+        }
+    }
+    xSemaphoreGive(s_scene_store_lock);
+    return result;
+}
+
+static scene_store_result_t scene_store_copy_factory(uint8_t factory,
+                                                     uint8_t slot)
+{
+    if (!scene_store_ready()) {
+        return SCENE_STORE_ERR_IO;
+    }
+    if (!factory_scene_valid(factory) || slot >= SCENE_STORE_SLOT_COUNT) {
+        return SCENE_STORE_ERR_ARGUMENT;
+    }
+    if (xSemaphoreTake(s_scene_store_lock, pdMS_TO_TICKS(2000)) != pdTRUE) {
+        return SCENE_STORE_ERR_BUSY;
+    }
+    scene_store_result_t result = SCENE_STORE_ERR_BUSY;
+    if (scene_store_reserve()) {
+        bool locked = s_scene_lock &&
+                      xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE;
+        if (locked) {
+            scene_result_t built =
+                factory_scene_build(factory, &s_scene_incoming);
+            if (built == SCENE_OK) {
+                size_t blob_len = 0u;
+                result = scene_store_pack(slot, &s_scene_incoming,
+                                          s_scene_transfer.data,
+                                          sizeof(s_scene_transfer.data),
+                                          &blob_len);
+                if (result == SCENE_STORE_OK) {
+                    result = scene_store_write(&s_scene_store_backend, slot,
+                                               s_scene_transfer.data,
+                                               blob_len);
+                }
+            } else {
+                result = SCENE_STORE_ERR_FORMAT;
+            }
+            s_scene_store_busy = false;
+            xSemaphoreGive(s_scene_lock);
+        } else {
+            scene_store_unreserve();
+        }
+    }
     xSemaphoreGive(s_scene_store_lock);
     return result;
 }
@@ -3323,6 +3492,20 @@ static bool protocol_submit(const drift_command_t *command)
         if (length) {
             (void)ble_control_notify_frame(frame, length);
         }
+        return true;
+    }
+    if (command->kind == DRIFT_CMD_SCENE_FACTORY_LOAD) {
+        scene_store_result_t result =
+            scene_store_load_factory((uint8_t)command->param);
+        scene_send_store_ack(command->seq, DRIFT_OP_SCENE_FACTORY_LOAD,
+                             result);
+        return true;
+    }
+    if (command->kind == DRIFT_CMD_SCENE_FACTORY_COPY) {
+        scene_store_result_t result = scene_store_copy_factory(
+            (uint8_t)command->param, (uint8_t)command->value);
+        scene_send_store_ack(command->seq, DRIFT_OP_SCENE_FACTORY_COPY,
+                             result);
         return true;
     }
     if (command->kind == DRIFT_CMD_TRANSPORT) {
@@ -3710,6 +3893,8 @@ static bool protocol_submit(const drift_command_t *command)
         return queue_control(CONTROL_GENERATIVE_DEGREES, command->value);
     case DRIFT_PARAM_GENERATIVE_REGENERATE:
         return queue_control(CONTROL_GENERATIVE_REGENERATE, command->value);
+    case DRIFT_PARAM_AUTOSTART:
+        return queue_control(CONTROL_AUTOSTART, command->value);
     default:
         return false;
     }
@@ -4311,6 +4496,14 @@ static void store_task(void *arg)
                          (unsigned)(slot + 1u), (int)result);
             }
         }
+        bool autostart = true;
+        if (autostart_take_dirty(&autostart) &&
+            !scene_store_nvs_set_autostart(autostart)) {
+            ESP_LOGW(TAG, "autostart setting write failed");
+            portENTER_CRITICAL(&s_boot_lock);
+            s_autostart_dirty = true;
+            portEXIT_CRITICAL(&s_boot_lock);
+        }
         if (autosave_take_due()) {
             scene_store_result_t result = scene_store_autosave_now();
             if (result == SCENE_STORE_ERR_BUSY) {
@@ -4513,7 +4706,7 @@ static void serial_task(void *arg)
                   "glide <0..5000> | tempo <30..300> | level <0..100> | "
                   "tone <on|off> | status\r\n");
     console_write("browser link: BLE DRIFT, BLE-MIDI ch 1/2/10, or Web Serial "
-                  "binary v13\r\n");
+                  "binary v20\r\n");
 
     for (;;) {
         uint8_t byte;
@@ -4622,6 +4815,14 @@ void app_main(void)
             scene_store_nvs_init(&s_scene_store_backend);
         if (!s_scene_store_available) {
             ESP_LOGE(TAG, "scene NVS namespace unavailable");
+        } else {
+            bool autostart = true;
+            if (!scene_store_nvs_get_autostart(&autostart)) {
+                ESP_LOGW(TAG, "autostart setting unreadable; using enabled");
+            }
+            portENTER_CRITICAL(&s_boot_lock);
+            s_autostart_enabled = autostart;
+            portEXIT_CRITICAL(&s_boot_lock);
         }
     }
 
@@ -4640,7 +4841,8 @@ void app_main(void)
             pdPASS ||
         xTaskCreate(link_task, "link", 16384, NULL, 1, &s_link_task) !=
             pdPASS ||
-        xTaskCreate(store_task, "store", 8192, NULL, 1, NULL) != pdPASS) {
+        xTaskCreate(button_task, "button", 4096, NULL, 1, NULL) != pdPASS ||
+        xTaskCreate(store_task, "store", 16384, NULL, 1, NULL) != pdPASS) {
         ESP_LOGE(TAG, "failed to create tasks");
     }
 

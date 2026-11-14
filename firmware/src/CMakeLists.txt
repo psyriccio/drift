@@ -5,6 +5,7 @@ idf_component_register(
         "audio/beat_clock.c"
         "audio/delay.c"
         "audio/event_queue.c"
+        "audio/factory_scenes.c"
         "audio/generative.c"
         "audio/harmonic_field.c"
         "audio/harmonic_performer.c"
