@@ -127,6 +127,63 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 .log div { white-space: pre-wrap; }
 .log .bad { color: var(--bad); }
 .log .good { color: var(--good); }
+.ctl { display: flex; flex-direction: column; align-items: center; gap: 7px; user-select: none; }
+.ctl-surface { position: relative; touch-action: none; cursor: grab; }
+.ctl-surface:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.ctl.is-dragging .ctl-surface { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ctl.is-disabled .ctl-surface { cursor: not-allowed; }
+.ctl.is-disabled .ctl-surface, .ctl.is-disabled .ctl-value { opacity: 0.45; }
+.ctl-name { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: #aeb8c0; text-align: center; }
+.ctl-value {
+  background: #0d1114; border: 1px solid var(--line); color: var(--accent);
+  border-radius: 7px; padding: 3px 10px; font-size: 13px;
+  font-variant-numeric: tabular-nums; min-width: 68px; text-align: center;
+  cursor: text;
+}
+.ctl-value:hover { border-color: #46515b; background: #131a20; }
+.ctl-entry { width: 88px; padding: 3px 6px; text-align: center; }
+.ctl.is-non-neutral .ctl-value { color: var(--accent-2); border-color: #584a7a; }
+.knob-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 12px; max-width: 640px; }
+.fader-host { display: flex; justify-content: center; padding: 4px 0; }
+.ctl.knob .ctl-surface {
+  border-radius: 50%; border: 1px solid var(--line);
+  background: radial-gradient(circle at 50% 38%, #262f38, #12171c 72%);
+  box-shadow: 0 10px 24px #00000055;
+}
+.ctl.knob.ctl-size-large .ctl-surface { width: 88px; height: 88px; }
+.ctl.knob.ctl-size-medium .ctl-surface { width: 58px; height: 58px; }
+.ctl.knob.ctl-size-compact .ctl-surface { width: 40px; height: 40px; }
+.ctl-dial { position: absolute; inset: 0; }
+.ctl-pointer {
+  position: absolute; left: calc(50% - 1px); bottom: 50%; width: 2px;
+  height: 34%; transform-origin: 50% 100%; background: var(--accent);
+  border-radius: 1px;
+}
+.ctl-neutral-mark {
+  position: absolute; left: calc(50% - 1px); bottom: 50%; width: 2px;
+  height: 15%; transform-origin: 50% 100%; background: #4a545e;
+  border-radius: 1px;
+}
+.ctl.is-non-neutral .ctl-pointer { background: var(--accent-2); }
+.ctl.fader .ctl-surface {
+  width: 46px; border-radius: 10px; background: #0d1114;
+  border: 1px solid var(--line);
+}
+.ctl.fader.ctl-size-large .ctl-surface { height: 150px; }
+.ctl.fader.ctl-size-medium .ctl-surface { height: 104px; }
+.ctl.fader.ctl-size-compact .ctl-surface { height: 64px; }
+.ctl-track { position: absolute; inset: 8px 5px; border-radius: 7px; background: #0a0d10; border: 1px solid #222932; }
+.ctl-fill { position: absolute; left: 50%; width: 6px; margin-left: -3px; bottom: 0; border-radius: 3px; background: var(--accent); }
+.ctl.is-non-neutral .ctl-fill { background: var(--accent-2); }
+.ctl-handle {
+  position: absolute; left: 0; right: 0; height: 16px; margin-top: -8px;
+  border-radius: 5px; background: #2b333c; border: 1px solid #4a545e;
+  box-shadow: 0 2px 8px #00000077;
+}
+.ctl.fader .ctl-neutral-mark {
+  left: 2px; right: 2px; bottom: auto; width: auto; height: 2px;
+  margin-top: -1px; transform: none;
+}
 @media (max-width: 860px) {
   .grid { grid-template-columns: 1fr; }
   .brand h1 { font-size: 34px; }
@@ -225,20 +282,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <label>Performance macros</label>
           <output id="macroStatus">Neutral</output>
         </div>
-        <div class="inline">
-          <label class="toggle">Density <input id="macroDensity" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroDensityOut">50%</output></label>
-          <label class="toggle">Motion <input id="macroMotion" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroMotionOut">50%</output></label>
-          <label class="toggle">Tension <input id="macroTension" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroTensionOut">50%</output></label>
-        </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Space <input id="macroSpace" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroSpaceOut">50%</output></label>
-          <label class="toggle">Dirt <input id="macroDirt" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroDirtOut">50%</output></label>
-          <label class="toggle">Chaos <input id="macroChaos" type="range" min="0" max="100" step="1" value="50" disabled> <output id="macroChaosOut">50%</output></label>
-        </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Master volume <input id="performMasterVolume" type="range" min="0" max="100" step="1" value="100" disabled> <output id="performMasterVolumeOut">100%</output></label>
-        </div>
-        <p class="hint">Density gates events and adds ratchets without changing the voice limit. Motion scales modulation depth and delay/reverb movement. Tension adds dissonance, drift, resonance and inharmonicity. Space opens sends, tail size, feedback and stereo width. Dirt adds drive, folding and percussion roughness. Chaos scales probabilistic deviation; at zero playback is deterministic. MIDI CC20-25 match these controls, CC1 aliases Motion and CC26 is Master Volume.</p>
+        <div id="macroKnobs" class="knob-grid"></div>
+        <p class="hint">Density gates events and adds ratchets without changing the voice limit. Motion scales modulation depth and delay/reverb movement. Tension adds dissonance, drift, resonance and inharmonicity. Space opens sends, tail size, feedback and stereo width. Dirt adds drive, folding and percussion roughness. Chaos scales probabilistic deviation; at zero playback is deterministic. MIDI CC20-25 match these controls, CC1 aliases Motion and CC26 is Master Volume. Drag a knob vertically, hold Shift for fine adjustment, double-click to reset to neutral, or click the value to type an exact number.</p>
       </div>
 
       <div class="control">
@@ -645,13 +690,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
-          <label>Master</label>
+          <label>Master volume</label>
           <output id="masterActivity">idle</output>
         </div>
-        <div class="inline">
-          <label class="toggle">Master volume <input id="masterVolume" type="number" min="0" max="100" step="1" value="100" disabled></label>
-        </div>
-        <p class="hint">Every layer, metronome click, delay and reverb passes through a protected master stage. Soft saturation and a fixed ceiling near -1 dBFS keep extreme sums bounded.</p>
+        <div id="masterFaderHost" class="fader-host"></div>
+        <p class="hint">Every layer, metronome click, delay and reverb passes through a protected master stage. Soft saturation and a fixed ceiling near -1 dBFS keep extreme sums bounded. Drag the fader vertically, hold Shift for fine adjustment, double-click to reset to the default level, or click the value to type an exact number.</p>
       </div>
 
       <div class="control">
@@ -4915,6 +4958,378 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 })(globalThis);
 </script>
 
+<script id="drift-controls">
+(function (global) {
+  "use strict";
+
+  const CONTROL_SIZES = Object.freeze(["large", "medium", "compact"]);
+
+  function clampValue(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function snapToStep(value, min, max, step) {
+    const snapped =
+      Number((min + Math.round((value - min) / step) * step).toFixed(6));
+    return clampValue(snapped, min, max);
+  }
+
+  function createControl(kind, options) {
+    if (!options || typeof options.id !== "string" || !options.id ||
+        typeof options.label !== "string" || !options.label) {
+      throw new TypeError("controls require an id and a label");
+    }
+    const min = options.min ?? 0;
+    const max = options.max ?? 100;
+    const step = options.step ?? 1;
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min ||
+        !Number.isFinite(step) || step <= 0) {
+      throw new RangeError(`invalid range for control ${options.id}`);
+    }
+    const span = max - min;
+    const size = CONTROL_SIZES.includes(options.size) ? options.size : "medium";
+    const neutral = Number.isFinite(options.neutral) ? options.neutral : null;
+    const resetValue =
+      Number.isFinite(options.resetValue) ? options.resetValue : null;
+    const format = typeof options.format === "function"
+      ? options.format
+      : (value) => String(value);
+    const keyStep = options.keyStep ?? Math.max(step, Math.round(span / 50));
+    const fineStep = options.fineStep ?? step;
+    const pageStep = Math.max(keyStep, Math.round(span / 10));
+    const dragSpanPixels = options.dragSpanPixels ?? 150;
+    const fineDragScale = 0.2;
+
+    let value = snapToStep(options.value ?? min, min, max, step);
+    let disabled = Boolean(options.disabled);
+    let dragging = false;
+    let entryOpen = false;
+    let activePointerId = null;
+    let dragFine = false;
+    let dragStartY = 0;
+    let dragStartValue = 0;
+
+    const root = document.createElement("div");
+    root.id = options.id;
+    root.className = `ctl ctl-${kind} ctl-size-${size}`;
+    root.dataset.size = size;
+
+    const surface = document.createElement("div");
+    surface.className = "ctl-surface";
+    surface.setAttribute("role", "slider");
+    surface.setAttribute("aria-label", options.label);
+    surface.setAttribute("aria-valuemin", String(min));
+    surface.setAttribute("aria-valuemax", String(max));
+    if (kind === "fader") {
+      surface.setAttribute("aria-orientation", "vertical");
+    }
+
+    const dial = document.createElement("div");
+    dial.className = kind === "knob" ? "ctl-dial" : "ctl-track";
+    let pointer = null;
+    let handle = null;
+    let fill = null;
+    if (kind === "knob") {
+      pointer = document.createElement("div");
+      pointer.className = "ctl-pointer";
+      dial.append(pointer);
+    } else {
+      fill = document.createElement("div");
+      fill.className = "ctl-fill";
+      handle = document.createElement("div");
+      handle.className = "ctl-handle";
+      dial.append(fill, handle);
+    }
+    if (neutral !== null) {
+      const neutralMark = document.createElement("div");
+      neutralMark.className = "ctl-neutral-mark";
+      if (kind === "knob") {
+        neutralMark.style.transform =
+          `rotate(${(-135 + ((neutral - min) / span) * 270).toFixed(2)}deg)`;
+      } else {
+        neutralMark.style.top =
+          `${((1 - (neutral - min) / span) * 100).toFixed(2)}%`;
+      }
+      root.dataset.neutral = String(neutral);
+      dial.append(neutralMark);
+    }
+    surface.append(dial);
+
+    const valueButton = document.createElement("button");
+    valueButton.type = "button";
+    valueButton.className = "ctl-value";
+    valueButton.setAttribute("aria-label", `${options.label} value`);
+
+    const entry = document.createElement("input");
+    entry.type = "number";
+    entry.className = "ctl-entry";
+    entry.hidden = true;
+    entry.setAttribute("aria-label", `${options.label} exact value`);
+    entry.min = String(min);
+    entry.max = String(max);
+    entry.step = String(step);
+
+    if (kind === "knob") {
+      const name = document.createElement("div");
+      name.className = "ctl-name";
+      name.textContent = options.label;
+      root.append(surface, name, valueButton, entry);
+    } else {
+      root.append(surface, valueButton, entry);
+    }
+
+    function fraction() {
+      return (value - min) / span;
+    }
+
+    function render() {
+      surface.setAttribute("aria-valuenow", String(value));
+      surface.setAttribute("aria-valuetext", format(value));
+      valueButton.textContent = format(value);
+      const position = fraction();
+      if (kind === "knob") {
+        pointer.style.transform =
+          `rotate(${(-135 + position * 270).toFixed(2)}deg)`;
+      } else {
+        handle.style.top = `${((1 - position) * 100).toFixed(2)}%`;
+        fill.style.height = `${(position * 100).toFixed(2)}%`;
+      }
+      root.classList.toggle("is-non-neutral",
+        neutral !== null && value !== neutral);
+    }
+
+    function applyValue(next, send) {
+      const snapped = snapToStep(next, min, max, step);
+      const changed = snapped !== value;
+      value = snapped;
+      render();
+      if (changed && send && typeof options.onInput === "function") {
+        options.onInput(value);
+      }
+    }
+
+    function endDrag() {
+      if (!dragging) {
+        return;
+      }
+      dragging = false;
+      const captured = activePointerId;
+      activePointerId = null;
+      root.classList.remove("is-dragging");
+      if (captured !== null &&
+          typeof surface.releasePointerCapture === "function") {
+        try {
+          surface.releasePointerCapture(captured);
+        } catch (error) {
+          /* capture already released */
+        }
+      }
+    }
+
+    surface.addEventListener("pointerdown", (event) => {
+      if (disabled) {
+        return;
+      }
+      if (event.button !== undefined && event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      dragging = true;
+      dragFine = Boolean(event.shiftKey);
+      dragStartY = event.clientY ?? 0;
+      dragStartValue = value;
+      activePointerId = event.pointerId ?? null;
+      root.classList.add("is-dragging");
+      if (activePointerId !== null &&
+          typeof surface.setPointerCapture === "function") {
+        try {
+          surface.setPointerCapture(activePointerId);
+        } catch (error) {
+          /* capture is best effort */
+        }
+      }
+    });
+
+    surface.addEventListener("pointermove", (event) => {
+      if (!dragging) {
+        return;
+      }
+      if (activePointerId !== null && event.pointerId !== undefined &&
+          event.pointerId !== activePointerId) {
+        return;
+      }
+      dragFine = Boolean(event.shiftKey);
+      const scale = (span / Math.max(1, dragSpanPixels)) *
+        (dragFine ? fineDragScale : 1);
+      const delta = (dragStartY - (event.clientY ?? 0)) * scale;
+      applyValue(dragStartValue + delta, true);
+    });
+
+    surface.addEventListener("pointerup", endDrag);
+    surface.addEventListener("pointercancel", endDrag);
+    surface.addEventListener("lostpointercapture", endDrag);
+
+    surface.addEventListener("keydown", (event) => {
+      if (disabled) {
+        return;
+      }
+      const fine = Boolean(event.shiftKey);
+      let delta = 0;
+      switch (event.key) {
+        case "ArrowUp":
+        case "ArrowRight":
+          delta = fine ? fineStep : keyStep;
+          break;
+        case "ArrowDown":
+        case "ArrowLeft":
+          delta = -(fine ? fineStep : keyStep);
+          break;
+        case "PageUp":
+          delta = pageStep;
+          break;
+        case "PageDown":
+          delta = -pageStep;
+          break;
+        case "Home":
+          event.preventDefault();
+          applyValue(min, true);
+          return;
+        case "End":
+          event.preventDefault();
+          applyValue(max, true);
+          return;
+        default:
+          return;
+      }
+      event.preventDefault();
+      applyValue(value + delta, true);
+    });
+
+    root.addEventListener("wheel", (event) => {
+      if (disabled) {
+        return;
+      }
+      if (!dragging && document.activeElement !== surface) {
+        return;
+      }
+      event.preventDefault();
+      const direction = (event.deltaY ?? 0) < 0 ? 1 : -1;
+      applyValue(value + direction * (event.shiftKey ? fineStep : keyStep),
+        true);
+    }, { passive: false });
+
+    function openEntry() {
+      if (disabled || entryOpen) {
+        return;
+      }
+      entryOpen = true;
+      root.classList.add("is-entry");
+      valueButton.hidden = true;
+      entry.hidden = false;
+      entry.value = String(value);
+      entry.focus();
+      if (typeof entry.select === "function") {
+        entry.select();
+      }
+    }
+
+    function closeEntry(commitEntry) {
+      if (!entryOpen) {
+        return;
+      }
+      entryOpen = false;
+      root.classList.remove("is-entry");
+      let accepted = false;
+      if (commitEntry) {
+        const raw = entry.value.trim();
+        const parsed = raw === "" ? NaN : Number(raw);
+        if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+          const snapped = snapToStep(parsed, min, max, step);
+          if (Math.abs(snapped - parsed) < 1e-9) {
+            applyValue(snapped, true);
+            accepted = true;
+          }
+        }
+      }
+      entry.hidden = true;
+      valueButton.hidden = false;
+      render();
+      surface.focus();
+    }
+
+    valueButton.addEventListener("click", openEntry);
+    entry.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        closeEntry(true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeEntry(false);
+      }
+    });
+    entry.addEventListener("blur", () => closeEntry(false));
+
+    surface.addEventListener("dblclick", (event) => {
+      if (disabled || resetValue === null) {
+        return;
+      }
+      event.preventDefault();
+      applyValue(resetValue, true);
+    });
+
+    function setDisabled(next) {
+      disabled = Boolean(next);
+      surface.setAttribute("aria-disabled", disabled ? "true" : "false");
+      surface.tabIndex = disabled ? -1 : 0;
+      root.classList.toggle("is-disabled", disabled);
+      if (disabled) {
+        endDrag();
+        closeEntry(false);
+      }
+    }
+
+    function setValueExternal(next) {
+      if (dragging || entryOpen || document.activeElement === surface) {
+        return;
+      }
+      value = snapToStep(next, min, max, step);
+      render();
+    }
+
+    render();
+    setDisabled(disabled);
+    const control = {
+      root,
+      surface,
+      valueButton,
+      entry,
+      get value() {
+        return value;
+      },
+      get disabled() {
+        return disabled;
+      },
+      setDisabled,
+      setValueExternal,
+      focus() {
+        surface.focus();
+      },
+    };
+    root.driftControl = control;
+    return control;
+  }
+
+  global.DriftControls = Object.freeze({
+    createKnob(options) {
+      return createControl("knob", options);
+    },
+    createFader(options) {
+      return createControl("fader", options);
+    },
+  });
+})(window);
+</script>
+
 <script>
 (function () {
   "use strict";
@@ -4944,20 +5359,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     factoryStatus: document.getElementById("factoryStatus"),
     autostart: document.getElementById("autostart"),
     macroStatus: document.getElementById("macroStatus"),
-    macroDensity: document.getElementById("macroDensity"),
-    macroMotion: document.getElementById("macroMotion"),
-    macroTension: document.getElementById("macroTension"),
-    macroSpace: document.getElementById("macroSpace"),
-    macroDirt: document.getElementById("macroDirt"),
-    macroChaos: document.getElementById("macroChaos"),
-    macroDensityOut: document.getElementById("macroDensityOut"),
-    macroMotionOut: document.getElementById("macroMotionOut"),
-    macroTensionOut: document.getElementById("macroTensionOut"),
-    macroSpaceOut: document.getElementById("macroSpaceOut"),
-    macroDirtOut: document.getElementById("macroDirtOut"),
-    macroChaosOut: document.getElementById("macroChaosOut"),
-    performMasterVolume: document.getElementById("performMasterVolume"),
-    performMasterVolumeOut: document.getElementById("performMasterVolumeOut"),
     variationStatus: document.getElementById("variationStatus"),
     variationButtons: document.getElementById("variationButtons"),
     variationMode: document.getElementById("variationMode"),
@@ -5057,7 +5458,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     reverbModRate: document.getElementById("reverbModRate"),
     reverbWet: document.getElementById("reverbWet"),
     masterActivity: document.getElementById("masterActivity"),
-    masterVolume: document.getElementById("masterVolume"),
     modActivity: document.getElementById("modActivity"),
     modSourcesHost: document.getElementById("modSources"),
     modMatrixHost: document.getElementById("modMatrix"),
@@ -5274,6 +5674,54 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     selectWorkspace("perform");
   }
   buildWorkspaceShell();
+
+  const macroKnobHost = document.getElementById("macroKnobs");
+  const macroKnobWidgets = [
+    { id: "macroDensity", label: "Density" },
+    { id: "macroMotion", label: "Motion" },
+    { id: "macroTension", label: "Tension" },
+    { id: "macroSpace", label: "Space" },
+    { id: "macroDirt", label: "Dirt" },
+    { id: "macroChaos", label: "Chaos" },
+  ].map((spec, index) => {
+    const widget = window.DriftControls.createKnob({
+      id: spec.id,
+      label: spec.label,
+      min: 0,
+      max: 100,
+      step: 1,
+      value: 50,
+      size: "large",
+      neutral: 50,
+      resetValue: 50,
+      disabled: true,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.macroParam(index), Core.macroToWire(percent),
+          `macro${index}`, 50);
+      },
+    });
+    macroKnobHost.append(widget.root);
+    return widget;
+  });
+
+  const masterFader = window.DriftControls.createFader({
+    id: "masterVolume",
+    label: "Master volume",
+    min: 0,
+    max: 100,
+    step: 1,
+    value: 100,
+    size: "medium",
+    resetValue: 100,
+    disabled: true,
+    format: (percent) => `${percent}%`,
+    onInput: (percent) => {
+      sendParam(Core.PARAM.MASTER_VOLUME, texturePercentQ15(percent),
+        "masterVolume", 50);
+    },
+  });
+  document.getElementById("masterFaderHost").append(masterFader.root);
 
   function buildFactorySceneOptions() {
     ui.factoryScene.replaceChildren();
@@ -5688,8 +6136,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.sceneSlotLoad, ui.factoryScene, ui.factoryLoad, ui.factoryCopy,
       ui.autostart, ui.tempo, ui.tempoNumber,
       ui.level, ui.tone, ui.requestState,
-      ui.macroDensity, ui.macroMotion, ui.macroTension, ui.macroSpace,
-      ui.macroDirt, ui.macroChaos, ui.performMasterVolume,
       ui.variationMode, ui.variationProbability, ui.variationSeed,
       ui.variationSeedRandomize, ui.generativeSeed,
       ui.generativeSeedRandomize, ui.generativeLockSeed,
@@ -5725,7 +6171,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.delayDamping, ui.delayWet, ui.delayModDepth, ui.delayModRate,
       ui.reverbHarmonicSend, ui.reverbTextureSend, ui.reverbPercussionSend,
       ui.reverbSize, ui.reverbDamping, ui.reverbModDepth, ui.reverbModRate,
-      ui.reverbWet, ui.masterVolume,
+      ui.reverbWet,
       ui.texLane1Enabled, ui.texLane1Length, ui.texLane1Division,
       ui.texLane1Direction, ui.texLane1Clear,
       ui.texLane2Enabled, ui.texLane2Length, ui.texLane2Division,
@@ -5748,8 +6194,11 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.percStepVelocity, ui.percStepTune, ui.percStepDecay,
       ui.percStepTone, ui.percStepDirt, ui.percStepClear,
       ...modControls,
-    ]) {
+     ]) {
       element.disabled = !enabled;
+    }
+    for (const widget of [...macroKnobWidgets, masterFader]) {
+      widget.setDisabled(!enabled);
     }
     for (const button of variationButtons) {
       button.disabled = !enabled;
@@ -6928,16 +7377,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.play.classList.toggle("active", Boolean(state.flags & Core.FLAGS.PLAYING));
     ui.stop.classList.toggle("active", !(state.flags & Core.FLAGS.PLAYING));
 
-    const macroInputs = [ui.macroDensity, ui.macroMotion, ui.macroTension,
-      ui.macroSpace, ui.macroDirt, ui.macroChaos];
-    const macroOutputs = [ui.macroDensityOut, ui.macroMotionOut,
-      ui.macroTensionOut, ui.macroSpaceOut, ui.macroDirtOut, ui.macroChaosOut];
     let activeMacros = 0;
     for (let index = 0; index < Core.MACRO_COUNT; index += 1) {
       const value = state.macros?.[index] ?? Core.MACRO_NEUTRAL;
-      const percent = Core.macroPercent(value);
-      setIfIdle(macroInputs[index], percent);
-      macroOutputs[index].textContent = `${percent}%`;
+      macroKnobWidgets[index].setValueExternal(Core.macroPercent(value));
       if (value !== Core.MACRO_NEUTRAL) {
         activeMacros += 1;
       }
@@ -6945,10 +7388,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.macroStatus.textContent = activeMacros === 0
       ? "Neutral"
       : `${activeMacros} shaped`;
-    setIfIdle(ui.performMasterVolume,
+    masterFader.setValueExternal(
       Core.levelPercent(state.masterVolume ?? 32767));
-    ui.performMasterVolumeOut.textContent =
-      `${Core.levelPercent(state.masterVolume ?? 32767)}%`;
 
     const previousVariation = clientState?.variationActive;
     clientState = state;
@@ -7184,8 +7625,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.reverbActivity.textContent = reverbActive
       ? `${state.reverbSize}%, ${Math.round(((state.reverbFeedback ?? 22600) / 31000) * 100)}% fb`
       : "idle";
-    setIfIdle(ui.masterVolume,
-      Core.levelPercent(state.masterVolume ?? 32767));
     ui.masterActivity.textContent = (state.masterSaturated ?? 0) > 0
       ? `${state.masterSaturated} saturated`
       : (state.masterPeak ?? 0) > 0
@@ -7602,23 +8041,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     await disconnectCurrent();
     log("Disconnected without stopping audio");
   });
-  const macroControls = [ui.macroDensity, ui.macroMotion, ui.macroTension,
-    ui.macroSpace, ui.macroDirt, ui.macroChaos];
-  const macroOutputElements = [ui.macroDensityOut, ui.macroMotionOut,
-    ui.macroTensionOut, ui.macroSpaceOut, ui.macroDirtOut, ui.macroChaosOut];
-  macroControls.forEach((input, index) => {
-    input.addEventListener("input", () => {
-      macroOutputElements[index].textContent = `${input.value}%`;
-      sendParam(Core.macroParam(index), Core.macroToWire(input.value),
-        `macro${index}`, 50);
-    });
-  });
-  ui.performMasterVolume.addEventListener("input", () => {
-    ui.performMasterVolumeOut.textContent =
-      `${ui.performMasterVolume.value}%`;
-    sendParam(Core.PARAM.MASTER_VOLUME,
-      texturePercentQ15(ui.performMasterVolume.value), "masterVolume", 50);
-  });
   ui.laneEnabled.addEventListener("change", () => {
     sendAction(() => client.setLaneSetting(0, Core.LANE.ENABLED, ui.laneEnabled.checked ? 1 : 0));
   });
@@ -7944,10 +8366,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   ui.reverbWet.addEventListener("change", () => {
     sendParam(Core.PARAM.REVERB_WET,
       texturePercentQ15(ui.reverbWet.value), "reverbWet");
-  });
-  ui.masterVolume.addEventListener("change", () => {
-    sendParam(Core.PARAM.MASTER_VOLUME,
-      texturePercentQ15(ui.masterVolume.value), "masterVolume");
   });
   ui.variationMode.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.VARIATION_MODE,
