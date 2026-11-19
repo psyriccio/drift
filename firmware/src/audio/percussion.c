@@ -197,6 +197,7 @@ static void start_trigger(percussion_voice_t *voice, uint8_t velocity,
     voice->active_tone = tone;
     voice->active_dirt = dirt;
     voice->active_inharmonicity = voice->params.inharmonicity;
+    voice->active_drive = velocity_drive(dirt, velocity);
 
     int32_t target = velocity_q31(velocity);
     int32_t attack_samples = (int32_t)(sample_rate_hz / 1000u);
@@ -234,6 +235,15 @@ static void start_trigger(percussion_voice_t *voice, uint8_t velocity,
         update_metal_filters(voice);
         update_metal_partials(voice, sample_rate_hz);
     } else if (voice->params.model == PERCUSSION_MODEL_MODAL) {
+        static const int32_t weight_base[PERCUSSION_MODAL_PARTIALS] = {
+            16000, 12000, 8200, 5400,
+        };
+        for (uint8_t i = 0u; i < PERCUSSION_MODAL_PARTIALS; ++i) {
+            int32_t weight = weight_base[i] + (int32_t)voice->active_tone *
+                                 ((int32_t)i * 24 - 18);
+            voice->modal_weights[i] = clamp_i32(weight, 800, 20000);
+        }
+        voice->modal_brightness = 7000 + (int32_t)voice->active_tone * 200;
         update_modal_partials(voice);
         if (voice->amp_q31 == 0) {
             for (uint8_t i = 0u; i < PERCUSSION_MODAL_PARTIALS; ++i) {
@@ -304,8 +314,7 @@ static int32_t pulse_sample(percussion_voice_t *voice)
     click = (click >> 15) / 2;
 
     int32_t mixed = clamp_i32(body + click, -32768, 32767);
-    return soft_drive(mixed, velocity_drive(voice->active_dirt,
-                                            voice->active_velocity));
+    return soft_drive(mixed, voice->active_drive);
 }
 
 static int32_t noise_sample(percussion_voice_t *voice)
@@ -325,8 +334,7 @@ static int32_t noise_sample(percussion_voice_t *voice)
     int32_t mixed = (filtered * noise_gain + tonal * tonal_gain) >> 15;
     mixed = (mixed * voice->tonal_env_q15) >> 15;
     mixed = clamp_i32(mixed, -32768, 32767);
-    return soft_drive(mixed, velocity_drive(voice->active_dirt,
-                                            voice->active_velocity));
+    return soft_drive(mixed, voice->active_drive);
 }
 
 static int32_t metal_sample(percussion_voice_t *voice)
@@ -353,31 +361,21 @@ static int32_t metal_sample(percussion_voice_t *voice)
     mixed = svf_process(&voice->filter, mixed);
     mixed = svf_process(&voice->filter_secondary, mixed);
     mixed = clamp_i32(mixed, -32768, 32767);
-    return soft_drive(mixed, velocity_drive(voice->active_dirt,
-                                            voice->active_velocity));
+    return soft_drive(mixed, voice->active_drive);
 }
 
 static int32_t modal_sample(percussion_voice_t *voice)
 {
-    static const int32_t weight_base[PERCUSSION_MODAL_PARTIALS] = {
-        16000, 12000, 8200, 5400,
-    };
     int32_t white = noise_signed(&voice->noise);
     int32_t excitation = (white * voice->modal_exc_env_q15) >> 15;
     int32_t sum = 0;
     for (uint8_t i = 0u; i < PERCUSSION_MODAL_PARTIALS; ++i) {
         int32_t partial = svf_process(&voice->modal_partials[i], excitation);
-        int32_t weight =
-            weight_base[i] + (int32_t)voice->active_tone *
-                                 ((int32_t)i * 24 - 18);
-        weight = clamp_i32(weight, 800, 20000);
-        sum += (partial * weight) >> 15;
+        sum += (partial * voice->modal_weights[i]) >> 15;
     }
-    int32_t brightness = 7000 + (int32_t)voice->active_tone * 200;
-    int32_t mixed = (sum * brightness) >> 15;
+    int32_t mixed = (sum * voice->modal_brightness) >> 15;
     mixed = clamp_i32(mixed, -32768, 32767);
-    return soft_drive(mixed, velocity_drive(voice->active_dirt,
-                                            voice->active_velocity));
+    return soft_drive(mixed, voice->active_drive);
 }
 
 void percussion_step_clear(percussion_step_t *step)

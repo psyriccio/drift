@@ -80,8 +80,12 @@ The PlatformIO environment is pinned to:
 The audio task is pinned to core 1 on the dual-core S3; BLE, Serial and diagnostics
 stay on core 0.
 
-Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
-128-frame render blocks. One block is approximately 2.90 ms.
+Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, with
+`DRIFT_BLOCK_FRAMES = 384`. Each I2S/render block contains 384 frames (768
+interleaved stereo samples) and lasts approximately 8.71 ms. Sequencer events
+still execute at exact sample offsets. Harmonic performer servicing and
+performance-macro smoothing retain their 128-frame control quanta within each
+render block; the I2S/render block itself is 384 frames.
 
 ## Transport and timing
 
@@ -186,19 +190,29 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 ## Quality profiles
 
 - **Balanced Space** is the release profile: two Harmonic voices with the full
-  Balanced Space FX path. A representative mixed Scene with Harmonic, both
-  Texture lanes, all four dense Percussion lanes, eight modulation routes,
-  maximum-feedback multi-tap Delay, maximum-size Reverb and all six macros at
-  127 measured **69.5% average CPU / 2472 µs maximum**, with zero underruns,
-  queue overflows or deadline misses.
-- **Wide Harmony** raises the Harmonic limit to three voices. A three-voice
-  chord smoke test measured **2573 µs maximum** with zero underruns. Use it for
-  lighter scenes; Balanced Space remains the dense-scene profile.
+  Balanced Space FX path. In a historical 128-frame-block measurement, a
+  representative mixed Scene with Harmonic, both Texture lanes, all four dense
+  Percussion lanes, eight modulation routes, maximum-feedback multi-tap Delay,
+  maximum-size Reverb and all six macros at 127 measured **69.5% average CPU /
+  2472 µs maximum**, with zero underruns, queue overflows or deadline misses.
+  These are not current 384-frame-block measurements.
+- **Wide Harmony** raises the Harmonic limit to three voices. A historical
+  128-frame-block three-voice chord smoke test measured **2573 µs maximum** with
+  zero underruns. Use it for lighter scenes; Balanced Space remains the
+  dense-scene profile.
 - Four Harmonic voices are implemented in the voice pool but deliberately not
   selectable: the complete mixed path did not satisfy the release budget.
-- On the S3 release, the four factory Scenes measure 47%, 67%, 75% and 81%
-  average CPU. The 81% worst case is accepted within the 85% ceiling; Slow Field
-  and Shortwave Garden are the lightest presets.
+- **Current 0.25.0 S3 serial screening covers all 54 scenes.** With a 1-second
+  settle and a 3-second measurement interval per scene, CPU estimates ranged
+  from **29.3% to 70.5%**; Modular Torrent (ID 37) was worst at **70.5%**. Every
+  scene had zero deadline deltas, zero underruns and zero I2S overflows. This is
+  short-interval 384-frame-block evidence, not a long soak or a like-for-like
+  repeat of the historical 10-second screening. The full current table is in
+  `RELEASE.md`.
+- Historical 0.24.0 screening of the previous 24-scene catalog used 128-frame
+  blocks and measured **34.2-79.9%**; Broken Tessellations (old ID 16) and
+  Terminal Frost (old ID 23) were the 79.9% worst cases. Those results are not
+  current 54-scene evidence. `RELEASE.md` preserves them separately.
 - Profile and voice limit are explicit parameters (`0x0d00`, `0x0d01`) and
   browser controls. Lowering either limit releases excess voices through their
   normal release envelopes; no sample rate, FX allocation or voice limit changes
@@ -217,8 +231,9 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   dissonance, pitch/filter drift, Harmonic resonance and Percussion
   inharmonicity. Space opens Delay/Reverb sends, reverb size, feedback, wet mix
   and Texture width. Dirt adds Harmonic drive/fold and Percussion dirt.
-- Macro values are smoothed at block rate and always clamp to safe ranges. Master
-  Volume remains a separate `0x0900` control.
+- Macro values are smoothed in their existing 128-frame control quanta,
+  independently of the 384-frame I2S/render block, and always clamp to safe
+  ranges. Master Volume remains a separate `0x0900` control.
 - MIDI CC20 Density, CC21 Motion, CC22 Tension, CC23 Space, CC24 Dirt and CC25
   Chaos match the browser macros. CC1 aliases Motion and CC26 controls Master
   Volume. The Perform panel sends the same parameter ids without downloading a
@@ -242,8 +257,8 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
 - The Perform panel exposes **Save scene** and **Recall scene**. Save and Recall
   are protocol opcodes `0x20` and `0x21`; both are also available over Bluetooth.
 - The volatile snapshot is separate from the eight user slots and the autosaved
-  working state, which survive power-off in NVS. Four read-only factory scenes
-  are firmware content and never occupy user-slot storage.
+  working state, which survive power-off in NVS. Fifty-four read-only factory
+  scenes are firmware content and never occupy user-slot storage.
 
 ## Scene transfer and JSON archive
 
@@ -286,19 +301,87 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   the same atomic recall path as a volatile snapshot. The browser marks occupied
   slots from the slot mask (`0x2b` SCENE_SLOT_INFO, `0x88` SCENE_SLOT_DATA).
 - MIDI Program Change values 0-7 load user slots 1-8 on any channel.
-- Four read-only factory scenes are built into the firmware: **Slow Field**,
-  **Shortwave Garden**, **Rust Mechanics** and **Falling Orbits**. **Load
-  factory** applies one through the same validated recall path; **Copy to slot**
-  writes a factory scene into any user slot without changing the live Scene or
-  the factory original (`0x2c` SCENE_FACTORY_LOAD, `0x2d` SCENE_FACTORY_COPY).
-- A separate storage task debounces working-state autosave by 1.5 seconds and
-  writes only after parameter movement stops. The audio task captures the Scene
-  and never reads or writes NVS. On boot the autosaved working state is
-  validated and recalled if present; otherwise the instrument starts with its
-  defaults. **Resume last scene on power-on** is a persistent NVS setting
-  (`0x0f00` AUTOSTART): when enabled, a Scene that was playing resumes; when
-  disabled, the Scene is restored stopped. Seed policy and locks are part of the
-  Scene and therefore persist through the same autosave.
+- The read-only factory catalog contains 54 scenes in four contiguous UI/ID
+  groups. In protocol 23 the former IDM IDs 14-23 moved to 24-33; Null Pointer
+  Dub remains an IDM scene, now at ID 32:
+
+  | Group | ID | Factory Scene |
+  |---|---:|---|
+  | Original | 0 | Slow Field |
+  | Original | 1 | Shortwave Garden |
+  | Original | 2 | Rust Mechanics |
+  | Original | 3 | Falling Orbits |
+  | Ambient / Drone | 4 | Glass Estuary |
+  | Ambient / Drone | 5 | Low Tide Relay |
+  | Ambient / Drone | 6 | Aerial Ferrofluid |
+  | Ambient / Drone | 7 | Distant Chapel |
+  | Ambient / Drone | 8 | Solar Dust |
+  | Ambient / Drone | 9 | Rain on Glass |
+  | Ambient / Drone | 10 | Suspended Signal |
+  | Ambient / Drone | 11 | Granite Harmonics |
+  | Ambient / Drone | 12 | Polar Loom |
+  | Ambient / Drone | 13 | Night Reservoir |
+  | Ambient / Drone | 14 | Velvet Meridian |
+  | Ambient / Drone | 15 | Glassine Canopy |
+  | Ambient / Drone | 16 | Subterranean Bloom |
+  | Ambient / Drone | 17 | Cinder Horizon |
+  | Ambient / Drone | 18 | Silent Relay |
+  | Ambient / Drone | 19 | Opaline Drift |
+  | Ambient / Drone | 20 | Winter Sirens |
+  | Ambient / Drone | 21 | Hollow Aurora |
+  | Ambient / Drone | 22 | Memory Bracken |
+  | Ambient / Drone | 23 | Eventide Static |
+  | IDM | 24 | Fracture Nursery |
+  | IDM | 25 | Copper Polynomial |
+  | IDM | 26 | Broken Tessellations |
+  | IDM | 27 | Latency Cathedral |
+  | IDM | 28 | Glass Cipher |
+  | IDM | 29 | Servo Lament |
+  | IDM | 30 | Violet Interrupt |
+  | IDM | 31 | Asymmetric Bloom |
+  | IDM | 32 | Null Pointer Dub |
+  | IDM | 33 | Terminal Frost |
+  | IDM | 34 | Parallax Servo |
+  | IDM | 35 | Iridescent Glitch |
+  | IDM | 36 | Fractal Knife |
+  | IDM | 37 | Modular Torrent |
+  | IDM | 38 | Cobalt Syntax |
+  | IDM | 39 | Broken Vector |
+  | IDM | 40 | Chrome Labyrinth |
+  | IDM | 41 | Phantom Register |
+  | IDM | 42 | Pixel Requiem |
+  | IDM | 43 | Machine Reverie |
+  | Dub | 44 | Blackboard Echo |
+  | Dub | 45 | Copper Spring Dub |
+  | Dub | 46 | Midnight Version |
+  | Dub | 47 | Red Clay Echoes |
+  | Dub | 48 | Submarine Skank |
+  | Dub | 49 | Velvet One Drop |
+  | Dub | 50 | Static Horizon Dub |
+  | Dub | 51 | Thunderclap Tape |
+  | Dub | 52 | Ghost Channel |
+  | Dub | 53 | Kingston Orbital |
+
+- **Load factory** applies ID `0..53` through the same validated recall path;
+  **Copy to slot** writes a factory scene into any user slot without changing
+  the live Scene or the factory original (`0x2c` SCENE_FACTORY_LOAD, `0x2d`
+  SCENE_FACTORY_COPY).
+- A separate storage task debounces persistent working-state edits by 1.5
+  seconds and writes only after parameter movement stops. Once the debounce has
+  expired, `autosave_take_due` checks the live transport flag: if transport is
+  running it refuses to run NVS and leaves the save pending while playing. A
+  short atomic gate chooses between starting playback and claiming an autosave
+  write; Play or Scene recall arriving during a write is retried on the next
+  audio block. The pending save executes after transport **Stop**, avoiding
+  flash stalls during audible playback; ordinary
+  edits made while transport remains playing are not saved before Stop. The
+  audio task captures the Scene and never reads or writes NVS. On boot the
+  autosaved working state is validated
+  and recalled if present; otherwise the instrument starts with its defaults.
+  **Resume last scene on power-on** is a persistent NVS setting (`0x0f00`
+  AUTOSTART): when enabled, a Scene that was playing resumes; when disabled, the
+  Scene is restored stopped. Seed policy and locks are part of the Scene and
+  therefore persist through the same autosave.
 - The BOOT button toggles transport on a short press (30-1000 ms) and ignores
   longer holds. GPIO0 is used on the ESP32-S3 and GPIO9 on the C3 fallback.
 
@@ -383,11 +466,14 @@ Firmware audio configuration is centralized: 44100 Hz, 16-bit, stereo, and
   binary/JSON round trips and autosave, and are exposed as `0x0e00..0x0e0a`
   parameters.
 
-### Harmonic profiling
+### Historical harmonic profiling (128-frame blocks)
 
-Early steady-state measurements on the ESP32-C3 fallback at 44.1 kHz with
-128-frame blocks, reported against the 2902 us block period. Current release
-measurements on the primary S3 are recorded in `RELEASE.md`:
+The following are historical early steady-state measurements on the ESP32-C3
+fallback at 44.1 kHz with 128-frame render blocks, reported against the 2902 us
+(approximately 2.90 ms) block period. They are not current measurements: the
+current firmware uses 384-frame I2S/render blocks of approximately 8.71 ms.
+Current all-54 S3 serial screening is recorded separately in `RELEASE.md`. The
+historical C3 results follow:
 
 - idle: 5.1% CPU, 149 us average, 688 us maximum;
 - one Mono voice: 20.6% CPU, 598 us average, 784 us maximum;
@@ -431,8 +517,8 @@ measurements on the primary S3 are recorded in `RELEASE.md`:
   stereo, then width scales the mid/side image from mono to 200%.
 - Dust/crackle generates bounded short noise impulses with density and level
   controls. A slow random amplitude walk supports wind and surf movement. All
-  four factory Scenes ship with dust density and level at 0; it remains an
-  editable texture control.
+  original four factory Scenes shipped with dust density and level at 0; it
+  remains an editable texture control.
 - Gate and burst envelopes are smoothed. Burst length follows the step value or
   the global burst control; release decays to silence without a reset discontinuity.
 - Texture level, width and FX send are independent. The FX send is stored for the
@@ -448,8 +534,9 @@ measurements on the primary S3 are recorded in `RELEASE.md`:
   and burst buttons, colour/filter/routing, cutoff/resonance, decorrelation, dust,
   slow AM and level/width/FX send. Lane chunks are 16 steps over Serial and BLE.
 - When the layer is silent (zero level, or no gate/burst/dust activity), the
-  render path writes zero and skips the noise/filter work; the current firmware
-  idle profile with all engines present is 5.1%.
+  render path writes zero and skips the noise/filter work. The historical
+  128-frame-block idle profile above measured 5.1% with all engines present;
+  that is not a current 384-frame-block measurement.
 - Stop, All Notes Off and Panic suspend the Texture layer completely, including
   dust/crackle; the next gate or burst resumes it. A stopped transport is
   therefore digital silence rather than a continuing crackle bed.
@@ -635,8 +722,9 @@ ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
 a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
 a Quality profile selector with Balanced Space and Wide Harmony plus a voice
 limit selector, volatile Scene Save/Recall controls, eight user Scene slots with
-save/load and occupied-slot identification, four read-only Factory scenes with
-load and copy-to-slot, persistent Resume-on-power-on, a Performance macros panel
+save/load and occupied-slot identification, 54 read-only Factory scenes grouped
+as Original 0..3, Ambient / Drone 4..23, IDM 24..43 and Dub 44..53 with load and
+copy-to-slot, persistent Resume-on-power-on, a Performance macros panel
 with Density, Motion, Tension, Space, Dirt, Chaos and Master Volume, a Modulation panel with four LFOs, six random/triggered
 sources, four MIDI CC sources and eight editable routes,
 a Rhythm lane editor with Euclidean, probability, velocity,
@@ -658,7 +746,9 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.23.0 uses protocol version 21. The maximum payload is 1024 bytes. Frames use little-endian fields:
+Firmware 0.25.0 uses protocol version 23. STATE remains schema 19 and Scene
+snapshots remain schema 1.1. The maximum payload is 1024 bytes. Frames use
+little-endian fields:
 
 ```text
 A5 5A | version u8 | opcode u8 | seq u8 | payload_len u16 | payload | crc8
@@ -699,8 +789,8 @@ opcodes:
 | `0x29` | client to device | SCENE_SLOT_SAVE, `u8` slot `0..7` |
 | `0x2a` | client to device | SCENE_SLOT_LOAD, `u8` slot `0..7` |
 | `0x2b` | client to device | SCENE_SLOT_INFO, empty payload |
-| `0x2c` | client to device | SCENE_FACTORY_LOAD, `u8` factory `0..3` |
-| `0x2d` | client to device | SCENE_FACTORY_COPY, `u8` factory `0..3`, `u8` user slot `0..7` |
+| `0x2c` | client to device | SCENE_FACTORY_LOAD, `u8` factory `0..53` |
+| `0x2d` | client to device | SCENE_FACTORY_COPY, `u8` factory `0..53`, `u8` user slot `0..7` |
 | `0x2e` | client to device | PANIC, empty payload; releases voices and clears FX tails with 5 ms ramps |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode, result and optional `u16` detail |
@@ -833,9 +923,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/host/run.ps1
 node --test tests/web/core.test.mjs
 ```
 
-The tests cover:
+The current host/browser suite covers:
 
-- shared audio constants and bounded deterministic stereo rendering;
+- shared audio constants, including the 384-frame / 768-interleaved-stereo-sample
+  block configuration, and bounded deterministic stereo rendering;
 - left/right separation and transport/level ramps;
 - event ordering and intra-block sample offsets;
 - control-queue coalescing, Note Off/panic retention, saturation accounting and
@@ -888,8 +979,10 @@ The tests cover:
   domain streams and seed/policy Scene round trips;
 - modulation destinations, bipolar/unipolar mapping, smoothing, independent
   source seeds, invalid/nested routes and LFO configuration;
-- macro curves, base-parameter preservation, smoothing, deterministic Chaos and
-  extreme settings, plus MIDI CC20-26 and CC1 target mapping;
+- macro curves, base-parameter preservation, 384-frame/remainder-preserving
+  smoothing, deterministic Chaos and extreme settings, plus MIDI CC20-26 and CC1
+  target mapping; a regression proves
+  `process(256)` equals two successive `process(128)` control-processing calls;
 - complete Scene binary round trips, stable sections, missing/unknown field
   handling, corrupted length/CRC/schema rejection, invalid-range rejection,
   atomic failed recall and full engine/pattern application;
@@ -903,14 +996,22 @@ The tests cover:
 - NVS container round trips for all eight user slots and autosave, simulated
   restart recovery, latest-debounced-edit persistence, corrupt/truncated/
   wrong-slot/version rejection, failed-write preservation and slot isolation;
-- all four factory scenes validate, differ musically and round-trip through a
-  user-slot container; rebuilding after a copy proves the source stays unchanged;
+- all 54 factory scenes validate, have unique names/slugs and musical
+  fingerprints, contain reachable enabled-lane events, build deterministically
+  and round-trip through user-slot containers; rebuilding after a copy proves
+  every factory source stays unchanged;
+- browser factory grouping covers Original 0..3, Ambient / Drone 4..23,
+  IDM 24..43 and Dub 44..53;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
   master, modulation, macro, quality, generative and autostart parameter ranges,
   control counters and schema-19 state encoding;
 - protocol framing, CRC rejection, resynchronization and stable command ids;
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
+
+Firmware 0.25.0 / protocol 23 passes 25/25 host tests and 35/35 browser tests.
+Protocol and browser factory tests accept ID 53 and reject 54 for both load and
+copy.
 
 The browser tests use a mock control transport and extract the inline
 dependency-free core from `web/index.html`.
@@ -931,23 +1032,30 @@ percent. The drone renderer arguments are output file, duration, MIDI note, atta
 milliseconds and release milliseconds. The texture renderer arguments are output
 file, duration and colour (`0` white, `1` pink, `2` brown). The percussion
 renderer arguments are output file and duration and render Pulse, Noise, Metal and
-Modal voices across four lanes. Rendering the same arguments
-twice produces byte-identical PCM. `drift_factory_render` writes one
+Modal voices across four lanes. The host suite includes deterministic renderer
+checks. `drift_factory_render` writes one
 30-second WAV per read-only factory Scene through the same Harmonic, Texture,
-Percussion, Delay, Reverb and Master engines; see `RELEASE.md` for the current
-measurements.
+Percussion, modulation, Delay, Reverb and Master engines, including Texture and
+Percussion ratchets; see `RELEASE.md` for current objective measurements and
+open hardware/listening gates.
 
-The host checks prove the shared audio, timing, protocol and browser-control
-paths. The connected ESP32-S3 additionally passed repeated BLE reconnect while
-playing, interrupted Scene transfer followed by a clean restart, CC123/CC120
-release, a 255-event control-queue stress burst and a zero-underrun/deadline
-health check. A 30-minute BLE/UI soak on Falling Orbits is reproducible with:
+The current host checks prove the shared audio, timing, protocol and
+browser-control paths. Historical connected ESP32-S3 checks passed repeated BLE
+reconnect while playing, interrupted Scene transfer followed by a clean restart,
+CC123/CC120 release, a 255-event control-queue stress burst and a
+zero-underrun/deadline health check. The original 30-minute BLE/UI soak on
+Falling Orbits used:
 
 ```powershell
 python tools/release/soak_ble.py --minutes 30 --factory 3
 ```
 
-It reported zero underruns, zero post-warm-up I2S overflows and a stable heap;
-see `RELEASE.md` for CPU, deadline and open hardware/listening gates. Physical
-PCM5102A output and Bluetooth radio range still require listening and range
-tests.
+It reported zero underruns, zero post-warm-up I2S overflows and a stable heap.
+Those connected-hardware and soak results remain historical 128-frame-block
+evidence for the original four-scene baseline. Current final-code objective
+30-second WAV checks and S3 serial screening pass for all 54 scenes. The final
+screening used a 1-second settle and 3 seconds per scene, with zero deadline
+deltas, underruns or I2S overflows across the catalog. A long current-catalog
+soak remains open. `RELEASE.md` contains the current CPU/WAV tables and preserves
+historical 128-frame results separately. Physical PCM5102A listening, Bluetooth
+radio-range review and subjective listening remain open.

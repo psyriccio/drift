@@ -104,16 +104,20 @@ uint8_t performance_macros_level(const performance_macros_t *macros,
 }
 
 void performance_macros_process(performance_macros_t *macros,
-                                uint32_t frames)
+                                 uint32_t frames)
 {
-    (void)frames;
     if (!macros) {
         return;
     }
-    for (uint8_t i = 0u; i < PERFORMANCE_MACRO_COUNT; ++i) {
-        int32_t target = (int32_t)macros->target[i] << 8;
-        macros->smoothed_q8[i] =
-            approach_q8(macros->smoothed_q8[i], target);
+    uint32_t total = frames + macros->process_remainder;
+    uint32_t iterations = total / 128u;
+    macros->process_remainder = (uint16_t)(total % 128u);
+    for (uint32_t iteration = 0u; iteration < iterations; ++iteration) {
+        for (uint8_t i = 0u; i < PERFORMANCE_MACRO_COUNT; ++i) {
+            int32_t target = (int32_t)macros->target[i] << 8;
+            macros->smoothed_q8[i] =
+                approach_q8(macros->smoothed_q8[i], target);
+        }
     }
 }
 

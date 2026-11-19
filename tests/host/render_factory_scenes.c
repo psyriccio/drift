@@ -177,8 +177,75 @@ static void apply_performance(renderer_t *r,
     reverb_engine_set_mod_depth_ms(&r->reverb, output->reverb_mod_depth_ms);
 }
 
+static int32_t clamp_i32(int32_t value, int32_t low, int32_t high)
+{
+    if (value < low) {
+        return low;
+    }
+    if (value > high) {
+        return high;
+    }
+    return value;
+}
+
+static void apply_modulation(renderer_t *r,
+                             const performance_output_t *performance,
+                             uint32_t frames)
+{
+    modulation_engine_process(&r->modulation, frames);
+    int32_t scaled[MODULATION_DESTINATION_COUNT];
+    for (uint8_t i = 0u; i < MODULATION_DESTINATION_COUNT; ++i) {
+        scaled[i] = (int32_t)(((int64_t)r->modulation.destination_value[i] *
+                               performance->modulation_scale_q15) >>
+                              15);
+    }
+    modulation_output_t output;
+    modulation_apply_destinations(scaled, &r->modulation_base, &output);
+    for (uint8_t i = 0u; i < harmonic_performer_capacity(&r->harmonic); ++i) {
+        harmonic_voice_t *voice = harmonic_performer_voice(&r->harmonic, i);
+        harmonic_voice_set_filter_cutoff_hz(voice, output.harmonic_cutoff_hz);
+        harmonic_voice_set_modulation_cents(voice, output.harmonic_mod_cents);
+    }
+    texture_engine_set_cutoff_hz(&r->texture, output.texture_cutoff_hz);
+    texture_engine_set_resonance_q15(&r->texture,
+                                     output.texture_resonance_q15);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_engine_set_tune_hz(&r->percussion, i,
+                                      output.percussion_tune_hz[i]);
+        percussion_engine_set_decay_ms(&r->percussion, i,
+                                       output.percussion_decay_ms[i]);
+        int32_t dirt = clamp_i32((int32_t)output.percussion_dirt[i] +
+                                     performance->dirt_percussion_offset,
+                                 0, 127);
+        percussion_engine_set_dirt(&r->percussion, i, (uint8_t)dirt);
+    }
+    delay_engine_set_time_ms(&r->delay, output.delay_time_ms);
+    delay_engine_set_feedback_q15(
+        &r->delay,
+        (uint16_t)clamp_i32((int32_t)output.delay_feedback_q15 +
+                                performance->space_delay_feedback_offset,
+                            0, 30000));
+    delay_engine_set_wet_q15(
+        &r->delay,
+        (uint16_t)clamp_i32((int32_t)output.delay_wet_q15 +
+                                performance->space_delay_wet_offset,
+                            0, 32767));
+    reverb_engine_set_size(
+        &r->reverb,
+        (uint16_t)clamp_i32((int32_t)output.reverb_size +
+                                performance->space_reverb_size_offset,
+                            0, 100));
+    reverb_engine_set_damping_q15(&r->reverb, output.reverb_damping_q15);
+    reverb_engine_set_wet_q15(
+        &r->reverb,
+        (uint16_t)clamp_i32((int32_t)output.reverb_wet_q15 +
+                                performance->space_reverb_wet_offset,
+                            0, 32767));
+    master_engine_set_volume_q15(&r->master, output.master_volume_q15);
+}
+
 static void configure_lanes(renderer_t *r, sequencer_lane_t *lanes,
-                            const scene_t *scene)
+                             const scene_t *scene)
 {
     static const uint8_t indices[SEQUENCER_LANE_COUNT] = {
         0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u,
@@ -222,17 +289,23 @@ static void apply_lane_performance(renderer_t *r, sequencer_lane_t *lanes)
 }
 
 static void trigger_texture(renderer_t *r, sequencer_lane_t *lane,
-                            uint8_t lane_index)
+                             uint8_t lane_index, bool ratchet)
 {
-    uint8_t next = sequencer_lane_peek_step(lane);
-    if (next == SEQUENCER_INVALID_STEP) {
-        return;
-    }
     const texture_pattern_t *pattern =
         &r->patterns.variations[r->patterns.active].texture[lane_index];
-    uint8_t base_velocity = pattern->steps[next % TEXTURE_MAX_STEPS].velocity;
     sequencer_hit_t hit;
-    if (!sequencer_lane_take(lane, base_velocity, &hit) || !hit.active) {
+    bool fired = false;
+    if (ratchet) {
+        fired = sequencer_lane_repeat(lane, &hit);
+    } else {
+        uint8_t next = sequencer_lane_peek_step(lane);
+        if (next != SEQUENCER_INVALID_STEP) {
+            uint8_t base_velocity =
+                pattern->steps[next % TEXTURE_MAX_STEPS].velocity;
+            fired = sequencer_lane_take(lane, base_velocity, &hit) && hit.active;
+        }
+    }
+    if (!fired) {
         return;
     }
     texture_step_t step = pattern->steps[hit.step % TEXTURE_MAX_STEPS];
@@ -241,18 +314,24 @@ static void trigger_texture(renderer_t *r, sequencer_lane_t *lane,
 }
 
 static void trigger_percussion(renderer_t *r, sequencer_lane_t *lane,
-                               uint8_t lane_index)
+                                uint8_t lane_index, bool ratchet)
 {
-    uint8_t next = sequencer_lane_peek_step(lane);
-    if (next == SEQUENCER_INVALID_STEP) {
-        return;
-    }
     const percussion_pattern_t *pattern =
         &r->patterns.variations[r->patterns.active].percussion[lane_index];
-    uint8_t base_velocity =
-        pattern->steps[next % PERCUSSION_MAX_STEPS].velocity;
     sequencer_hit_t hit;
-    if (!sequencer_lane_take(lane, base_velocity, &hit) || !hit.active) {
+    bool fired = false;
+    if (ratchet) {
+        fired = sequencer_lane_repeat(lane, &hit);
+    } else {
+        uint8_t next = sequencer_lane_peek_step(lane);
+        modulation_engine_trigger_sh(&r->modulation, 1u);
+        if (next != SEQUENCER_INVALID_STEP) {
+            uint8_t base_velocity =
+                pattern->steps[next % PERCUSSION_MAX_STEPS].velocity;
+            fired = sequencer_lane_take(lane, base_velocity, &hit) && hit.active;
+        }
+    }
+    if (!fired) {
         return;
     }
     percussion_step_t step = pattern->steps[hit.step % PERCUSSION_MAX_STEPS];
@@ -279,13 +358,7 @@ static int render_scene(uint8_t factory_index, const char *directory,
     apply_lane_performance(&renderer, lanes);
 
     char path[512];
-    const char *slug = factory_index == FACTORY_SCENE_SLOW_FIELD
-                           ? "slow-field"
-                       : factory_index == FACTORY_SCENE_SHORTWAVE_GARDEN
-                           ? "shortwave-garden"
-                       : factory_index == FACTORY_SCENE_RUST_MECHANICS
-                           ? "rust-mechanics"
-                           : "falling-orbits";
+    const char *slug = factory_scene_slug(factory_index);
     if (snprintf(path, sizeof(path), "%s\\factory-%s.wav", directory, slug) >=
         (int)sizeof(path)) {
         fprintf(stderr, "output path too long\n");
@@ -343,6 +416,9 @@ static int render_scene(uint8_t factory_index, const char *directory,
                                DRIFT_SCHEDULER_LOOKAHEAD_BLOCKS;
         for (uint8_t i = 0u; i < SEQUENCER_LANE_COUNT; ++i) {
             sequencer_lane_plan(&lanes[i], i, &renderer.events, horizon);
+            uint8_t step = sequencer_lane_step(&lanes[i]) % SEQUENCER_MAX_STEPS;
+            modulation_engine_set_sequencer(
+                &renderer.modulation, i, lanes[i].pattern.steps[step].velocity);
         }
 
         static drift_event_t due[96];
@@ -369,20 +445,18 @@ static int render_scene(uint8_t factory_index, const char *directory,
                         } else {
                             sequencer_lane_trigger(
                                 lane, &renderer.harmonic, &renderer.field);
+                            modulation_engine_trigger_sh(&renderer.modulation,
+                                                         0u);
                         }
                     } else if (target >= 1u && target <= TEXTURE_LANE_COUNT) {
                         uint8_t lane_index = (uint8_t)(target - 1u);
-                        if (!ratchet) {
-                            trigger_texture(&renderer, &lanes[target],
-                                            lane_index);
-                        }
+                        trigger_texture(&renderer, &lanes[target], lane_index,
+                                        ratchet);
                     } else if (target >= 3u &&
                                target < 3u + PERCUSSION_LANE_COUNT) {
                         uint8_t lane_index = (uint8_t)(target - 3u);
-                        if (!ratchet) {
-                            trigger_percussion(&renderer, &lanes[target],
-                                                lane_index);
-                        }
+                        trigger_percussion(&renderer, &lanes[target], lane_index,
+                                           ratchet);
                     }
                 }
                 ++event_index;
@@ -407,6 +481,8 @@ static int render_scene(uint8_t factory_index, const char *directory,
             if (end <= rendered) {
                 end = rendered + 1u;
             }
+            apply_modulation(&renderer, &performance_output,
+                             (uint32_t)(end - rendered));
             harmonic_performer_render(&renderer.harmonic,
                                       harmonic_block + rendered * 2u,
                                       (uint32_t)(end - rendered));

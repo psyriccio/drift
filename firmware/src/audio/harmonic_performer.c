@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#define HARMONIC_PERFORMER_RENDER_QUANTUM 128u
+
 #include "audio/audio_config.h"
 
 #define HARMONIC_STEAL_FADE_MS 8u
@@ -486,8 +488,9 @@ void harmonic_performer_render(harmonic_performer_t *performer,
     size_t remaining = frames;
     int16_t *out = stereo_out;
     while (remaining > 0u) {
-        size_t count = remaining < DRIFT_BLOCK_FRAMES ? remaining
-                                                      : DRIFT_BLOCK_FRAMES;
+        size_t count = remaining < HARMONIC_PERFORMER_RENDER_QUANTUM
+                           ? remaining
+                           : HARMONIC_PERFORMER_RENDER_QUANTUM;
         service_pending(performer);
         memset(out, 0, count * DRIFT_CHANNELS * sizeof(int16_t));
         for (uint8_t i = 0u; i < HARMONIC_PERFORMER_CAPACITY; ++i) {

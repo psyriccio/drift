@@ -7,7 +7,7 @@ from bleak import BleakClient, BleakScanner
 
 MAGIC0 = 0xA5
 MAGIC1 = 0x5A
-VERSION = 0x15
+VERSION = 0x17
 SERVICE = "44524946-5403-4a11-8a2b-445249465403"
 COMMAND = "44524946-5404-4a11-8a2b-445249465403"
 STATE = "44524946-5405-4a11-8a2b-445249465403"
@@ -167,7 +167,7 @@ async def connect():
         timeout=12.0)
     if found is None:
         raise RuntimeError("DRIFT not found")
-    client = BleakClient(found)
+    client = BleakClient(found, winrt={"use_cached_services": False})
     await client.connect()
     link = Link(client)
     await client.start_notify(STATE, link.on_notify)
@@ -302,7 +302,7 @@ async def run(args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--minutes", type=float, default=30.0)
-    parser.add_argument("--factory", type=int, default=3, choices=range(4))
+    parser.add_argument("--factory", type=int, default=3, choices=range(54))
     parser.add_argument("--interval", type=float, default=1.0)
     parser.add_argument("--settle", type=float, default=8.0)
     parser.add_argument("--reconnect-minutes", type=float, default=10.0)

@@ -177,12 +177,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         </div>
         <div class="inline">
           <label>Scene
-            <select id="factoryScene" disabled>
-              <option value="0">Slow Field</option>
-              <option value="1">Shortwave Garden</option>
-              <option value="2">Rust Mechanics</option>
-              <option value="3">Falling Orbits</option>
-            </select>
+            <select id="factoryScene" disabled></select>
           </label>
           <button id="factoryLoad" type="button" disabled>Load factory</button>
           <button id="factoryCopy" type="button" disabled>Copy to slot</button>
@@ -190,7 +185,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         <div class="inline">
           <label class="toggle"><input id="autostart" type="checkbox" checked disabled> Resume last scene on power-on</label>
         </div>
-          <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound. Save slot and Load slot keep eight complete scenes in flash; MIDI Program Change 0-7 loads slots 1-8. Four read-only factory scenes can be auditioned or copied into any user slot without changing the original. The autosaved working state restores on power-on, and Resume last scene controls whether it starts playing again. Download exports the complete scene as versioned JSON; Import validates a JSON archive end to end before one atomic recall. Interrupted or corrupted transfers leave the live scene unchanged.</p>
+          <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound. Save slot and Load slot keep eight complete scenes in flash; MIDI Program Change 0-7 loads slots 1-8. 54 read-only factory scenes can be auditioned or copied into any user slot without changing the original. The autosaved working state restores on power-on, and Resume last scene controls whether it starts playing again. Download exports the complete scene as versioned JSON; Import validates a JSON archive end to end before one atomic recall. Interrupted or corrupted transfers leave the live scene unchanged.</p>
       </div>
 
       <div class="control">
@@ -991,7 +986,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 (function (global) {
   "use strict";
 
-  const VERSION = 21;
+  const VERSION = 23;
   const MAGIC_0 = 0xa5;
   const MAGIC_1 = 0x5a;
   const MAX_PAYLOAD = 1024;
@@ -2172,6 +2167,62 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     "Shortwave Garden",
     "Rust Mechanics",
     "Falling Orbits",
+    "Glass Estuary",
+    "Low Tide Relay",
+    "Aerial Ferrofluid",
+    "Distant Chapel",
+    "Solar Dust",
+    "Rain on Glass",
+    "Suspended Signal",
+    "Granite Harmonics",
+    "Polar Loom",
+    "Night Reservoir",
+    "Velvet Meridian",
+    "Glassine Canopy",
+    "Subterranean Bloom",
+    "Cinder Horizon",
+    "Silent Relay",
+    "Opaline Drift",
+    "Winter Sirens",
+    "Hollow Aurora",
+    "Memory Bracken",
+    "Eventide Static",
+    "Fracture Nursery",
+    "Copper Polynomial",
+    "Broken Tessellations",
+    "Latency Cathedral",
+    "Glass Cipher",
+    "Servo Lament",
+    "Violet Interrupt",
+    "Asymmetric Bloom",
+    "Null Pointer Dub",
+    "Terminal Frost",
+    "Parallax Servo",
+    "Iridescent Glitch",
+    "Fractal Knife",
+    "Modular Torrent",
+    "Cobalt Syntax",
+    "Broken Vector",
+    "Chrome Labyrinth",
+    "Phantom Register",
+    "Pixel Requiem",
+    "Machine Reverie",
+    "Blackboard Echo",
+    "Copper Spring Dub",
+    "Midnight Version",
+    "Red Clay Echoes",
+    "Submarine Skank",
+    "Velvet One Drop",
+    "Static Horizon Dub",
+    "Thunderclap Tape",
+    "Ghost Channel",
+    "Kingston Orbital",
+  ]);
+  const FACTORY_SCENE_GROUPS = Object.freeze([
+    Object.freeze({ label: "Original", first: 0, last: 3 }),
+    Object.freeze({ label: "Ambient / Drone", first: 4, last: 23 }),
+    Object.freeze({ label: "IDM", first: 24, last: 43 }),
+    Object.freeze({ label: "Dub", first: 44, last: FACTORY_SCENES.length - 1 }),
   ]);
   const SCENE_SECTION = Object.freeze({
     TRANSPORT: 1,
@@ -4758,6 +4809,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     SCENE_MAX_BYTES,
     SCENE_SLOT_COUNT,
     FACTORY_SCENES,
+    FACTORY_SCENE_GROUPS,
     encodeFrame,
     decodeFrame,
     FrameDecoder,
@@ -5096,6 +5148,22 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     diag: document.getElementById("diag"),
     log: document.getElementById("log"),
   };
+
+  function buildFactorySceneOptions() {
+    ui.factoryScene.replaceChildren();
+    for (const { label, first, last } of Core.FACTORY_SCENE_GROUPS) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (let index = first; index <= last; index += 1) {
+        const option = document.createElement("option");
+        option.value = String(index);
+        option.textContent = Core.FACTORY_SCENES[index];
+        group.append(option);
+      }
+      ui.factoryScene.append(group);
+    }
+  }
+  buildFactorySceneOptions();
 
   const percussionVoiceControls = [];
   const percussionLaneControls = [];

@@ -332,6 +332,8 @@ static volatile bool s_link_lost;
 static volatile TickType_t s_scene_xfer_activity;
 static portMUX_TYPE s_autosave_lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile TickType_t s_autosave_deadline;
+static volatile bool s_audio_playing;
+static volatile bool s_autosave_writing;
 static portMUX_TYPE s_boot_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_autostart_enabled = true;
 static bool s_autostart_dirty;
@@ -1413,6 +1415,14 @@ static void audio_task(void *arg)
             }
             switch ((control_type_t)msg.type) {
             case CONTROL_PLAY:
+                portENTER_CRITICAL(&s_autosave_lock);
+                if (s_autosave_writing) {
+                    portEXIT_CRITICAL(&s_autosave_lock);
+                    (void)queue_control(CONTROL_PLAY, 0);
+                    break;
+                }
+                s_audio_playing = true;
+                portEXIT_CRITICAL(&s_autosave_lock);
                 bar_index = 0u;
                 generative_phrase = 0u;
                 generative_boundary = false;
@@ -1442,6 +1452,7 @@ static void audio_task(void *arg)
                 generative_phrase = 0u;
                 generative_boundary = false;
                 transport_stop(&transport, &s_events, block_start);
+                s_audio_playing = false;
                 sequencer_lane_stop(&lane);
                 event_queue_remove_type_target_from(
                     &s_events, EVENT_SEQ_TICK, 0u, block_start);
@@ -2240,8 +2251,20 @@ static void audio_task(void *arg)
                 if (s_scene_saved && s_scene_lock &&
                     xSemaphoreTake(s_scene_lock, portMAX_DELAY) == pdTRUE) {
                     if (scene_validate(&s_scene) == SCENE_OK) {
-                        scene_runtime.now_sample = block_start;
-                        if (scene_apply_runtime(&s_scene, &scene_runtime) ==
+                        bool defer_recall;
+                        portENTER_CRITICAL(&s_autosave_lock);
+                        defer_recall = s_autosave_writing;
+                        if (!defer_recall) {
+                            s_audio_playing = s_scene.running;
+                        }
+                        portEXIT_CRITICAL(&s_autosave_lock);
+                        if (defer_recall) {
+                            (void)queue_control(CONTROL_SCENE_RECALL, 0);
+                        } else {
+                            scene_runtime.now_sample = block_start;
+                        }
+                        if (!defer_recall &&
+                            scene_apply_runtime(&s_scene, &scene_runtime) ==
                             SCENE_OK) {
                             metronome_set_level_q15(&metronome,
                                                     metronome_level_q15);
@@ -3274,9 +3297,25 @@ static scene_store_result_t scene_store_capture_and_save(uint8_t slot)
         scene_store_unreserve();
         return SCENE_STORE_ERR_BUSY;
     }
+    bool autosave_writing = false;
+    if (result == SCENE_STORE_OK && slot == SCENE_STORE_AUTOSAVE) {
+        portENTER_CRITICAL(&s_autosave_lock);
+        if (s_audio_playing) {
+            result = SCENE_STORE_ERR_BUSY;
+        } else {
+            s_autosave_writing = true;
+            autosave_writing = true;
+        }
+        portEXIT_CRITICAL(&s_autosave_lock);
+    }
     if (result == SCENE_STORE_OK) {
         result = scene_store_write(&s_scene_store_backend, slot,
                                    s_scene_transfer.data, blob_len);
+    }
+    if (autosave_writing) {
+        portENTER_CRITICAL(&s_autosave_lock);
+        s_autosave_writing = false;
+        portEXIT_CRITICAL(&s_autosave_lock);
     }
     scene_store_unreserve();
     return result;
@@ -4644,6 +4683,9 @@ static void print_status(void)
 
 static bool autosave_take_due(void)
 {
+    if (s_audio_playing) {
+        return false;
+    }
     TickType_t now = xTaskGetTickCount();
     bool due = false;
     portENTER_CRITICAL(&s_autosave_lock);
@@ -4916,7 +4958,7 @@ static void serial_task(void *arg)
                   "mode <poly|mono|drone> | glide <0..5000> | tempo "
                   "<30..300> | level <0..100> | tone <on|off> | status\r\n");
     console_write("browser link: BLE DRIFT, BLE-MIDI ch 1/2/10, or Web Serial "
-                  "binary v21\r\n");
+                  "binary v23\r\n");
 
     for (;;) {
         uint8_t byte;

@@ -79,6 +79,38 @@ static void test_smoothing(void)
     CHECK(performance_macros_level(&macros, PERFORMANCE_MACRO_DENSITY) == 0u);
 }
 
+static void test_control_quantum(void)
+{
+    performance_macros_t wide;
+    performance_macros_t legacy;
+    performance_macros_init(&wide);
+    performance_macros_init(&legacy);
+    for (uint8_t i = 0u; i < PERFORMANCE_MACRO_COUNT; ++i) {
+        uint8_t target = (uint8_t)(17u + i * 19u);
+        performance_macros_set(&wide, i, target);
+        performance_macros_set(&legacy, i, target);
+    }
+    performance_macros_process(&wide, 384u);
+    performance_macros_process(&legacy, 128u);
+    performance_macros_process(&legacy, 128u);
+    performance_macros_process(&legacy, 128u);
+    CHECK(memcmp(wide.smoothed_q8, legacy.smoothed_q8,
+                 sizeof(wide.smoothed_q8)) == 0);
+
+    performance_macros_init(&wide);
+    performance_macros_init(&legacy);
+    performance_macros_set(&wide, PERFORMANCE_MACRO_DENSITY, 127u);
+    performance_macros_set(&legacy, PERFORMANCE_MACRO_DENSITY, 127u);
+    performance_macros_process(&wide, 64u);
+    CHECK(performance_macros_level(&wide, PERFORMANCE_MACRO_DENSITY) ==
+          PERFORMANCE_MACRO_NEUTRAL);
+    performance_macros_process(&wide, 64u);
+    performance_macros_process(&legacy, 128u);
+    CHECK(memcmp(wide.smoothed_q8, legacy.smoothed_q8,
+                 sizeof(wide.smoothed_q8)) == 0);
+    CHECK(wide.process_remainder == 0u);
+}
+
 static void test_base_preservation(void)
 {
     performance_macros_t macros;
@@ -279,6 +311,7 @@ int main(void)
 {
     test_defaults_and_midi();
     test_smoothing();
+    test_control_quantum();
     test_base_preservation();
     test_lane_semantics();
     test_deterministic_lane();

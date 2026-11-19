@@ -603,8 +603,11 @@ void harmonic_voice_set_osc2_ratio(harmonic_voice_t *voice, uint8_t ratio)
 void harmonic_voice_set_dissonance_cents(harmonic_voice_t *voice,
                                          uint8_t cents)
 {
-    voice->params.dissonance_cents =
-        (uint8_t)clamp_i32(cents, 0, 100);
+    uint8_t clamped = (uint8_t)clamp_i32(cents, 0, 100);
+    if (voice->params.dissonance_cents == clamped) {
+        return;
+    }
+    voice->params.dissonance_cents = clamped;
     update_increments(voice);
 }
 
@@ -737,8 +740,11 @@ void harmonic_voice_set_sync_enabled(harmonic_voice_t *voice, bool enabled)
 void harmonic_voice_set_pitch_drift_cents(harmonic_voice_t *voice,
                                           uint32_t cents)
 {
-    voice->params.pitch_drift_cents =
-        (uint16_t)clamp_i32((int32_t)cents, 0, 100);
+    uint16_t clamped = (uint16_t)clamp_i32((int32_t)cents, 0, 100);
+    if (voice->params.pitch_drift_cents == clamped) {
+        return;
+    }
+    voice->params.pitch_drift_cents = clamped;
     update_increments(voice);
 }
 

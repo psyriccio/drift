@@ -1030,7 +1030,7 @@ test("state frames update diagnostics without polling", () => {
   assert.deepEqual(Array.from(states[0].macros), [64, 80, 40, 96, 55, 0]);
   assert.equal(Core.STATE_SIZE, 1024);
   assert.equal(Core.MAX_PAYLOAD, 1024);
-  assert.equal(Core.VERSION, 21);
+  assert.equal(Core.VERSION, 23);
   assert.equal(Core.FLAGS.AUTOSTART, 0x40);
   assert.equal(Core.FLAGS.AUTOSTART & states[0].flags, 0x40);
   const controlState = Core.decodeState(Core.statePayload(sampleState({
@@ -1373,22 +1373,94 @@ test("scene slot commands save, load and report the occupied mask", async () => 
 test("factory scenes load and copy without touching the user mask", async () => {
   const transport = slotDevice(mockTransport());
   const client = new Core.DriftClient(transport);
-  assert.equal(Core.FACTORY_SCENES.length, 4);
-  assert.equal(Core.FACTORY_SCENES[0], "Slow Field");
-  const loaded = await client.loadFactoryScene(2);
+  const expectedNames = [
+    "Slow Field",
+    "Shortwave Garden",
+    "Rust Mechanics",
+    "Falling Orbits",
+    "Glass Estuary",
+    "Low Tide Relay",
+    "Aerial Ferrofluid",
+    "Distant Chapel",
+    "Solar Dust",
+    "Rain on Glass",
+    "Suspended Signal",
+    "Granite Harmonics",
+    "Polar Loom",
+    "Night Reservoir",
+    "Velvet Meridian",
+    "Glassine Canopy",
+    "Subterranean Bloom",
+    "Cinder Horizon",
+    "Silent Relay",
+    "Opaline Drift",
+    "Winter Sirens",
+    "Hollow Aurora",
+    "Memory Bracken",
+    "Eventide Static",
+    "Fracture Nursery",
+    "Copper Polynomial",
+    "Broken Tessellations",
+    "Latency Cathedral",
+    "Glass Cipher",
+    "Servo Lament",
+    "Violet Interrupt",
+    "Asymmetric Bloom",
+    "Null Pointer Dub",
+    "Terminal Frost",
+    "Parallax Servo",
+    "Iridescent Glitch",
+    "Fractal Knife",
+    "Modular Torrent",
+    "Cobalt Syntax",
+    "Broken Vector",
+    "Chrome Labyrinth",
+    "Phantom Register",
+    "Pixel Requiem",
+    "Machine Reverie",
+    "Blackboard Echo",
+    "Copper Spring Dub",
+    "Midnight Version",
+    "Red Clay Echoes",
+    "Submarine Skank",
+    "Velvet One Drop",
+    "Static Horizon Dub",
+    "Thunderclap Tape",
+    "Ghost Channel",
+    "Kingston Orbital",
+  ];
+  assert.equal(Core.FACTORY_SCENES.length, 54);
+  assert.deepEqual(Array.from(Core.FACTORY_SCENES), expectedNames);
+  assert.equal(new Set(Core.FACTORY_SCENES).size, expectedNames.length);
+  const expectedGroups = [
+    ["Original", 0, 3],
+    ["Ambient / Drone", 4, 23],
+    ["IDM", 24, 43],
+    ["Dub", 44, 53],
+  ];
+  const groups = Array.from(Core.FACTORY_SCENE_GROUPS,
+    (group) => [group.label, group.first, group.last]);
+  assert.deepEqual(groups, expectedGroups);
+  const groupedIds = Core.FACTORY_SCENE_GROUPS.flatMap((group) =>
+    Array.from({ length: group.last - group.first + 1 },
+      (_, offset) => group.first + offset));
+  assert.deepEqual(Array.from(groupedIds),
+    Array.from({ length: Core.FACTORY_SCENES.length }, (_, index) => index));
+  const loaded = await client.loadFactoryScene(53);
   assert.equal(loaded.result, 0);
-  assert.equal(transport.factoryLoaded, 2);
+  assert.equal(transport.factoryLoaded, 53);
   assert.equal(transport.frames[0].opcode, Core.OP.SCENE_FACTORY_LOAD);
-  assert.deepEqual(Array.from(transport.frames[0].payload), [2]);
+  assert.deepEqual(Array.from(transport.frames[0].payload), [53]);
   assert.equal(await client.requestSceneSlots(), 0);
-  const copied = await client.copyFactoryScene(3, 5);
+  const copied = await client.copyFactoryScene(53, 5);
   assert.equal(copied.result, 0);
-  assert.deepEqual(transport.factoryCopied, [3, 5]);
+  assert.deepEqual(transport.factoryCopied, [53, 5]);
   assert.equal(transport.frames[2].opcode, Core.OP.SCENE_FACTORY_COPY);
-  assert.deepEqual(Array.from(transport.frames[2].payload), [3, 5]);
+  assert.deepEqual(Array.from(transport.frames[2].payload), [53, 5]);
   assert.equal(await client.requestSceneSlots(), 0x20);
-  assert.throws(() => client.loadFactoryScene(4), /factory scene/);
-  assert.throws(() => client.copyFactoryScene(0, 8), /scene slot/);
+  assert.throws(() => client.loadFactoryScene(54), /factory scene must be 0\.\.53/);
+  assert.throws(() => client.copyFactoryScene(54, 0), /factory scene must be 0\.\.53/);
+  assert.throws(() => client.copyFactoryScene(53, 8), /scene slot must be 0\.\.7/);
 });
 
 test("autostart is a persistent parameter and state flag", async () => {

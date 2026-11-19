@@ -74,6 +74,8 @@ typedef struct {
     int32_t tonal_coeff_q15;
     int32_t modal_exc_env_q15;
     int32_t modal_exc_coeff_q15;
+    int32_t modal_weights[PERCUSSION_MODAL_PARTIALS];
+    int32_t modal_brightness;
     int32_t amp_q31;
     int32_t amp_target_q31;
     int32_t amp_ramp_remaining;
@@ -85,6 +87,7 @@ typedef struct {
     uint8_t active_dirt;
     uint8_t active_velocity;
     uint8_t active_inharmonicity;
+    uint8_t active_drive;
     svf_t filter;
     svf_t filter_secondary;
     svf_t modal_partials[PERCUSSION_MODAL_PARTIALS];

@@ -2,11 +2,66 @@
 
 #include <string.h>
 
-static const char *s_names[FACTORY_SCENE_COUNT] = {
-    "Slow Field",
-    "Shortwave Garden",
-    "Rust Mechanics",
-    "Falling Orbits",
+typedef struct {
+    const char *name;
+    const char *slug;
+} factory_scene_descriptor_t;
+
+static const factory_scene_descriptor_t s_scenes[FACTORY_SCENE_COUNT] = {
+    {"Slow Field", "slow-field"},
+    {"Shortwave Garden", "shortwave-garden"},
+    {"Rust Mechanics", "rust-mechanics"},
+    {"Falling Orbits", "falling-orbits"},
+    {"Glass Estuary", "glass-estuary"},
+    {"Low Tide Relay", "low-tide-relay"},
+    {"Aerial Ferrofluid", "aerial-ferrofluid"},
+    {"Distant Chapel", "distant-chapel"},
+    {"Solar Dust", "solar-dust"},
+    {"Rain on Glass", "rain-on-glass"},
+    {"Suspended Signal", "suspended-signal"},
+    {"Granite Harmonics", "granite-harmonics"},
+    {"Polar Loom", "polar-loom"},
+    {"Night Reservoir", "night-reservoir"},
+    {"Velvet Meridian", "velvet-meridian"},
+    {"Glassine Canopy", "glassine-canopy"},
+    {"Subterranean Bloom", "subterranean-bloom"},
+    {"Cinder Horizon", "cinder-horizon"},
+    {"Silent Relay", "silent-relay"},
+    {"Opaline Drift", "opaline-drift"},
+    {"Winter Sirens", "winter-sirens"},
+    {"Hollow Aurora", "hollow-aurora"},
+    {"Memory Bracken", "memory-bracken"},
+    {"Eventide Static", "eventide-static"},
+    {"Fracture Nursery", "fracture-nursery"},
+    {"Copper Polynomial", "copper-polynomial"},
+    {"Broken Tessellations", "broken-tessellations"},
+    {"Latency Cathedral", "latency-cathedral"},
+    {"Glass Cipher", "glass-cipher"},
+    {"Servo Lament", "servo-lament"},
+    {"Violet Interrupt", "violet-interrupt"},
+    {"Asymmetric Bloom", "asymmetric-bloom"},
+    {"Null Pointer Dub", "null-pointer-dub"},
+    {"Terminal Frost", "terminal-frost"},
+    {"Parallax Servo", "parallax-servo"},
+    {"Iridescent Glitch", "iridescent-glitch"},
+    {"Fractal Knife", "fractal-knife"},
+    {"Modular Torrent", "modular-torrent"},
+    {"Cobalt Syntax", "cobalt-syntax"},
+    {"Broken Vector", "broken-vector"},
+    {"Chrome Labyrinth", "chrome-labyrinth"},
+    {"Phantom Register", "phantom-register"},
+    {"Pixel Requiem", "pixel-requiem"},
+    {"Machine Reverie", "machine-reverie"},
+    {"Blackboard Echo", "blackboard-echo"},
+    {"Copper Spring Dub", "copper-spring-dub"},
+    {"Midnight Version", "midnight-version"},
+    {"Red Clay Echoes", "red-clay-echoes"},
+    {"Submarine Skank", "submarine-skank"},
+    {"Velvet One Drop", "velvet-one-drop"},
+    {"Static Horizon Dub", "static-horizon-dub"},
+    {"Thunderclap Tape", "thunderclap-tape"},
+    {"Ghost Channel", "ghost-channel"},
+    {"Kingston Orbital", "kingston-orbital"},
 };
 
 static void lane_timing(sequencer_pattern_t *pattern, uint8_t length,
@@ -769,6 +824,1104 @@ static void build_falling_orbits(scene_t *scene)
     copy_base_variation(scene);
 }
 
+typedef struct {
+    uint16_t bpm;
+    uint16_t glide;
+    uint16_t attack;
+    uint16_t release;
+    uint16_t cutoff;
+    uint16_t texture_cutoff;
+    uint16_t delay_ms;
+    uint16_t reverb_size;
+    uint16_t dust;
+    uint16_t mod_rate[2];
+    uint8_t root;
+    uint8_t scale;
+    uint8_t mode;
+    uint8_t wave[2];
+    uint8_t ratio;
+    uint8_t texture_color;
+    uint8_t texture_mode;
+    uint8_t length[2];
+    uint8_t voices;
+    uint8_t taps;
+    uint8_t mod_destination[2];
+    uint8_t macros[PERFORMANCE_MACRO_COUNT];
+    uint32_t seed;
+} ambient_recipe_t;
+
+typedef struct {
+    uint16_t bpm;
+    uint16_t cutoff;
+    uint16_t delay_ms;
+    uint16_t reverb_size;
+    uint16_t mod_rate[2];
+    uint8_t root;
+    uint8_t scale;
+    uint8_t mode;
+    uint8_t wave[2];
+    uint8_t ratio;
+    uint8_t harmonic_length[2];
+    uint8_t percussion_length[PERCUSSION_LANE_COUNT];
+    uint8_t pulses[PERCUSSION_LANE_COUNT];
+    uint8_t harmonic_division;
+    uint8_t percussion_division;
+    uint8_t ratchet;
+    uint8_t swing;
+    uint8_t voices;
+    uint8_t mod_destination[2];
+    uint8_t macros[PERFORMANCE_MACRO_COUNT];
+    int16_t microtiming;
+    uint32_t seed;
+} idm_recipe_t;
+
+typedef struct {
+    uint16_t bpm;
+    uint16_t cutoff;
+    uint16_t texture_cutoff;
+    uint16_t delay_ms;
+    uint16_t delay_feedback;
+    uint16_t delay_damping;
+    uint16_t reverb_size;
+    uint16_t pulse_tune;
+    uint16_t mod_rate[2];
+    uint8_t root;
+    uint8_t scale;
+    uint8_t wave[2];
+    uint8_t ratio;
+    uint8_t texture_color;
+    uint8_t texture_mode;
+    uint8_t voices;
+    uint8_t taps;
+    uint8_t delay_mode;
+    uint8_t swing;
+    uint8_t mod_destination[2];
+    uint8_t macros[PERFORMANCE_MACRO_COUNT];
+    int16_t microtiming;
+    uint32_t seed;
+} dub_recipe_t;
+
+static const ambient_recipe_t s_ambient_recipes[] = {
+    {47u, 700u, 5000u, 10000u, 1000u, 750u, 211u, 90u, 0u,
+     {17u, 23u}, 2u, HARMONIC_SCALE_DORIAN, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_TRIANGLE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, {16u, 12u}, 2u, 4u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_DELAY_TIME},
+     {22u, 35u, 35u, 95u, 10u, 20u}, 0x1451a7c3u},
+    {34u, 1100u, 12000u, 18000u, 550u, 420u, 279u, 96u, 0u,
+     {11u, 19u}, 0u, HARMONIC_SCALE_MINOR_PENTATONIC, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SINE}, HARMONIC_RATIO_OCTAVE,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, {12u, 10u}, 2u, 4u,
+     {MODULATION_DEST_DELAY_WET, MODULATION_DEST_REVERB_SIZE},
+     {16u, 22u, 24u, 100u, 5u, 12u}, 0x28b3e591u},
+    {59u, 430u, 4500u, 9500u, 1800u, 2600u, 167u, 80u, 0u,
+     {83u, 41u}, 6u, HARMONIC_SCALE_PHRYGIAN, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_TRIANGLE},
+     HARMONIC_RATIO_HARMONIC_SEVENTH, TEXTURE_COLOR_WHITE, SVF_HIGHPASS,
+     {14u, 9u}, 2u, 3u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_HARMONIC_PITCH},
+     {28u, 55u, 70u, 82u, 55u, 38u}, 0x39c47d62u},
+    {41u, 650u, 6000u, 13000u, 1400u, 1100u, 236u, 98u, 0u,
+     {13u, 29u}, 7u, HARMONIC_SCALE_MAJOR, HARMONIC_MODE_POLY,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_PINK, SVF_LOWPASS, {16u, 12u}, 3u, 3u,
+     {MODULATION_DEST_REVERB_SIZE, MODULATION_DEST_HARMONIC_CUTOFF},
+     {30u, 30u, 28u, 100u, 8u, 16u}, 0x4ad56f13u},
+    {63u, 350u, 2800u, 8000u, 2400u, 3400u, 193u, 76u, 900u,
+     {700u, 67u}, 9u, HARMONIC_SCALE_WHOLE_TONE, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_OCTAVE,
+     TEXTURE_COLOR_WHITE, SVF_BANDPASS, {12u, 16u}, 2u, 3u,
+     {MODULATION_DEST_TEXTURE_RESONANCE, MODULATION_DEST_DELAY_FEEDBACK},
+     {38u, 62u, 52u, 84u, 28u, 46u}, 0x5be691a4u},
+    {56u, 900u, 4000u, 11000u, 1200u, 1800u, 227u, 88u, 600u,
+     {47u, 73u}, 4u, HARMONIC_SCALE_MINOR, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_TRIANGLE},
+     HARMONIC_RATIO_MINOR_THIRD, TEXTURE_COLOR_PINK, SVF_BANDPASS,
+     {16u, 10u}, 2u, 3u,
+     {MODULATION_DEST_TEXTURE_CUTOFF, MODULATION_DEST_REVERB_DAMPING},
+     {30u, 58u, 42u, 90u, 18u, 44u}, 0x6cf72b85u},
+    {68u, 1200u, 1500u, 6000u, 2100u, 2400u, 139u, 64u, 0u,
+     {310u, 97u}, 11u, HARMONIC_SCALE_USER, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SAW},
+     HARMONIC_RATIO_MAJOR_SECOND, TEXTURE_COLOR_WHITE, SVF_BANDPASS,
+     {15u, 11u}, 2u, 2u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_DELAY_TIME},
+     {42u, 68u, 58u, 72u, 32u, 52u}, 0x7d083c96u},
+    {43u, 500u, 6000u, 15000u, 700u, 620u, 101u, 70u, 0u,
+     {19u, 37u}, 0u, HARMONIC_SCALE_MINOR, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SQUARE, HARMONIC_WAVE_TRIANGLE}, HARMONIC_RATIO_FOURTH,
+     TEXTURE_COLOR_BROWN, SVF_BANDPASS, {16u, 8u}, 2u, 2u,
+     {MODULATION_DEST_TEXTURE_RESONANCE, MODULATION_DEST_PERCUSSION_TUNE},
+     {24u, 32u, 62u, 70u, 48u, 26u}, 0x8e194da7u},
+    {38u, 800u, 7000u, 14000u, 1100u, 900u, 263u, 94u, 0u,
+     {23u, 31u}, 2u, HARMONIC_SCALE_WHOLE_TONE, HARMONIC_MODE_POLY,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_TRIANGLE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_PINK, SVF_LOWPASS, {12u, 10u}, 2u, 4u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_DELAY_FEEDBACK},
+     {26u, 42u, 46u, 96u, 12u, 30u}, 0x9f2a5eb8u},
+    {71u, 950u, 8000u, 20000u, 650u, 500u, 211u, 97u, 0u,
+     {7u, 17u}, 5u, HARMONIC_SCALE_DORIAN, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, {16u, 16u}, 2u, 4u,
+     {MODULATION_DEST_MASTER_VOLUME, MODULATION_DEST_REVERB_SIZE},
+     {18u, 24u, 32u, 100u, 6u, 20u}, 0xa03b6fc9u},
+    {49u, 760u, 5400u, 12000u, 1350u, 950u, 197u, 93u, 0u,
+     {61u, 37u}, 5u, HARMONIC_SCALE_MAJOR, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_TRIANGLE}, HARMONIC_RATIO_FOURTH,
+     TEXTURE_COLOR_PINK, SVF_LOWPASS, {16u, 14u}, 2u, 4u,
+     {MODULATION_DEST_REVERB_WET, MODULATION_DEST_DELAY_WET},
+     {20u, 30u, 28u, 98u, 7u, 18u}, 0xb14c80dfu},
+    {36u, 1300u, 9000u, 16000u, 3200u, 4200u, 251u, 82u, 0u,
+     {101u, 53u}, 10u, HARMONIC_SCALE_WHOLE_TONE, HARMONIC_MODE_POLY,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE},
+     HARMONIC_RATIO_MAJOR_THIRD, TEXTURE_COLOR_WHITE, SVF_BANDPASS,
+     {14u, 12u}, 3u, 3u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_REVERB_SIZE},
+     {26u, 40u, 36u, 94u, 12u, 24u}, 0xc25d91f0u},
+    {65u, 900u, 7000u, 14000u, 620u, 480u, 229u, 99u, 0u,
+     {29u, 43u}, 3u, HARMONIC_SCALE_MINOR, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SINE}, HARMONIC_RATIO_OCTAVE,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, {16u, 10u}, 2u, 4u,
+     {MODULATION_DEST_DELAY_FEEDBACK, MODULATION_DEST_TEXTURE_CUTOFF},
+     {18u, 25u, 48u, 96u, 9u, 20u}, 0xd36ea2fcu},
+    {45u, 540u, 3800u, 9000u, 1550u, 1900u, 173u, 74u, 300u,
+     {137u, 71u}, 8u, HARMONIC_SCALE_PHRYGIAN, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_TRIANGLE},
+     HARMONIC_RATIO_HARMONIC_SEVENTH, TEXTURE_COLOR_WHITE, SVF_HIGHPASS,
+     {12u, 12u}, 2u, 3u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_DELAY_TIME},
+     {30u, 48u, 62u, 82u, 38u, 32u}, 0xe47fb30du},
+    {73u, 1100u, 10000u, 17000u, 480u, 360u, 263u, 95u, 0u,
+     {17u, 23u}, 1u, HARMONIC_SCALE_MINOR_PENTATONIC, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_TRIANGLE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, {16u, 16u}, 2u, 4u,
+     {MODULATION_DEST_DELAY_WET, MODULATION_DEST_REVERB_DAMPING},
+     {14u, 22u, 30u, 100u, 4u, 14u}, 0xf590c41eu},
+    {53u, 720u, 6200u, 12500u, 1950u, 1500u, 211u, 89u, 0u,
+     {47u, 83u}, 6u, HARMONIC_SCALE_WHOLE_TONE, HARMONIC_MODE_POLY,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE},
+     HARMONIC_RATIO_MAJOR_THIRD, TEXTURE_COLOR_PINK, SVF_LOWPASS,
+     {15u, 13u}, 3u, 3u,
+     {MODULATION_DEST_REVERB_SIZE, MODULATION_DEST_HARMONIC_PITCH},
+     {28u, 42u, 32u, 94u, 10u, 28u}, 0x06a1d52fu},
+    {31u, 1500u, 14000u, 19000u, 700u, 900u, 139u, 97u, 0u,
+     {13u, 31u}, 11u, HARMONIC_SCALE_PHRYGIAN, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SAW}, HARMONIC_RATIO_MINOR_THIRD,
+     TEXTURE_COLOR_BROWN, SVF_BANDPASS, {12u, 10u}, 2u, 2u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_TEXTURE_RESONANCE},
+     {12u, 20u, 52u, 98u, 16u, 16u}, 0x17b2e644u},
+    {61u, 480u, 3200u, 10500u, 2800u, 3100u, 181u, 84u, 750u,
+     {193u, 61u}, 4u, HARMONIC_SCALE_MAJOR, HARMONIC_MODE_POLY,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_WHITE, SVF_BANDPASS, {16u, 12u}, 3u, 4u,
+     {MODULATION_DEST_TEXTURE_CUTOFF, MODULATION_DEST_REVERB_SIZE},
+     {32u, 52u, 36u, 90u, 20u, 36u}, 0x28c3f751u},
+    {39u, 980u, 8500u, 15500u, 880u, 540u, 239u, 92u, 0u,
+     {37u, 19u}, 9u, HARMONIC_SCALE_MINOR, HARMONIC_MODE_DRONE,
+     {HARMONIC_WAVE_SQUARE, HARMONIC_WAVE_TRIANGLE}, HARMONIC_RATIO_FOURTH,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, {14u, 11u}, 2u, 3u,
+     {MODULATION_DEST_DELAY_FEEDBACK, MODULATION_DEST_REVERB_WET},
+     {20u, 32u, 46u, 96u, 14u, 22u}, 0x39d40862u},
+    {77u, 360u, 2400u, 7800u, 1650u, 2200u, 107u, 79u, 500u,
+     {311u, 107u}, 0u, HARMONIC_SCALE_USER, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SAW},
+     HARMONIC_RATIO_MAJOR_SECOND, TEXTURE_COLOR_WHITE, SVF_BANDPASS,
+     {16u, 14u}, 2u, 3u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_DELAY_WET},
+     {36u, 60u, 56u, 80u, 30u, 44u}, 0x4ae51973u},
+};
+
+static const idm_recipe_t s_idm_recipes[] = {
+    {147u, 1900u, 103u, 45u, {750u, 113u}, 4u,
+     HARMONIC_SCALE_MINOR_PENTATONIC, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FIFTH,
+     {11u, 12u}, {16u, 16u, 12u, 12u}, {5u, 3u, 5u, 2u},
+     SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8, 1u, 12u, 2u,
+     {MODULATION_DEST_DELAY_TIME, MODULATION_DEST_PERCUSSION_DIRT},
+     {52u, 58u, 55u, 48u, 52u, 48u}, 14, 0x14b1c7dau},
+    {129u, 2200u, 124u, 58u, {210u, 89u}, 5u, HARMONIC_SCALE_DORIAN,
+     HARMONIC_MODE_POLY, {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SQUARE},
+     HARMONIC_RATIO_FOURTH, {7u, 12u}, {16u, 16u, 12u, 16u},
+     {7u, 4u, 5u, 3u}, SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8,
+     1u, 16u, 2u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_DELAY_FEEDBACK},
+     {48u, 54u, 60u, 58u, 46u, 42u}, -18, 0x25c2d8ebu},
+    {167u, 2600u, 91u, 40u, {1200u, 173u}, 0u,
+     HARMONIC_SCALE_WHOLE_TONE, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_MAJOR_SECOND,
+     {13u, 9u}, {16u, 16u, 12u, 16u}, {5u, 5u, 7u, 3u},
+     SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8, 2u, 22u, 2u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_HARMONIC_PITCH},
+     {58u, 70u, 68u, 42u, 72u, 62u}, 37, 0x36d3e9fcu},
+    {112u, 1500u, 268u, 88u, {31u, 375u}, 11u, HARMONIC_SCALE_PHRYGIAN,
+     HARMONIC_MODE_POLY, {HARMONIC_WAVE_SINE, HARMONIC_WAVE_TRIANGLE},
+     HARMONIC_RATIO_FIFTH, {12u, 15u}, {16u, 16u, 12u, 16u},
+     {3u, 2u, 3u, 4u}, SEQUENCER_DIVISION_1_4, SEQUENCER_DIVISION_1_8,
+     1u, 8u, 2u,
+     {MODULATION_DEST_REVERB_SIZE, MODULATION_DEST_DELAY_WET},
+     {38u, 48u, 50u, 88u, 30u, 36u}, -24, 0x47e4fa0du},
+    {179u, 3200u, 168u, 48u, {900u, 241u}, 2u, HARMONIC_SCALE_DORIAN,
+     HARMONIC_MODE_MONO, {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SAW},
+     HARMONIC_RATIO_MINOR_THIRD, {31u, 16u}, {16u, 24u, 16u, 24u},
+     {7u, 9u, 5u, 7u}, SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8,
+     2u, 10u, 2u,
+     {MODULATION_DEST_PERCUSSION_DECAY, MODULATION_DEST_TEXTURE_CUTOFF},
+     {55u, 72u, 58u, 50u, 48u, 56u}, 29, 0x58f50b1eu},
+    {156u, 1300u, 117u, 52u, {500u, 137u}, 9u, HARMONIC_SCALE_MINOR,
+     HARMONIC_MODE_MONO, {HARMONIC_WAVE_SQUARE, HARMONIC_WAVE_SAW},
+     HARMONIC_RATIO_FIFTH, {15u, 10u}, {16u, 16u, 16u, 12u},
+     {5u, 4u, 7u, 3u}, SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8,
+     1u, 28u, 2u,
+     {MODULATION_DEST_PERCUSSION_TUNE, MODULATION_DEST_DELAY_FEEDBACK},
+     {50u, 62u, 54u, 46u, 58u, 60u}, -31, 0x69061c2fu},
+    {193u, 2900u, 78u, 34u, {2500u, 313u}, 7u,
+     HARMONIC_SCALE_MINOR_PENTATONIC, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_OCTAVE,
+     {14u, 11u}, {16u, 12u, 16u, 16u}, {7u, 5u, 5u, 3u},
+     SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_16, 2u, 14u, 2u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_PERCUSSION_DIRT},
+     {56u, 76u, 72u, 32u, 82u, 66u}, 47, 0x7a172d30u},
+    {121u, 1800u, 124u, 62u, {73u, 107u}, 4u, HARMONIC_SCALE_MAJOR,
+     HARMONIC_MODE_POLY, {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE},
+     HARMONIC_RATIO_MAJOR_THIRD, {15u, 16u}, {16u, 16u, 16u, 12u},
+     {5u, 3u, 7u, 3u}, SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8,
+     1u, 12u, 2u,
+     {MODULATION_DEST_TEXTURE_RESONANCE, MODULATION_DEST_HARMONIC_CUTOFF},
+     {44u, 52u, 38u, 66u, 24u, 40u}, -16, 0x8b283e41u},
+    {132u, 1700u, 227u, 78u, {250u, 191u}, 0u, HARMONIC_SCALE_PHRYGIAN,
+     HARMONIC_MODE_POLY, {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SQUARE},
+     HARMONIC_RATIO_FOURTH, {12u, 14u}, {16u, 16u, 12u, 16u},
+     {3u, 2u, 3u, 4u}, SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8,
+     1u, 20u, 2u,
+     {MODULATION_DEST_DELAY_TIME, MODULATION_DEST_TEXTURE_CUTOFF},
+     {34u, 64u, 56u, 90u, 38u, 44u}, 22, 0x9c394f52u},
+    {186u, 2400u, 97u, 46u, {1400u, 277u}, 6u, HARMONIC_SCALE_USER,
+     HARMONIC_MODE_MONO, {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SQUARE},
+     HARMONIC_RATIO_MAJOR_SECOND, {17u, 9u}, {17u, 19u, 16u, 17u},
+     {7u, 7u, 5u, 5u}, SEQUENCER_DIVISION_1_16T, SEQUENCER_DIVISION_1_16,
+     2u, 18u, 2u,
+     {MODULATION_DEST_TEXTURE_CUTOFF, MODULATION_DEST_REVERB_DAMPING},
+     {54u, 68u, 66u, 54u, 62u, 64u}, -43, 0xad4a5063u},
+    {139u, 2300u, 109u, 57u, {640u, 157u}, 1u,
+     HARMONIC_SCALE_MINOR_PENTATONIC, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FIFTH,
+     {13u, 11u}, {16u, 16u, 12u, 16u}, {5u, 4u, 5u, 3u},
+     SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8, 1u, 16u, 2u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_DELAY_TIME},
+     {52u, 66u, 58u, 54u, 58u, 52u}, 27, 0xbe5b6174u},
+    {173u, 3000u, 83u, 42u, {1300u, 233u}, 8u,
+     HARMONIC_SCALE_WHOLE_TONE, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_MAJOR_SECOND,
+     {15u, 10u}, {16u, 16u, 16u, 12u}, {7u, 5u, 7u, 3u},
+     SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_16, 2u, 22u, 2u,
+     {MODULATION_DEST_HARMONIC_PITCH, MODULATION_DEST_PERCUSSION_DIRT},
+     {60u, 76u, 70u, 40u, 76u, 68u}, -39, 0xcf6c7285u},
+    {118u, 1600u, 237u, 72u, {170u, 97u}, 5u, HARMONIC_SCALE_DORIAN,
+     HARMONIC_MODE_POLY, {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SQUARE},
+     HARMONIC_RATIO_FOURTH, {12u, 16u}, {16u, 16u, 12u, 16u},
+     {3u, 3u, 5u, 4u}, SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8,
+     1u, 10u, 2u,
+     {MODULATION_DEST_DELAY_FEEDBACK, MODULATION_DEST_TEXTURE_CUTOFF},
+     {42u, 58u, 48u, 70u, 42u, 38u}, 21, 0xd07d8396u},
+    {201u, 3400u, 71u, 32u, {2100u, 307u}, 2u, HARMONIC_SCALE_MINOR,
+     HARMONIC_MODE_MONO, {HARMONIC_WAVE_SAW, HARMONIC_WAVE_SQUARE},
+     HARMONIC_RATIO_OCTAVE, {17u, 13u}, {16u, 12u, 16u, 16u},
+     {7u, 5u, 5u, 3u}, SEQUENCER_DIVISION_1_16T, SEQUENCER_DIVISION_1_16,
+     2u, 18u, 2u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_PERCUSSION_DECAY},
+     {58u, 82u, 74u, 34u, 84u, 72u}, 53, 0xe18e94a7u},
+    {151u, 2100u, 131u, 60u, {430u, 181u}, 10u,
+     HARMONIC_SCALE_PHRYGIAN, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_SQUARE, HARMONIC_WAVE_SAW}, HARMONIC_RATIO_FIFTH,
+     {14u, 12u}, {16u, 16u, 16u, 12u}, {5u, 4u, 7u, 3u},
+     SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8, 1u, 26u, 2u,
+     {MODULATION_DEST_PERCUSSION_TUNE, MODULATION_DEST_DELAY_WET},
+     {50u, 64u, 62u, 52u, 60u, 60u}, -27, 0xf29fa5b8u},
+    {184u, 2800u, 101u, 50u, {980u, 251u}, 7u, HARMONIC_SCALE_DORIAN,
+     HARMONIC_MODE_MONO, {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SAW},
+     HARMONIC_RATIO_MINOR_THIRD, {31u, 14u}, {16u, 24u, 16u, 24u},
+     {7u, 7u, 5u, 5u}, SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8,
+     2u, 12u, 2u,
+     {MODULATION_DEST_DELAY_TIME, MODULATION_DEST_PERCUSSION_DIRT},
+     {56u, 74u, 66u, 48u, 70u, 64u}, 33, 0x03b0b6c9u},
+    {126u, 1400u, 227u, 82u, {67u, 127u}, 4u, HARMONIC_SCALE_MAJOR,
+     HARMONIC_MODE_POLY, {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE},
+     HARMONIC_RATIO_MAJOR_THIRD, {15u, 16u}, {16u, 16u, 16u, 12u},
+     {5u, 3u, 7u, 3u}, SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8,
+     1u, 8u, 2u,
+     {MODULATION_DEST_TEXTURE_RESONANCE, MODULATION_DEST_HARMONIC_CUTOFF},
+     {42u, 50u, 36u, 72u, 28u, 42u}, -19, 0x14c1c7dau},
+    {199u, 3100u, 79u, 38u, {1750u, 347u}, 9u,
+     HARMONIC_SCALE_MINOR_PENTATONIC, HARMONIC_MODE_MONO,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FIFTH,
+     {13u, 11u}, {16u, 12u, 16u, 16u}, {7u, 5u, 7u, 4u},
+     SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_16, 2u, 20u, 2u,
+     {MODULATION_DEST_HARMONIC_CUTOFF, MODULATION_DEST_PERCUSSION_DIRT},
+     {60u, 80u, 76u, 36u, 86u, 74u}, 49, 0x25d2d8ebu},
+    {143u, 1750u, 197u, 76u, {290u, 223u}, 0u,
+     HARMONIC_SCALE_PHRYGIAN, HARMONIC_MODE_POLY,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FOURTH,
+     {12u, 15u}, {16u, 16u, 12u, 16u}, {3u, 3u, 5u, 4u},
+     SEQUENCER_DIVISION_1_8, SEQUENCER_DIVISION_1_8, 1u, 24u, 2u,
+     {MODULATION_DEST_REVERB_SIZE, MODULATION_DEST_TEXTURE_CUTOFF},
+     {38u, 62u, 54u, 86u, 36u, 46u}, 24, 0x36e3e9fcu},
+    {176u, 2500u, 113u, 46u, {1150u, 293u}, 6u, HARMONIC_SCALE_USER,
+     HARMONIC_MODE_MONO, {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SQUARE},
+     HARMONIC_RATIO_MAJOR_SECOND, {17u, 9u}, {17u, 19u, 16u, 17u},
+     {7u, 7u, 5u, 5u}, SEQUENCER_DIVISION_1_16T, SEQUENCER_DIVISION_1_16,
+     2u, 16u, 2u,
+     {MODULATION_DEST_TEXTURE_CUTOFF, MODULATION_DEST_REVERB_DAMPING},
+     {54u, 70u, 68u, 56u, 64u, 66u}, -47, 0x47f4fa0du},
+};
+
+static const dub_recipe_t s_dub_recipes[] = {
+    {72u, 1450u, 760u, 187u, 23200u, 12800u, 72u, 48u,
+     {71u, 43u}, 2u, HARMONIC_SCALE_MINOR,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, 3u, 4u, DELAY_MODE_PINGPONG, 8u,
+     {MODULATION_DEST_DELAY_TIME, MODULATION_DEST_REVERB_DAMPING},
+     {28u, 36u, 42u, 88u, 18u, 24u}, 9, 0x59050b1eu},
+    {84u, 1850u, 1350u, 213u, 24400u, 14200u, 64u, 52u,
+     {113u, 59u}, 7u, HARMONIC_SCALE_DORIAN,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_TRIANGLE}, HARMONIC_RATIO_FOURTH,
+     TEXTURE_COLOR_PINK, SVF_BANDPASS, 2u, 3u, DELAY_MODE_MULTITAP, 12u,
+     {MODULATION_DEST_DELAY_FEEDBACK, MODULATION_DEST_REVERB_WET},
+     {32u, 44u, 38u, 84u, 22u, 28u}, -13, 0x6a161c2fu},
+    {66u, 1100u, 520u, 167u, 22600u, 15600u, 82u, 44u,
+     {47u, 31u}, 5u, HARMONIC_SCALE_MINOR,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE}, HARMONIC_RATIO_OCTAVE,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, 2u, 4u, DELAY_MODE_PINGPONG, 6u,
+     {MODULATION_DEST_DELAY_WET, MODULATION_DEST_REVERB_SIZE},
+     {22u, 28u, 46u, 94u, 14u, 20u}, 7, 0x7b272d30u},
+    {92u, 2100u, 1800u, 239u, 25200u, 13400u, 58u, 56u,
+     {167u, 83u}, 10u, HARMONIC_SCALE_PHRYGIAN,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_TRIANGLE},
+     HARMONIC_RATIO_MINOR_THIRD, TEXTURE_COLOR_WHITE, SVF_HIGHPASS, 3u, 3u,
+     DELAY_MODE_MULTITAP, 14u,
+     {MODULATION_DEST_DELAY_TIME, MODULATION_DEST_REVERB_SIZE},
+     {36u, 52u, 58u, 78u, 30u, 34u}, -17, 0x8c383e41u},
+    {76u, 1250u, 880u, 197u, 23800u, 16400u, 76u, 46u,
+     {83u, 47u}, 0u, HARMONIC_SCALE_MINOR_PENTATONIC,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_BROWN, SVF_BANDPASS, 2u, 4u, DELAY_MODE_PINGPONG, 10u,
+     {MODULATION_DEST_DELAY_FEEDBACK, MODULATION_DEST_REVERB_DAMPING},
+     {26u, 34u, 44u, 90u, 20u, 22u}, 11, 0x9d494f52u},
+    {98u, 1950u, 1500u, 251u, 24800u, 13800u, 62u, 58u,
+     {139u, 71u}, 9u, HARMONIC_SCALE_DORIAN,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FOURTH,
+     TEXTURE_COLOR_PINK, SVF_BANDPASS, 3u, 3u, DELAY_MODE_MULTITAP, 16u,
+     {MODULATION_DEST_DELAY_WET, MODULATION_DEST_REVERB_DAMPING},
+     {34u, 48u, 40u, 82u, 26u, 30u}, -15, 0xae5a5063u},
+    {70u, 980u, 640u, 173u, 22200u, 17200u, 86u, 43u,
+     {37u, 29u}, 4u, HARMONIC_SCALE_MINOR,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_TRIANGLE}, HARMONIC_RATIO_OCTAVE,
+     TEXTURE_COLOR_BROWN, SVF_LOWPASS, 2u, 4u, DELAY_MODE_PINGPONG, 4u,
+     {MODULATION_DEST_DELAY_TIME, MODULATION_DEST_REVERB_WET},
+     {20u, 26u, 48u, 96u, 12u, 18u}, 5, 0xbf6b6174u},
+    {88u, 2300u, 2100u, 223u, 25600u, 12600u, 54u, 54u,
+     {211u, 97u}, 11u, HARMONIC_SCALE_PHRYGIAN,
+     {HARMONIC_WAVE_SAW, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_WHITE, SVF_HIGHPASS, 2u, 3u, DELAY_MODE_MULTITAP, 18u,
+     {MODULATION_DEST_DELAY_FEEDBACK, MODULATION_DEST_REVERB_SIZE},
+     {38u, 56u, 62u, 74u, 34u, 38u}, -19, 0xd07c7285u},
+    {62u, 1350u, 920u, 151u, 23400u, 15000u, 80u, 47u,
+     {59u, 41u}, 6u, HARMONIC_SCALE_MINOR,
+     {HARMONIC_WAVE_TRIANGLE, HARMONIC_WAVE_SINE}, HARMONIC_RATIO_FOURTH,
+     TEXTURE_COLOR_PINK, SVF_LOWPASS, 3u, 4u, DELAY_MODE_PINGPONG, 8u,
+     {MODULATION_DEST_DELAY_WET, MODULATION_DEST_REVERB_DAMPING},
+     {24u, 32u, 42u, 92u, 16u, 24u}, 13, 0xe18d8396u},
+    {80u, 1700u, 1200u, 207u, 24200u, 14600u, 68u, 50u,
+     {107u, 67u}, 1u, HARMONIC_SCALE_DORIAN,
+     {HARMONIC_WAVE_SINE, HARMONIC_WAVE_SQUARE}, HARMONIC_RATIO_FIFTH,
+     TEXTURE_COLOR_BROWN, SVF_BANDPASS, 2u, 3u, DELAY_MODE_MULTITAP, 12u,
+     {MODULATION_DEST_DELAY_TIME, MODULATION_DEST_REVERB_WET},
+     {30u, 42u, 40u, 86u, 24u, 28u}, -11, 0xf29e94a7u},
+};
+
+static uint8_t expanded_note(const scene_t *scene, int note)
+{
+    if (note < 0) {
+        note = 0;
+    } else if (note > 127) {
+        note = 127;
+    }
+    return harmonic_field_select_note(&scene->harmonic_field, (uint8_t)note);
+}
+
+static void expanded_modulation(scene_t *scene, uint8_t local,
+                                const uint16_t rates[2],
+                                const uint8_t destinations[2])
+{
+    for (uint8_t i = 0u; i < 2u; ++i) {
+        scene->mod_lfo_rate_millihz[i] = rates[i];
+        scene->mod_lfo_phase_degrees[i] =
+            (uint16_t)((local * 29u + i * 117u) % 360u);
+        scene->mod_lfo_shape[i] =
+            (uint8_t)((local + i) % MODULATION_SHAPE_COUNT);
+        scene->mod_slots[i].source =
+            i == 0u ? MODULATION_SOURCE_LFO1 : MODULATION_SOURCE_LFO2;
+        scene->mod_slots[i].destination = destinations[i];
+        scene->mod_slots[i].amount_q15 =
+            (int16_t)(1800 + (local % 5u) * 650 + i * 500);
+        scene->mod_slots[i].bipolar = 1u;
+    }
+    scene->mod_walk_seed[0] = 0x6d2b79f5u ^ (0x1020304u * (local + 1u));
+    scene->mod_walk_seed[1] = 0x9e3779b9u ^ (0x2030405u * (local + 3u));
+    scene->mod_sh_seed[0] = 0x51ed270bu ^ (0x3040506u * (local + 5u));
+    scene->mod_sh_seed[1] = 0xa5a5f00du ^ (0x4050607u * (local + 7u));
+}
+
+static void expanded_finalize(scene_t *scene, uint8_t index, uint32_t seed,
+                              bool idm)
+{
+    scene->variations.seed = seed ^ 0x51ed270bu;
+    scene->seed_policy.seed = seed ^ 0x6d2b79f5u;
+    scene->seed_policy.policy = GENERATIVE_POLICY_EVOLVE;
+    scene->seed_policy.phrase_bars = idm ? (uint8_t)(2u + index % 3u)
+                                         : (uint8_t)(8u + index % 9u);
+    scene->seed_policy.density = idm ? (uint8_t)(28u + index % 25u)
+                                     : (uint8_t)(14u + index % 20u);
+    scene->seed_policy.max_change = idm ? (uint8_t)(2u + index % 3u) : 1u;
+    scene->seed_policy.fill = idm ? (uint8_t)(25u + index % 35u)
+                                  : (uint8_t)(index % 20u);
+    scene->seed_policy.note_low = 36u;
+    scene->seed_policy.note_high = 96u;
+    scene->seed_policy.lock_mask = GENERATIVE_LOCK_LANE(0) |
+                                   (idm ? GENERATIVE_LOCK_LANE(3) : 0u);
+    for (uint8_t bank = 0u; bank < PATTERN_VARIATION_COUNT; ++bank) {
+        for (uint8_t lane = 0u; lane < SEQUENCER_LANE_COUNT; ++lane) {
+            scene->variations.variations[bank].sequence[lane].seed =
+                seed ^ (0x9e3779b9u * (uint32_t)(lane + 1u)) ^
+                (0x10204081u * (uint32_t)(bank + 1u));
+        }
+    }
+    scene->performance_base.harmonic_resonance_q15 =
+        (uint16_t)scene->harmonic_voices[0].filter_resonance_q15;
+    scene->performance_base.harmonic_drive_enabled =
+        scene->harmonic_voices[0].drive_enabled;
+    scene->performance_base.harmonic_drive_q15 =
+        (uint16_t)scene->harmonic_voices[0].drive_amount_q15;
+    scene->performance_base.harmonic_fold_enabled =
+        scene->harmonic_voices[0].fold_enabled;
+    scene->performance_base.harmonic_fold_q15 =
+        (uint16_t)scene->harmonic_voices[0].fold_amount_q15;
+    scene->performance_base.harmonic_dissonance_cents =
+        scene->harmonic_voices[0].dissonance_cents;
+    scene->performance_base.harmonic_pitch_drift_cents =
+        scene->harmonic_voices[0].pitch_drift_cents;
+    scene->performance_base.harmonic_filter_drift_cents =
+        scene->harmonic_voices[0].filter_drift_cents;
+    scene->performance_base.texture_width_q15 = scene->texture.width_q15;
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        scene->performance_base.percussion_inharmonicity[i] =
+            scene->percussion[i].inharmonicity;
+    }
+    scene->performance_base.delay_harmonic_send_q15 =
+        scene->delay.harmonic_send_q15;
+    scene->performance_base.delay_texture_send_q15 =
+        scene->delay.texture_send_q15;
+    scene->performance_base.delay_percussion_send_q15 =
+        scene->delay.percussion_send_q15;
+    scene->performance_base.reverb_harmonic_send_q15 =
+        scene->reverb.harmonic_send_q15;
+    scene->performance_base.reverb_texture_send_q15 =
+        scene->reverb.texture_send_q15;
+    scene->performance_base.reverb_percussion_send_q15 =
+        scene->reverb.percussion_send_q15;
+    scene->performance_base.delay_mod_depth_ms = scene->delay.mod_depth_ms;
+    scene->performance_base.reverb_mod_depth_ms = scene->reverb.mod_depth_ms;
+    sync_modulation_base(scene);
+}
+
+static void expanded_harmonic(scene_t *scene, uint8_t root, uint8_t scale,
+                              uint8_t mode, uint16_t glide, uint8_t wave1,
+                              uint8_t wave2, uint8_t ratio, uint16_t attack,
+                              uint16_t release, uint16_t cutoff,
+                              uint8_t voices)
+{
+    scene->harmonic_field.root = root;
+    scene->harmonic_field.scale = scale;
+    scene->harmonic_field.range_low = 36u;
+    scene->harmonic_field.range_high = 96u;
+    scene->harmonic_field.quantize = true;
+    if (scale == HARMONIC_SCALE_USER) {
+        scene->harmonic_field.user_degrees = root == 6u ? 0x0529u : 0x0885u;
+        scene->seed_policy.degrees = scene->harmonic_field.user_degrees;
+    }
+    scene->harmonic_mode = mode;
+    scene->harmonic_glide_ms = glide;
+    scene->quality.profile = voices == 3u ? QUALITY_PROFILE_WIDE_HARMONY
+                                          : QUALITY_PROFILE_BALANCED_SPACE;
+    scene->quality.voice_limit = voices;
+    for (uint8_t i = 0u; i < voices; ++i) {
+        harmonic_params_t *voice = &scene->harmonic_voices[i];
+        voice->level_q15 = i == 0u ? 22000 : (i == 1u ? 14000 : 10000);
+        voice->pan_q15 = i == 0u ? -5000 : (i == 1u ? 6000 : 0);
+        voice->attack_ms = attack + i * 350u;
+        voice->release_ms = release + i * 500u > 20000u
+                                ? 20000u
+                                : release + i * 500u;
+        voice->osc1_wave = i == 1u ? wave2 : wave1;
+        voice->osc2_wave = i == 1u ? wave1 : wave2;
+        voice->osc2_ratio = i == 2u ? HARMONIC_RATIO_OCTAVE : ratio;
+        voice->filter_cutoff_hz = cutoff + i * 180u;
+        voice->filter_resonance_q15 = 6500 + (i == 0u ? 1500 : 0);
+        voice->filter_env_amount_q15 = 4500;
+        voice->filter_attack_ms = attack;
+        voice->filter_decay_ms = release / 2u;
+        voice->filter_sustain_q15 = 13000;
+        voice->filter_release_ms = release;
+        voice->pitch_drift_cents = (uint16_t)(5u + voices * 2u);
+        voice->filter_drift_cents = (uint16_t)(500u + voices * 150u);
+        voice->drift_rate_millihz = (uint16_t)(29u + voices * 11u + i * 7u);
+    }
+}
+
+static void expanded_texture(scene_t *scene, uint8_t color, uint8_t mode,
+                             uint16_t cutoff, uint16_t level, uint16_t dust,
+                             uint8_t local)
+{
+    const uint8_t variant = (uint8_t)(local % 10u);
+    scene->texture.level_q15 = level;
+    scene->texture.width_q15 = (uint16_t)(24000u + (local % 4u) * 1800u);
+    scene->texture.fx_send_q15 = 22000u;
+    scene->texture.color = color;
+    scene->texture.filter_mode = mode;
+    scene->texture.filter_routing = local % 3u == 0u ? TEXTURE_ROUTING_SERIAL
+                                                     : TEXTURE_ROUTING_PARALLEL;
+    scene->texture.cutoff_hz = cutoff;
+    scene->texture.resonance_q15 = 8000 + local * 900;
+    scene->texture.decorrelation_q15 = 25000 + variant * 500;
+    scene->texture.dust_density_q15 = dust;
+    scene->texture.dust_level_q15 = dust / 2u;
+    scene->texture.am_depth_q15 = 2500 + local * 500;
+    scene->texture.am_rate_millihz = 37u + local * 19u;
+    scene->texture.burst_ms = 120u + local * 45u;
+}
+
+static void expanded_fx(scene_t *scene, uint16_t delay_ms, uint8_t taps,
+                        uint16_t reverb_size, bool idm, uint8_t local)
+{
+    scene->delay.time_ms = delay_ms;
+    scene->delay.taps = taps;
+    scene->delay.mode = local % 2u == 0u ? DELAY_MODE_MULTITAP
+                                         : DELAY_MODE_PINGPONG;
+    scene->delay.feedback_q15 = idm ? 15000u : 21000u;
+    scene->delay.damping_q15 = 8000u + local * 250u;
+    scene->delay.wet_q15 = idm ? 11000u : 18000u;
+    scene->delay.mod_depth_ms = idm ? 3u : 5u;
+    scene->delay.mod_rate_millihz = 43u + local * 17u;
+    scene->delay.harmonic_send_q15 = idm ? 15000u : 24000u;
+    scene->delay.texture_send_q15 = scene->texture.fx_send_q15;
+    scene->delay.percussion_send_q15 = idm ? 12000u : 9000u;
+    scene->reverb.size = reverb_size;
+    scene->reverb.damping_q15 = 9000u + local * 200u;
+    scene->reverb.mod_depth_ms = idm ? 3u : 6u;
+    scene->reverb.mod_rate_millihz = 29u + local * 13u;
+    scene->reverb.wet_q15 = idm ? 12000u : 22000u;
+    scene->reverb.harmonic_send_q15 = idm ? 18000u : 30000u;
+    scene->reverb.texture_send_q15 = idm ? 16000u : 27000u;
+    scene->reverb.percussion_send_q15 = idm ? 11000u : 12000u;
+}
+
+static void expanded_percussion(scene_t *scene, uint8_t local, bool idm)
+{
+    static const uint16_t tunes[PERCUSSION_VOICE_COUNT] = {52u, 1800u, 6200u,
+                                                            440u};
+    static const int16_t pans[PERCUSSION_VOICE_COUNT] = {-5000, 7000, -9000,
+                                                           5000};
+    const uint8_t variant = (uint8_t)(local % 10u);
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        scene->percussion[i].model = i;
+        scene->percussion[i].tune_hz =
+            (uint16_t)(tunes[i] + local * (i == 0u ? 2u : 37u));
+        scene->percussion[i].decay_ms =
+            idm ? (uint16_t)(150u + i * 90u + local * 7u)
+                : (uint16_t)(700u + local * 40u);
+        scene->percussion[i].tone = (uint8_t)(35u + i * 15u + local);
+        scene->percussion[i].dirt =
+            (uint8_t)(idm ? 35u + local * 4u + i * 5u : 12u + i * 3u);
+        scene->percussion[i].level_q15 = idm ? (uint16_t)(23000u - i * 1800u)
+                                             : 14000u;
+        scene->percussion[i].pan_q15 = pans[i];
+        scene->percussion[i].fx_send_q15 = idm ? 12000u : 9000u;
+        scene->percussion[i].inharmonicity =
+            (uint8_t)(32u + variant * 3u + i * 13u);
+    }
+}
+
+static void build_ambient_expanded(scene_t *scene, uint8_t local)
+{
+    const ambient_recipe_t *recipe = &s_ambient_recipes[local];
+    common_scene(scene, recipe->bpm);
+    expanded_harmonic(scene, recipe->root, recipe->scale, recipe->mode,
+                      recipe->glide, recipe->wave[0], recipe->wave[1],
+                      recipe->ratio, recipe->attack, recipe->release,
+                      recipe->cutoff, recipe->voices);
+    expanded_texture(scene, recipe->texture_color, recipe->texture_mode,
+                     recipe->texture_cutoff, 14000u, recipe->dust, local);
+    expanded_fx(scene, recipe->delay_ms, recipe->taps, recipe->reverb_size,
+                false, local);
+    expanded_percussion(scene, local, false);
+    expanded_modulation(scene, local, recipe->mod_rate, recipe->mod_destination);
+    for (uint8_t i = 0u; i < PERFORMANCE_MACRO_COUNT; ++i) {
+        scene->macro_target[i] = recipe->macros[i];
+    }
+    if (local == 2u || local == 6u) {
+        scene->harmonic_voices[0].drive_enabled = 1u;
+        scene->harmonic_voices[0].drive_amount_q15 = 9000u + local * 800u;
+        scene->harmonic_voices[0].fold_enabled = 1u;
+        scene->harmonic_voices[0].fold_amount_q15 = 6000u + local * 500u;
+    }
+    if (local == 6u) {
+        scene->harmonic_voices[0].sync_enabled = 1u;
+    }
+
+    for (uint8_t bank = 0u; bank < PATTERN_VARIATION_COUNT; ++bank) {
+        pattern_variation_t *variation = &scene->variations.variations[bank];
+        lane_timing(&variation->sequence[0], recipe->length[0],
+                    local == 8u ? SEQUENCER_DIVISION_1_1 : SEQUENCER_DIVISION_1_2,
+                    (uint8_t)(local % 3u), 85u, 4u, 1u, 0u, 0, true);
+        uint8_t first_step = bank == 2u && recipe->length[0] > 8u ? 1u : 0u;
+        int base_note = 36u + recipe->root + (bank == 3u ? 12u : 0u);
+        if (recipe->mode == HARMONIC_MODE_POLY) {
+            uint8_t chord[3];
+            chord[0] = expanded_note(scene, base_note + 12u);
+            chord[1] = expanded_note(scene, base_note + 19u + bank * 2u);
+            chord[2] = expanded_note(scene, base_note + 24u + bank * 2u);
+            chord_step(&variation->sequence[0], first_step, chord,
+                       recipe->voices, (uint8_t)(72u + bank * 5u));
+        } else {
+            note_step(&variation->sequence[0], first_step,
+                      expanded_note(scene, base_note + bank * 2u),
+                      (uint8_t)(72u + bank * 5u));
+        }
+        uint8_t second_step = (uint8_t)(recipe->length[0] / 2u);
+        note_step(&variation->sequence[0], second_step,
+                  expanded_note(scene, base_note + 7u + bank * 3u),
+                  (uint8_t)(58u + bank * 4u));
+        if (recipe->length[0] > 12u) {
+            note_step(&variation->sequence[0],
+                      (uint8_t)(recipe->length[0] - 2u),
+                      expanded_note(scene, base_note + 12u + bank * 2u), 54u);
+        }
+
+        lane_timing(&variation->sequence[7], recipe->length[1],
+                    SEQUENCER_DIVISION_1_4, SEQUENCER_DIRECTION_PINGPONG,
+                    65u, 7u, 1u, 0u, 0, true);
+        uint8_t answer_step = (uint8_t)((2u + bank * 2u + local) %
+                                       recipe->length[1]);
+        note_step(&variation->sequence[7], answer_step,
+                  expanded_note(scene, 60u + recipe->root + bank * 3u),
+                  (uint8_t)(46u + bank * 5u));
+
+        lane_timing(&variation->sequence[1], 16u, SEQUENCER_DIVISION_1_1,
+                    SEQUENCER_DIRECTION_FORWARD, 100u, 0u, 1u, 0u, 0, true);
+        texture_step(&variation->texture[0], 0u,
+                     TEXTURE_STEP_GATE | TEXTURE_STEP_HOLD,
+                     (uint8_t)(42u + bank * 4u), 20u, 45u, 8u, 70u);
+        texture_step(&variation->texture[0], (uint8_t)(4u + bank * 3u),
+                     TEXTURE_STEP_GATE | TEXTURE_STEP_FILTER,
+                     (uint8_t)(36u + bank * 3u),
+                     (uint8_t)(22u + local * 2u), 55u, 12u, 90u);
+        lane_timing(&variation->sequence[2], 12u, SEQUENCER_DIVISION_1_2,
+                    SEQUENCER_DIRECTION_PINGPONG, 80u, 0u, 1u, 0u, 0,
+                    local == 4u || local == 5u || local == 8u);
+        if (local == 4u || local == 5u || local == 8u) {
+            texture_step(&variation->texture[1], (uint8_t)(1u + bank * 2u),
+                         TEXTURE_STEP_GATE | TEXTURE_STEP_BURST,
+                         (uint8_t)(48u + bank * 6u), 36u, 70u, 18u, 50u);
+        }
+        lane_timing(&variation->sequence[6], 12u, SEQUENCER_DIVISION_1_2,
+                    SEQUENCER_DIRECTION_PINGPONG, 70u, 0u, 1u, 0u, 0,
+                    local == 7u);
+        if (local == 7u) {
+            percussion_step(&variation->percussion[3], (uint8_t)(bank * 2u),
+                            PERCUSSION_STEP_GATE | PERCUSSION_STEP_ACCENT,
+                            (uint8_t)(68u + bank * 7u), 56u, 110u, 68u, 18u);
+            percussion_step(&variation->percussion[3], (uint8_t)(6u + bank),
+                            PERCUSSION_STEP_GATE, 58u, 46u, 90u, 54u, 12u);
+        }
+    }
+    expanded_finalize(scene, local, s_ambient_recipes[local].seed, false);
+}
+
+static void build_idm_expanded(scene_t *scene, uint8_t local)
+{
+    const idm_recipe_t *recipe = &s_idm_recipes[local];
+    common_scene(scene, recipe->bpm);
+    expanded_harmonic(scene, recipe->root, recipe->scale, recipe->mode,
+                      (uint16_t)(35u + local * 12u), recipe->wave[0],
+                      recipe->wave[1], recipe->ratio,
+                      (uint16_t)(6u + local * 2u),
+                      (uint16_t)(180u + local * 35u), recipe->cutoff,
+                      recipe->voices);
+    expanded_texture(scene, (uint8_t)(local % 3u),
+                     (uint8_t)(local % 3u), (uint16_t)(900u + local * 170u),
+                     (uint16_t)(6500u + local * 350u), 0u, local);
+    expanded_fx(scene, recipe->delay_ms, (uint8_t)(1u + local % 3u),
+                recipe->reverb_size, true, local);
+    expanded_percussion(scene, local, true);
+    expanded_modulation(scene, (uint8_t)(local + 10u), recipe->mod_rate,
+                        recipe->mod_destination);
+    for (uint8_t i = 0u; i < PERFORMANCE_MACRO_COUNT; ++i) {
+        scene->macro_target[i] = recipe->macros[i];
+    }
+    if (local == 2u || local == 5u || local == 6u) {
+        scene->harmonic_voices[0].drive_enabled = 1u;
+        scene->harmonic_voices[0].drive_amount_q15 = 12000u + local * 700u;
+        scene->harmonic_voices[0].fold_enabled = 1u;
+        scene->harmonic_voices[0].fold_amount_q15 = 7000u + local * 500u;
+        scene->harmonic_voices[0].sync_enabled = 1u;
+    }
+
+    for (uint8_t bank = 0u; bank < PATTERN_VARIATION_COUNT; ++bank) {
+        pattern_variation_t *variation = &scene->variations.variations[bank];
+        uint8_t harmonic_length = recipe->harmonic_length[0];
+        lane_timing(&variation->sequence[0], harmonic_length,
+                    recipe->harmonic_division, (uint8_t)(local % 3u),
+                    (uint8_t)(48u + local * 2u), (uint8_t)(8u + local),
+                    recipe->ratchet, recipe->swing,
+                    (int16_t)(recipe->microtiming + bank * 3), true);
+        uint8_t stride = (uint8_t)(3u + local % 3u);
+        for (uint8_t step = (uint8_t)(bank == 2u ? 1u : 0u);
+             step < harmonic_length; step = (uint8_t)(step + stride)) {
+            int note = 40u + recipe->root + ((step / stride + bank) % 5u) * 3u;
+            if (recipe->mode == HARMONIC_MODE_POLY) {
+                uint8_t chord[3] = {
+                    expanded_note(scene, note),
+                    expanded_note(scene, note + 7u + bank),
+                    expanded_note(scene, note + 12u + bank),
+                };
+                chord_step(&variation->sequence[0], step, chord, recipe->voices,
+                           (uint8_t)(68u + ((step + bank) % 4u) * 9u));
+            } else {
+                note_step(&variation->sequence[0], step,
+                          expanded_note(scene, note),
+                          (uint8_t)(70u + ((step + bank) % 4u) * 8u));
+            }
+        }
+        uint8_t answer_length = recipe->harmonic_length[1];
+        lane_timing(&variation->sequence[7], answer_length,
+                    local == 9u ? SEQUENCER_DIVISION_1_16T
+                                : SEQUENCER_DIVISION_1_8,
+                    SEQUENCER_DIRECTION_PINGPONG, (uint8_t)(48u + local * 2u),
+                    10u, 1u, (uint8_t)(recipe->swing / 2u),
+                    (int16_t)(-recipe->microtiming), true);
+        for (uint8_t step = (uint8_t)(1u + bank % 2u); step < answer_length;
+             step = (uint8_t)(step + 5u)) {
+            note_step(&variation->sequence[7], step,
+                      expanded_note(scene, 60u + recipe->root +
+                                               ((step + bank + local) % 4u) * 2u),
+                      (uint8_t)(50u + bank * 7u));
+        }
+
+        for (uint8_t texture_lane = 0u; texture_lane < TEXTURE_LANE_COUNT;
+             ++texture_lane) {
+            uint8_t lane = (uint8_t)(texture_lane + 1u);
+            uint8_t length = texture_lane == 0u ? 16u : 12u;
+            bool texture_enabled =
+                texture_lane == 0u || local % 3u == 0u;
+            lane_timing(&variation->sequence[lane], length,
+                        texture_lane == 0u ? SEQUENCER_DIVISION_1_8
+                                           : SEQUENCER_DIVISION_1_8T,
+                        SEQUENCER_DIRECTION_PINGPONG, 60u, 0u,
+                        texture_lane == 0u ? recipe->ratchet : 1u,
+                        (uint8_t)(recipe->swing / 2u), 0, texture_enabled);
+            if (!texture_enabled) {
+                continue;
+            }
+            texture_step(&variation->texture[texture_lane],
+                         (uint8_t)((bank * 2u + local + texture_lane) % length),
+                         TEXTURE_STEP_GATE | TEXTURE_STEP_BURST |
+                             (bank == 3u ? TEXTURE_STEP_ACCENT : 0u),
+                         (uint8_t)(52u + bank * 8u),
+                         (uint8_t)(25u + local * 3u), 75u,
+                         (uint8_t)(10u + local), 40u);
+            texture_step(&variation->texture[texture_lane],
+                         (uint8_t)((bank + 6u + texture_lane) % length),
+                         TEXTURE_STEP_GATE | TEXTURE_STEP_FILTER, 40u,
+                         (uint8_t)(35u + bank * 4u), 60u, 8u, 80u);
+        }
+
+        for (uint8_t lane = 0u; lane < PERCUSSION_LANE_COUNT; ++lane) {
+            bool lane_active =
+                lane < 2u ||
+                (local % 2u == 0u ? lane == 2u : lane == 3u);
+            if (!lane_active) {
+                continue;
+            }
+            uint8_t global_lane = (uint8_t)(lane + 3u);
+            uint8_t length = recipe->percussion_length[lane];
+            int pulses = recipe->pulses[lane] + (bank == 1u ? 1 : 0) -
+                         (bank == 2u && recipe->pulses[lane] > 1u ? 1 : 0) +
+                         (bank == 3u && lane == 3u ? 1 : 0);
+            if (pulses < 1) {
+                pulses = 1;
+            } else if (pulses > length) {
+                pulses = length;
+            }
+            lane_timing(&variation->sequence[global_lane], length,
+                        lane == 2u && local == 6u ? SEQUENCER_DIVISION_1_32
+                                                  : recipe->percussion_division,
+                        (uint8_t)((local + lane) % 3u),
+                        (uint8_t)(48u + lane * 5u), (uint8_t)(8u + lane * 3u),
+                        lane == 0u ? recipe->ratchet : 1u,
+                        (uint8_t)(recipe->swing + lane * 2u),
+                        (int16_t)(recipe->microtiming * (int)(lane + 1u) / 2),
+                        true);
+            uint64_t mask = sequencer_pattern_euclidean_mask(
+                length, (uint8_t)pulses, (uint8_t)(local + bank + lane));
+            sequencer_pattern_set_euclidean(&variation->sequence[global_lane],
+                                            mask, true);
+            for (uint8_t step = 0u; step < length; ++step) {
+                uint8_t flags = PERCUSSION_STEP_GATE;
+                if ((step + bank + lane) % 5u == 0u) {
+                    flags |= PERCUSSION_STEP_ACCENT;
+                }
+                percussion_step(&variation->percussion[lane], step, flags,
+                                (uint8_t)(54u + ((step + bank + lane) % 6u) * 9u),
+                                (uint8_t)(64u + ((step + local) % 5u) * 3u - 6u),
+                                (uint8_t)(64u + bank * 4u),
+                                (uint8_t)(64u + lane * 3u),
+                                (uint8_t)(64u + local * 2u));
+            }
+        }
+    }
+    expanded_finalize(scene, (uint8_t)(local + 10u), recipe->seed, true);
+}
+
+static void build_dub_expanded(scene_t *scene, uint8_t local)
+{
+    const dub_recipe_t *recipe = &s_dub_recipes[local];
+    common_scene(scene, recipe->bpm);
+    expanded_harmonic(scene, recipe->root, recipe->scale, HARMONIC_MODE_POLY,
+                      (uint16_t)(55u + local * 9u), recipe->wave[0],
+                      recipe->wave[1], recipe->ratio,
+                      (uint16_t)(5u + local),
+                      (uint16_t)(260u + local * 22u), recipe->cutoff,
+                      recipe->voices);
+    scene->harmonic_field.range_low = 24u;
+    scene->harmonic_field.range_high = 84u;
+    for (uint8_t i = 0u; i < recipe->voices; ++i) {
+        harmonic_params_t *voice = &scene->harmonic_voices[i];
+        voice->level_q15 = i == 0u ? 19000 : (i == 1u ? 12000 : 8000);
+        voice->filter_env_amount_q15 = 7000 + local * 150;
+        voice->filter_attack_ms = (uint16_t)(4u + local);
+        voice->filter_decay_ms = (uint16_t)(120u + local * 10u);
+        voice->filter_sustain_q15 = 1800 + local * 100;
+        voice->filter_release_ms = (uint16_t)(180u + local * 20u);
+    }
+    expanded_texture(scene, recipe->texture_color, recipe->texture_mode,
+                     recipe->texture_cutoff,
+                     (uint16_t)(4500u + local * 200u), 0u, local);
+    expanded_percussion(scene, local, true);
+    expanded_fx(scene, recipe->delay_ms, recipe->taps, recipe->reverb_size,
+                false, local);
+    expanded_modulation(scene, (uint8_t)(local + 20u), recipe->mod_rate,
+                        recipe->mod_destination);
+
+    static const int16_t pans[PERCUSSION_VOICE_COUNT] = {0, 6500, -7500, 4000};
+    for (uint8_t i = 0u; i < PERCUSSION_VOICE_COUNT; ++i) {
+        percussion_params_t *voice = &scene->percussion[i];
+        switch (i) {
+        case 0u:
+            voice->tune_hz = recipe->pulse_tune;
+            voice->decay_ms = (uint16_t)(300u + local * 18u);
+            voice->tone = (uint8_t)(22u + local * 2u);
+            voice->dirt = (uint8_t)(10u + local);
+            voice->level_q15 = 28500u;
+            voice->fx_send_q15 = (uint16_t)(12000u + local * 300u);
+            voice->inharmonicity = (uint8_t)(24u + local * 2u);
+            break;
+        case 1u:
+            voice->tune_hz = (uint16_t)(1500u + local * 45u);
+            voice->decay_ms = (uint16_t)(105u + local * 9u);
+            voice->tone = (uint8_t)(76u + local);
+            voice->dirt = (uint8_t)(18u + local * 2u);
+            voice->level_q15 = (uint16_t)(8500u + local * 150u);
+            voice->fx_send_q15 = 18000u;
+            voice->inharmonicity = (uint8_t)(32u + local);
+            break;
+        case 2u:
+            voice->tune_hz = (uint16_t)(5200u + local * 80u);
+            voice->decay_ms = (uint16_t)(90u + local * 6u);
+            voice->tone = (uint8_t)(92u + local);
+            voice->dirt = (uint8_t)(12u + local);
+            voice->level_q15 = (uint16_t)(5200u + local * 100u);
+            voice->fx_send_q15 = 15000u;
+            voice->inharmonicity = (uint8_t)(72u + local * 2u);
+            break;
+        default:
+            voice->tune_hz = (uint16_t)(210u + local * 13u);
+            voice->decay_ms = (uint16_t)(170u + local * 12u);
+            voice->tone = (uint8_t)(48u + local * 2u);
+            voice->dirt = (uint8_t)(8u + local * 2u);
+            voice->level_q15 = (uint16_t)(9800u + local * 150u);
+            voice->fx_send_q15 = 21000u;
+            voice->inharmonicity = (uint8_t)(28u + local * 2u);
+            break;
+        }
+        voice->pan_q15 = pans[i];
+    }
+
+    scene->delay.mode = recipe->delay_mode;
+    scene->delay.feedback_q15 = recipe->delay_feedback;
+    scene->delay.damping_q15 = recipe->delay_damping;
+    scene->delay.wet_q15 = (uint16_t)(23000u + local * 250u);
+    scene->delay.mod_depth_ms = (uint16_t)(6u + local % 3u);
+    scene->delay.mod_rate_millihz = (uint16_t)(43u + local * 19u);
+    scene->delay.harmonic_send_q15 = 27000u;
+    scene->delay.texture_send_q15 = 15000u;
+    scene->delay.percussion_send_q15 = 19000u;
+    scene->reverb.damping_q15 = (uint16_t)(12000u + local * 350u);
+    scene->reverb.mod_depth_ms = (uint16_t)(4u + local % 3u);
+    scene->reverb.mod_rate_millihz = (uint16_t)(29u + local * 11u);
+    scene->reverb.wet_q15 = (uint16_t)(13000u + local * 250u);
+    scene->reverb.harmonic_send_q15 = 22000u;
+    scene->reverb.texture_send_q15 = 18000u;
+    scene->reverb.percussion_send_q15 = 10000u;
+    for (uint8_t i = 0u; i < PERFORMANCE_MACRO_COUNT; ++i) {
+        scene->macro_target[i] = recipe->macros[i];
+    }
+
+    for (uint8_t bank = 0u; bank < PATTERN_VARIATION_COUNT; ++bank) {
+        pattern_variation_t *variation = &scene->variations.variations[bank];
+        lane_timing(&variation->sequence[0], 16u, SEQUENCER_DIVISION_1_16,
+                    SEQUENCER_DIRECTION_FORWARD, 82u, 6u, 1u, recipe->swing,
+                    (int16_t)(recipe->microtiming + bank * 2), true);
+        uint8_t stab_steps[2] = {
+            (uint8_t)(2u + ((local + bank) % 2u) * 4u),
+            (uint8_t)(10u + ((local + bank / 2u) % 2u) * 4u),
+        };
+        for (uint8_t stab = 0u; stab < 2u; ++stab) {
+            int note = 48u + recipe->root + bank * 2u + stab * 5u;
+            uint8_t chord[3] = {
+                expanded_note(scene, note),
+                expanded_note(scene, note + 7u + local % 3u),
+                expanded_note(scene, note + 12u),
+            };
+            chord_step(&variation->sequence[0], stab_steps[stab], chord,
+                       recipe->voices,
+                       (uint8_t)(72u + bank * 5u + stab * 4u));
+        }
+
+        lane_timing(&variation->sequence[7], 16u, SEQUENCER_DIVISION_1_8,
+                    SEQUENCER_DIRECTION_FORWARD, 90u, 5u, 1u,
+                    (uint8_t)(recipe->swing / 2u),
+                    (int16_t)(-recipe->microtiming), true);
+        int bass_note = 24u + recipe->root;
+        note_step(&variation->sequence[7], 0u, expanded_note(scene, bass_note),
+                  (uint8_t)(88u + bank * 3u));
+        note_step(&variation->sequence[7], (uint8_t)(6u + bank),
+                  expanded_note(scene, bass_note + 7u + bank * 2u),
+                  (uint8_t)(72u + bank * 4u));
+        if (bank % 2u == 1u) {
+            note_step(&variation->sequence[7], 12u,
+                      expanded_note(scene, bass_note + 12u + bank),
+                      (uint8_t)(68u + bank * 3u));
+        }
+
+        lane_timing(&variation->sequence[1], 16u, SEQUENCER_DIVISION_1_4,
+                    SEQUENCER_DIRECTION_FORWARD, 75u, 0u, 1u, 0u, 0, true);
+        texture_step(&variation->texture[0],
+                     (uint8_t)((3u + bank * 4u + local) % 16u),
+                     TEXTURE_STEP_GATE | TEXTURE_STEP_FILTER |
+                         (bank == 3u ? TEXTURE_STEP_BURST : 0u),
+                     (uint8_t)(32u + bank * 6u),
+                     (uint8_t)(35u + local * 2u),
+                     (uint8_t)(45u + bank * 4u),
+                     (uint8_t)(12u + local), 70u);
+        lane_timing(&variation->sequence[2], 12u, SEQUENCER_DIVISION_1_4,
+                    SEQUENCER_DIRECTION_FORWARD, 60u, 0u, 1u, 0u, 0, false);
+
+        lane_timing(&variation->sequence[3], 16u, SEQUENCER_DIVISION_1_16,
+                    SEQUENCER_DIRECTION_FORWARD, 100u, 4u, 1u, recipe->swing,
+                    recipe->microtiming, true);
+        uint8_t kick_count = (uint8_t)(2u + bank % 2u);
+        static const uint8_t kick_steps[3] = {0u, 8u, 12u};
+        for (uint8_t hit = 0u; hit < kick_count; ++hit) {
+            percussion_step(&variation->percussion[0], kick_steps[hit],
+                            PERCUSSION_STEP_GATE |
+                                (hit == 0u ? PERCUSSION_STEP_ACCENT : 0u),
+                            (uint8_t)(108u - bank * 3u + hit * 2u),
+                            (uint8_t)(36u + local + bank * 2u),
+                            (uint8_t)(72u + bank * 4u),
+                            (uint8_t)(24u + local), (uint8_t)(8u + local));
+        }
+
+        lane_timing(&variation->sequence[4], 16u, SEQUENCER_DIVISION_1_16,
+                    SEQUENCER_DIRECTION_FORWARD, 82u, 5u, 1u,
+                    (uint8_t)(recipe->swing + 2u),
+                    (int16_t)(-recipe->microtiming / 2), true);
+        static const uint8_t noise_steps[2] = {4u, 12u};
+        for (uint8_t hit = 0u; hit < 2u; ++hit) {
+            percussion_step(&variation->percussion[1], noise_steps[hit],
+                            PERCUSSION_STEP_GATE |
+                                (hit == 1u ? PERCUSSION_STEP_ACCENT : 0u),
+                            (uint8_t)(52u + bank * 4u + hit * 5u),
+                            (uint8_t)(70u + local),
+                            (uint8_t)(26u + bank * 5u + hit * 3u),
+                            (uint8_t)(74u + local), (uint8_t)(16u + local));
+        }
+
+        bool metal_enabled = local % 3u == 0u;
+        lane_timing(&variation->sequence[5], 16u, SEQUENCER_DIVISION_1_16,
+                    SEQUENCER_DIRECTION_PINGPONG, 65u, 4u, 1u,
+                    (uint8_t)(recipe->swing / 2u), 0, metal_enabled);
+        if (metal_enabled) {
+            percussion_step(&variation->percussion[2],
+                            (uint8_t)(2u + bank * 4u), PERCUSSION_STEP_GATE,
+                            (uint8_t)(40u + bank * 5u),
+                            (uint8_t)(88u + local), (uint8_t)(20u + local),
+                            (uint8_t)(90u + local), (uint8_t)(12u + local));
+        }
+
+        bool modal_enabled = local % 3u == 1u;
+        lane_timing(&variation->sequence[6], 16u, SEQUENCER_DIVISION_1_16,
+                    SEQUENCER_DIRECTION_FORWARD, 70u, 4u, 1u,
+                    (uint8_t)(recipe->swing + 4u), 0, modal_enabled);
+        if (modal_enabled) {
+            percussion_step(&variation->percussion[3],
+                            (uint8_t)(4u + bank * 3u), PERCUSSION_STEP_GATE,
+                            (uint8_t)(58u + bank * 5u),
+                            (uint8_t)(46u + local * 2u),
+                            (uint8_t)(48u + bank * 6u),
+                            (uint8_t)(48u + local), (uint8_t)(10u + local));
+        }
+    }
+
+    expanded_finalize(scene, local, recipe->seed, false);
+    scene->seed_policy.phrase_bars = (uint8_t)(4u + local % 4u);
+    scene->seed_policy.density = (uint8_t)(16u + local);
+    scene->seed_policy.max_change = 2u;
+    scene->seed_policy.fill = (uint8_t)(8u + local * 2u);
+    scene->seed_policy.note_low = 24u;
+    scene->seed_policy.note_high = 84u;
+    scene->seed_policy.lock_mask = GENERATIVE_LOCK_LANE(0) |
+                                   GENERATIVE_LOCK_LANE(3) |
+                                   GENERATIVE_LOCK_LANE(7);
+}
+
+static scene_result_t build_expanded_scene(uint8_t index, scene_t *out)
+{
+    if (index >= FACTORY_SCENE_AMBIENT_BEGIN &&
+        index < FACTORY_SCENE_IDM_BEGIN) {
+        build_ambient_expanded(out, (uint8_t)(index - FACTORY_SCENE_AMBIENT_BEGIN));
+        return scene_validate(out);
+    }
+    if (index >= FACTORY_SCENE_IDM_BEGIN &&
+        index < FACTORY_SCENE_DUB_BEGIN) {
+        build_idm_expanded(out, (uint8_t)(index - FACTORY_SCENE_IDM_BEGIN));
+        return scene_validate(out);
+    }
+    if (index >= FACTORY_SCENE_DUB_BEGIN && index < FACTORY_SCENE_COUNT) {
+        build_dub_expanded(out, (uint8_t)(index - FACTORY_SCENE_DUB_BEGIN));
+        return scene_validate(out);
+    }
+    return SCENE_ERR_ARGUMENT;
+}
+
 bool factory_scene_valid(uint8_t index)
 {
     return index < FACTORY_SCENE_COUNT;
@@ -776,7 +1929,12 @@ bool factory_scene_valid(uint8_t index)
 
 const char *factory_scene_name(uint8_t index)
 {
-    return factory_scene_valid(index) ? s_names[index] : "";
+    return factory_scene_valid(index) ? s_scenes[index].name : "";
+}
+
+const char *factory_scene_slug(uint8_t index)
+{
+    return factory_scene_valid(index) ? s_scenes[index].slug : "";
 }
 
 scene_result_t factory_scene_build(uint8_t index, scene_t *out)
@@ -798,7 +1956,7 @@ scene_result_t factory_scene_build(uint8_t index, scene_t *out)
         build_falling_orbits(out);
         break;
     default:
-        return SCENE_ERR_ARGUMENT;
+        return build_expanded_scene(index, out);
     }
     return scene_validate(out);
 }

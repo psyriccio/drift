@@ -1,13 +1,14 @@
 # DRIFT release candidate
 
-Status: verification in progress. Automated, offline, CPU-acceptance and S3
-soak gates pass. Physical S3/PCM5102A listening and subjective stereo review
-are still open.
+Status: verification in progress. Firmware 0.25.0 / protocol 23 passes the
+host/browser suites, both embedded builds, objective WAV checks and S3 serial
+screening for all 54 factory scenes. Physical S3/PCM5102A listening, a
+current-catalog long soak and subjective stereo review remain open.
 
 Target: ESP32-S3-DevKitC-1 N16R8 with PCM5102A. ESP32-C3 is a build-only,
 best-effort fallback; dense factory scenes are not guaranteed there.
 
-Firmware: `0.23.0`, control protocol `21`, state schema `19`, Scene schema `1.1`.
+Firmware: `0.25.0`, control protocol `23`, state schema `19`, Scene schema `1.1`.
 
 ## Automated gates
 
@@ -20,9 +21,18 @@ ctest --test-dir build-host --output-on-failure
 node --test tests/web/core.test.mjs
 ```
 
-Result: 25/25 host tests and 35/35 browser tests pass.
+Expanded-catalog result: **25/25 host tests and 35/35 browser tests pass**.
+Factory coverage includes deterministic builds and validation for all 54 scenes,
+unique names and lowercase-hyphenated slugs, reachable enabled-lane events,
+musical fingerprints, distinct A/B/C/D content and full user-slot round trips
+for every factory. Protocol and browser factory load/copy tests accept ID 53 and
+reject 54. Automated browser group coverage checks Original 0..3,
+Ambient / Drone 4..23, IDM 24..43 and Dub 44..53. The block-configuration test
+expects 384 frames / 768 interleaved stereo samples. A performance-macro
+regression proves that `process(384)` equals three successive `process(128)`
+calls and that split 64+64-frame calls preserve the remainder across quanta.
 
-Firmware builds with the pinned PlatformIO/ESP-IDF toolchain:
+Firmware 0.25.0 builds passed with the pinned PlatformIO/ESP-IDF toolchain:
 
 ```powershell
 python -m platformio run -d firmware -e esp32s3
@@ -31,8 +41,8 @@ python -m platformio run -d firmware -e esp32c3
 
 | Target | RAM | Flash |
 |---|---:|---:|
-| ESP32-S3 N16R8 | 62.5% (204752 / 327680) | 51.8% (543021 / 1048576) |
-| ESP32-C3 fallback | 60.3% (197724 / 327680) | 56.5% (592500 / 1048576) |
+| ESP32-S3 N16R8 | 65.8% (215616 / 327680) | 54.8% (574097 / 1048576) |
+| ESP32-C3 fallback | 63.5% (208060 / 327680) | 57.7% (605418 / 1048576) |
 
 ## Factory WAV review
 
@@ -42,41 +52,245 @@ writes a 30-second stereo WAV at 44.1 kHz:
 
 ```powershell
 .\build-host\drift_factory_render.exe build-host\factory-wavs 30
+python tools\release\analyze_factory_wavs.py build-host\factory-wavs
 ```
 
-Outputs:
+All 54 output paths were generated with these lowercase-hyphenated slugs:
 
 - `build-host/factory-wavs/factory-slow-field.wav`
 - `build-host/factory-wavs/factory-shortwave-garden.wav`
 - `build-host/factory-wavs/factory-rust-mechanics.wav`
 - `build-host/factory-wavs/factory-falling-orbits.wav`
+- `build-host/factory-wavs/factory-glass-estuary.wav`
+- `build-host/factory-wavs/factory-low-tide-relay.wav`
+- `build-host/factory-wavs/factory-aerial-ferrofluid.wav`
+- `build-host/factory-wavs/factory-distant-chapel.wav`
+- `build-host/factory-wavs/factory-solar-dust.wav`
+- `build-host/factory-wavs/factory-rain-on-glass.wav`
+- `build-host/factory-wavs/factory-suspended-signal.wav`
+- `build-host/factory-wavs/factory-granite-harmonics.wav`
+- `build-host/factory-wavs/factory-polar-loom.wav`
+- `build-host/factory-wavs/factory-night-reservoir.wav`
+- `build-host/factory-wavs/factory-velvet-meridian.wav`
+- `build-host/factory-wavs/factory-glassine-canopy.wav`
+- `build-host/factory-wavs/factory-subterranean-bloom.wav`
+- `build-host/factory-wavs/factory-cinder-horizon.wav`
+- `build-host/factory-wavs/factory-silent-relay.wav`
+- `build-host/factory-wavs/factory-opaline-drift.wav`
+- `build-host/factory-wavs/factory-winter-sirens.wav`
+- `build-host/factory-wavs/factory-hollow-aurora.wav`
+- `build-host/factory-wavs/factory-memory-bracken.wav`
+- `build-host/factory-wavs/factory-eventide-static.wav`
+- `build-host/factory-wavs/factory-fracture-nursery.wav`
+- `build-host/factory-wavs/factory-copper-polynomial.wav`
+- `build-host/factory-wavs/factory-broken-tessellations.wav`
+- `build-host/factory-wavs/factory-latency-cathedral.wav`
+- `build-host/factory-wavs/factory-glass-cipher.wav`
+- `build-host/factory-wavs/factory-servo-lament.wav`
+- `build-host/factory-wavs/factory-violet-interrupt.wav`
+- `build-host/factory-wavs/factory-asymmetric-bloom.wav`
+- `build-host/factory-wavs/factory-null-pointer-dub.wav`
+- `build-host/factory-wavs/factory-terminal-frost.wav`
+- `build-host/factory-wavs/factory-parallax-servo.wav`
+- `build-host/factory-wavs/factory-iridescent-glitch.wav`
+- `build-host/factory-wavs/factory-fractal-knife.wav`
+- `build-host/factory-wavs/factory-modular-torrent.wav`
+- `build-host/factory-wavs/factory-cobalt-syntax.wav`
+- `build-host/factory-wavs/factory-broken-vector.wav`
+- `build-host/factory-wavs/factory-chrome-labyrinth.wav`
+- `build-host/factory-wavs/factory-phantom-register.wav`
+- `build-host/factory-wavs/factory-pixel-requiem.wav`
+- `build-host/factory-wavs/factory-machine-reverie.wav`
+- `build-host/factory-wavs/factory-blackboard-echo.wav`
+- `build-host/factory-wavs/factory-copper-spring-dub.wav`
+- `build-host/factory-wavs/factory-midnight-version.wav`
+- `build-host/factory-wavs/factory-red-clay-echoes.wav`
+- `build-host/factory-wavs/factory-submarine-skank.wav`
+- `build-host/factory-wavs/factory-velvet-one-drop.wav`
+- `build-host/factory-wavs/factory-static-horizon-dub.wav`
+- `build-host/factory-wavs/factory-thunderclap-tape.wav`
+- `build-host/factory-wavs/factory-ghost-channel.wav`
+- `build-host/factory-wavs/factory-kingston-orbital.wav`
 
-Objective checks on those renders:
+Current final-code 30-second objective checks, measured by running
+`python tools\release\analyze_factory_wavs.py build-host\factory-wavs` on the
+regenerated output:
 
-| Scene | Peak | RMS | DC L/R | Stereo correlation |
+| Scene (ID) | Peak | RMS | DC L/R | Stereo correlation |
 |---|---:|---:|---:|---:|
-| Slow Field | 7127 | 704 | 111 / 159 | 0.907 |
-| Shortwave Garden | 28871 | 2938 | 446 / 446 | -0.232 |
-| Rust Mechanics | 28567 | 4345 | 343 / 343 | 0.928 |
-| Falling Orbits | 11776 | 1607 | 553 / 274 | 0.754 |
+| Slow Field (0) | 4833 | 577.9 | 103.2 / 101.9 | 0.656 |
+| Shortwave Garden (1) | 27239 | 2642.4 | 626.0 / 624.6 | -0.370 |
+| Rust Mechanics (2) | 24364 | 4328.7 | 86.4 / 86.0 | 0.960 |
+| Falling Orbits (3) | 10250 | 1785.5 | 747.1 / 371.1 | 0.645 |
+| Glass Estuary (4) | 2049 | 201.2 | 31.4 / 30.9 | 0.796 |
+| Low Tide Relay (5) | 3082 | 945.8 | 631.1 / 633.7 | -0.697 |
+| Aerial Ferrofluid (6) | 5852 | 1159.1 | 1048.7 / 542.4 | -0.238 |
+| Distant Chapel (7) | 3982 | 1195.3 | 686.0 / 678.7 | -0.406 |
+| Solar Dust (8) | 4902 | 671.6 | 665.1 / 336.9 | 0.414 |
+| Rain on Glass (9) | 769 | 170.2 | 107.2 / 107.8 | -0.756 |
+| Suspended Signal (10) | 8352 | 2113.3 | 635.2 / 613.9 | 0.831 |
+| Granite Harmonics (11) | 1740 | 594.1 | 434.0 / 393.4 | 0.011 |
+| Polar Loom (12) | 17726 | 3332.1 | 704.7 / 702.8 | 0.422 |
+| Night Reservoir (13) | 3683 | 974.0 | 637.2 / 640.1 | -0.702 |
+| Velvet Meridian (14) | 7802 | 1136.3 | 641.7 / 640.1 | 0.607 |
+| Glassine Canopy (15) | 28592 | 5490.2 | 699.3 / 699.6 | 0.452 |
+| Subterranean Bloom (16) | 3457 | 1155.3 | 1050.6 / 1003.1 | 0.406 |
+| Cinder Horizon (17) | 7223 | 1339.0 | 710.6 / 714.7 | -0.573 |
+| Silent Relay (18) | 2289 | 447.4 | 314.4 / 313.3 | 0.771 |
+| Opaline Drift (19) | 27821 | 3225.5 | 654.8 / 657.8 | 0.346 |
+| Winter Sirens (20) | 1707 | 450.4 | 362.9 / 362.0 | -0.282 |
+| Hollow Aurora (21) | 13559 | 1873.4 | 697.4 / 700.1 | 0.143 |
+| Memory Bracken (22) | 20559 | 2596.0 | 488.9 / 167.7 | 0.283 |
+| Eventide Static (23) | 17140 | 2592.6 | 610.9 / 610.4 | 0.470 |
+| Fracture Nursery (24) | 22484 | 3089.0 | 351.9 / -7.3 | 0.992 |
+| Copper Polynomial (25) | 17922 | 2936.0 | 265.6 / 265.9 | 0.929 |
+| Broken Tessellations (26) | 26029 | 3233.1 | -417.2 / -339.5 | 0.977 |
+| Latency Cathedral (27) | 18526 | 3512.1 | 469.6 / 464.6 | 0.794 |
+| Glass Cipher (28) | 21382 | 3199.0 | 187.3 / 187.1 | 0.981 |
+| Servo Lament (29) | 19322 | 2389.6 | 241.4 / 211.6 | 0.970 |
+| Violet Interrupt (30) | 24191 | 4898.7 | 57.6 / -17.6 | 0.960 |
+| Asymmetric Bloom (31) | 16449 | 2630.5 | 323.5 / 324.7 | 0.916 |
+| Null Pointer Dub (32) | 21667 | 2747.0 | 627.5 / 312.0 | 0.885 |
+| Terminal Frost (33) | 26706 | 5514.7 | 235.6 / 235.2 | 0.960 |
+| Parallax Servo (34) | 23952 | 3270.9 | 220.5 / 220.1 | 0.971 |
+| Iridescent Glitch (35) | 25392 | 4764.9 | 107.7 / 108.1 | 0.960 |
+| Fractal Knife (36) | 20347 | 3535.4 | 684.6 / -4.6 | 0.908 |
+| Modular Torrent (37) | 24891 | 4961.6 | 65.0 / 63.2 | 0.956 |
+| Cobalt Syntax (38) | 22935 | 4123.5 | 288.5 / 142.1 | 0.973 |
+| Broken Vector (39) | 22390 | 4190.9 | 177.8 / 178.3 | 0.949 |
+| Chrome Labyrinth (40) | 24027 | 3068.9 | 363.0 / 361.8 | 0.941 |
+| Phantom Register (41) | 27561 | 5154.3 | 70.6 / 71.1 | 0.950 |
+| Pixel Requiem (42) | 28381 | 4289.3 | 916.9 / -6.4 | 0.793 |
+| Machine Reverie (43) | 24464 | 5649.2 | 249.9 / 250.2 | 0.951 |
+| Blackboard Echo (44) | 22217 | 3520.6 | 823.9 / 826.2 | 0.570 |
+| Copper Spring Dub (45) | 21906 | 3237.7 | 1013.6 / 506.5 | 0.864 |
+| Midnight Version (46) | 27989 | 3353.0 | 755.5 / 751.0 | 0.406 |
+| Red Clay Echoes (47) | 21443 | 3688.2 | 1013.5 / 503.5 | 0.888 |
+| Submarine Skank (48) | 28396 | 3786.6 | 849.3 / 853.8 | 0.439 |
+| Velvet One Drop (49) | 21182 | 3882.1 | 1036.2 / 516.2 | 0.874 |
+| Static Horizon Dub (50) | 20653 | 3525.7 | 892.3 / 889.1 | 0.541 |
+| Thunderclap Tape (51) | 23941 | 3788.8 | 1020.8 / 507.9 | 0.830 |
+| Ghost Channel (52) | 19803 | 3660.2 | 838.1 / 836.5 | 0.570 |
+| Kingston Orbital (53) | 25312 | 3924.3 | 1112.4 / 553.4 | 0.754 |
 
-All renders are below full scale, stereo, and free of a hard-clipped sample.
-The negative Shortwave correlation is intentional anti-phase width. These
-measurements do not replace listening.
+All 54 final-code renders in both `build-host/factory-wavs` and
+`build-host/factory-wavs-repeat` are non-silent (RMS > 1), below full scale and
+have zero clipped samples. Each run contains 54 unique payloads, and
+corresponding files form 54 byte-identical pairs. This repeatability claim
+applies only to the two final-code runs; the current PCM/timing is not claimed
+to be byte-identical to renders from older 128-frame-block builds. Negative
+correlations are intentional stereo/anti-phase width. These measurements do not
+replace listening; DC and stereo character still require subjective review.
 
-## S3 soak
+## S3 soak and CPU evidence
 
-Command:
+### Current 0.25.0 S3 serial screening (54 scenes)
+
+Current firmware uses `DRIFT_BLOCK_FRAMES = 384` at 44100 Hz stereo, so one
+I2S/render block is approximately 8.71 ms. Sequencer events retain exact sample
+offsets, while Harmonic performer servicing and performance-macro smoothing
+retain 128-frame control quanta. The measurements below are therefore current
+384-frame-block results, not the historical 128-frame benchmarks.
+
+The final all-54 native-USB serial screening used `settle=1s` and `seconds=3`
+per scene:
+
+```powershell
+python tools/release/measure_factory_serial.py --port COM7 --first 0 --last 53 --settle 1 --seconds 3
+```
+
+**All 54 measurement intervals had zero deadline deltas, zero underruns and zero
+I2S overflows.** CPU estimates were:
+
+| ID | Factory scene | CPU estimate |
+|---:|---|---:|
+| 0 | Slow Field | 29.7% |
+| 1 | Shortwave Garden | 37.1% |
+| 2 | Rust Mechanics | 43.3% |
+| 3 | Falling Orbits | 61.1% |
+| 4 | Glass Estuary | 47.4% |
+| 5 | Low Tide Relay | 55.4% |
+| 6 | Aerial Ferrofluid | 60.0% |
+| 7 | Distant Chapel | 45.2% |
+| 8 | Solar Dust | 58.6% |
+| 9 | Rain on Glass | 57.1% |
+| 10 | Suspended Signal | 57.3% |
+| 11 | Granite Harmonics | 47.5% |
+| 12 | Polar Loom | 58.8% |
+| 13 | Night Reservoir | 55.4% |
+| 14 | Velvet Meridian | 57.6% |
+| 15 | Glassine Canopy | 61.7% |
+| 16 | Subterranean Bloom | 61.0% |
+| 17 | Cinder Horizon | 57.1% |
+| 18 | Silent Relay | 47.2% |
+| 19 | Opaline Drift | 64.8% |
+| 20 | Winter Sirens | 60.2% |
+| 21 | Hollow Aurora | 62.8% |
+| 22 | Memory Bracken | 62.8% |
+| 23 | Eventide Static | 56.1% |
+| 24 | Fracture Nursery | 53.5% |
+| 25 | Copper Polynomial | 58.9% |
+| 26 | Broken Tessellations | 69.2% |
+| 27 | Latency Cathedral | 49.6% |
+| 28 | Glass Cipher | 63.8% |
+| 29 | Servo Lament | 44.5% |
+| 30 | Violet Interrupt | 68.2% |
+| 31 | Asymmetric Bloom | 65.7% |
+| 32 | Null Pointer Dub | 44.5% |
+| 33 | Terminal Frost | 66.5% |
+| 34 | Parallax Servo | 48.8% |
+| 35 | Iridescent Glitch | 65.0% |
+| 36 | Fractal Knife | 60.0% |
+| 37 | Modular Torrent | **70.5%** |
+| 38 | Cobalt Syntax | 55.6% |
+| 39 | Broken Vector | 58.3% |
+| 40 | Chrome Labyrinth | 60.6% |
+| 41 | Phantom Register | 64.4% |
+| 42 | Pixel Requiem | 64.8% |
+| 43 | Machine Reverie | 66.7% |
+| 44 | Blackboard Echo | 52.2% |
+| 45 | Copper Spring Dub | 49.1% |
+| 46 | Midnight Version | 29.3% |
+| 47 | Red Clay Echoes | 44.3% |
+| 48 | Submarine Skank | 51.2% |
+| 49 | Velvet One Drop | 56.8% |
+| 50 | Static Horizon Dub | 41.1% |
+| 51 | Thunderclap Tape | 47.3% |
+| 52 | Ghost Channel | 33.0% |
+| 53 | Kingston Orbital | 49.1% |
+
+The overall range is **29.3-70.5%**, with Modular Torrent (ID 37) worst at
+**70.5%**. These 3-second measurement intervals are intentionally distinct from
+the historical 10-second screening below and do not constitute a long soak.
+
+Additional post-fix scene-switch checks on Falling Orbits (3), Broken
+Tessellations (26), Terminal Frost (33), Modular Torrent (37) and Machine
+Reverie (43) completed their final clean runs with zero post-switch faults. An
+earlier Terminal Frost run recorded a single unrelated immediate miss; it then
+passed three clean repeats. Only the final clean runs are claimed as passing,
+and these short checks do not replace the open long soak. The tracked regression
+driver is:
+
+```powershell
+python tools/release/diagnose_scene_switch.py --cycles 2 --seconds 10 --window 6 --scenes 26 43
+```
+
+### Historical 128-frame baseline soak
+
+All CPU, timing and deadline figures below are historical 128-frame-block
+measurements, not results from the current 384-frame configuration.
+
+Original four-scene baseline command:
 
 ```powershell
 python tools/release/soak_ble.py --minutes 30 --factory 3
 ```
 
-The script loads Falling Orbits over BLE, starts transport, reads STATE once per
-second, sends MIDI note traffic, and reconnects every ten minutes. It checks the
-STATE counters after an eight-second warm-up.
+The script loaded Falling Orbits over BLE, started transport, read STATE once
+per second, sent MIDI note traffic, and reconnected every ten minutes. It
+checked the STATE counters after an eight-second warm-up.
 
-30-minute result:
+Original Falling Orbits 30-minute result (historical 128-frame measurement):
 
 - 1486 state reads, 301 MIDI note cycles, 2 reconnects.
 - Audio clock and beat advanced monotonically; transport stayed playing.
@@ -85,16 +299,41 @@ STATE counters after an eight-second warm-up.
 - Control queue: `0/0/0`.
 - Average CPU: 78.7%. Deadline misses continued during the run (9591 cumulative).
 
-Measured 10-second interval CPU averages for the four factory scenes after
-release tuning: 47%, 67%, 75% and 81% in scene order. Balanced Space remains the
-two-voice release profile; Falling Orbits now ships as Balanced Space rather
-than Wide Harmony. The 70% average target is not met by Rust Mechanics or
-Falling Orbits, but the 81% worst measured factory scene is within the 85%
-ceiling and is accepted for the S3 release.
+### Historical 0.24.0 CPU screening (128-frame blocks, previous 24-scene catalog)
+
+This historical screening over the native USB serial link used 128-frame blocks
+(approximately 2.90 ms), a 1-second settle and a 10-second interval per factory,
+estimated from the state block and render-time counters. It is not current
+54-scene hardware evidence. IDs below are the old 0.24.0 IDs:
+
+| Old IDs | CPU estimates |
+|---|---|
+| 0..3 | 34.2, 59.1, 63.0, 70.5% |
+| 4..13 | 55.4, 64.0, 65.4, 55.3, 71.2, 66.5, 60.9, 54.9, 66.9, 64.2% |
+| 14..23 | 66.6, 73.2, 79.7, 66.4, 76.1, 56.7, 74.4, 73.9, 47.1, 79.9% |
+
+The historical 0.24.0 worst measured factory scenes were **79.9%** at old ID 16
+(Broken Tessellations) and old ID 23 (Terminal Frost), within the then-accepted
+85% ceiling. All 24 historical screening intervals had zero underruns and zero
+I2S queue overflows. Deadline deltas ranged from 0 to 19 per 10-second interval.
+Eight scenes exceeded the 70% average target.
+
+The original four-scene baseline recorded 47%, 67%, 75% and 81% for IDs 0..3
+under different historical 128-frame measurement conditions. Both that baseline
+and the 0.24.0 24-scene screening above remain historical and are not
+like-for-like comparisons with the current 3-second intervals.
+
+A historical 0.24.0 5-minute serial/MIDI soak using 128-frame blocks on old ID
+23 (Terminal Frost, now ID 33) completed with 280 state reads, 55 note cycles,
+monotonic clock, zero underruns, zero new I2S overflows and stable heap (27231
+bytes free, 22152 minimum). It accumulated 791 deadline misses, consistent with
+the original soak. This short serial smoke does not establish 0.25.0 performance
+or replace the current-catalog 30-minute BLE/MIDI release soak, which remains
+pending.
 
 ## Scene and seed gates
 
-Existing host and browser tests prove:
+Original four-scene baseline host and browser tests proved:
 
 - locked-seed generative events are byte-identical on repeat;
 - binary Scenes round-trip every supported field;
@@ -104,18 +343,41 @@ Existing host and browser tests prove:
 - eight NVS slots and the autosave blob preserve complete Scenes and seed
   policy across restart.
 
+Current persistent-edit autosave still debounces by 1.5 seconds. After that
+deadline, `autosave_take_due` refuses to run NVS while the live transport flag is
+set and leaves the save pending while playing; the pending save executes after
+transport **Stop**. A short atomic gate chooses between starting playback and
+claiming an autosave write; Play or Scene recall arriving during a write is
+retried on the next audio block without blocking the audio task. Autosave
+therefore waits for Stop to avoid flash stalls during audible playback. Ordinary
+edits made while transport remains playing are not saved before Stop.
+
+The hardware persistence check loaded factory 44 (Blackboard Echo), played for 2
+seconds, stopped, waited 3 seconds and ran `esptool` `hard_reset`. STATE after
+restart returned `bpm=72` with the playing flag clear. This verifies that the
+Stop-deferred autosave persisted across restart. It is reproducible with:
+
+```powershell
+python tools/release/check_autosave_restart.py
+```
+
 ## Open gates
 
+- 0.25.0 host/browser tests, both firmware builds, all 54 objective WAV checks
+  and all-54 S3 serial screening pass. A long current-catalog BLE/MIDI soak
+  remains pending; the 3-second-per-scene screening and final clean scene-switch
+  runs do not establish long-run stability.
 - Physical S3 plus PCM5102A listening is still required for stereo routing,
-  GPIO0 BOOT feel, power-cycle autostart and Bluetooth range. The C3 build
-  succeeds but is not a release target and is not guaranteed for dense scenes.
+  GPIO0 BOOT feel, power-cycle autostart and Bluetooth range. The current C3
+  build succeeds, but C3 is not a release target and is not guaranteed for dense
+  scenes.
 - Subjective listening has not been signed off: stereo routing, clicks, DC,
-  rumble, resonance, delay/reverb modulation and the factory WAVs need review.
-- The average CPU target of 70% is missed by two dense factory Scenes. This is
-  accepted as the documented S3 worst case at 81%, within the 85% ceiling. Use
-  Slow Field or Shortwave Garden for the lowest load.
-- Deadline misses still occur on Falling Orbits even though no I2S underrun or
-  overflow occurred after warm-up.
+  rumble, resonance, delay/reverb modulation and all 54 factory WAVs need review.
+- The historical 128-frame Falling Orbits soak had deadline misses even though
+  no I2S underrun or overflow occurred after warm-up. Historical 0.24.0
+  128-frame 10-second screening also saw small non-zero deadline deltas on
+  several IDM scenes. Those old results are not current screening evidence, but
+  the current-catalog long soak remains open.
 
 ## Documentation
 

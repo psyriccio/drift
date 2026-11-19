@@ -38,6 +38,7 @@ typedef enum {
 typedef struct {
     uint8_t target[PERFORMANCE_MACRO_COUNT];
     int32_t smoothed_q8[PERFORMANCE_MACRO_COUNT];
+    uint16_t process_remainder;
 } performance_macros_t;
 
 typedef struct {
