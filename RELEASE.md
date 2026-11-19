@@ -18,10 +18,11 @@ From a clean copy of the working tree:
 cmake -S tests/host -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-host
 ctest --test-dir build-host --output-on-failure
-node --test tests/web/core.test.mjs
+npm install
+node --test tests/web/*.test.mjs
 ```
 
-Expanded-catalog result: **25/25 host tests and 35/35 browser tests pass**.
+Expanded-catalog result: **25/25 host tests and 39/39 browser tests pass**.
 Factory coverage includes deterministic builds and validation for all 54 scenes,
 unique names and lowercase-hyphenated slugs, reachable enabled-lane events,
 musical fingerprints, distinct A/B/C/D content and full user-slot round trips

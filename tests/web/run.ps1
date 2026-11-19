@@ -1,2 +1,2 @@
 $ErrorActionPreference = "Stop"
-node --test (Join-Path $PSScriptRoot "core.test.mjs")
+node --test (Join-Path $PSScriptRoot "*.test.mjs")

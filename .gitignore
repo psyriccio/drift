@@ -6,3 +6,4 @@ firmware/sdkconfig.*
 firmware/managed_components/
 build-host/
 .vscode/
+node_modules/

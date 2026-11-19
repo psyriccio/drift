@@ -58,6 +58,26 @@ button.active { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.pending { border-color: var(--accent-2); box-shadow: inset 0 0 0 2px var(--accent-2); }
 #variationButtons button { min-width: 44px; font-weight: 700; }
 .grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr); gap: 18px; }
+[hidden] { display: none !important; }
+.workspace-nav {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: -6px 0 18px;
+}
+.workspace-nav button { min-width: 96px; padding: 10px 14px; font-weight: 650; }
+.workspace-nav button[aria-current="page"] {
+  border-color: var(--accent); background: #14262a; color: #d8fff3;
+}
+.transport-bar {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+  margin-bottom: 18px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: #10151acc; backdrop-filter: blur(8px);
+}
+.transport-bar .transport { margin-bottom: 0; }
+.transport-bar .control { margin-top: 0; flex: 1 1 220px; }
+#workspace-root { display: block; }
+#workspace-root .workspace { margin-bottom: 18px; }
 .panel {
   background: linear-gradient(180deg, #171c21, #111519);
   border: 1px solid var(--line); border-radius: 16px; padding: 18px;
@@ -129,6 +149,18 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     </div>
   </header>
 
+  <nav id="workspace-nav" class="workspace-nav" aria-label="Workspaces">
+    <button type="button" data-workspace="perform" aria-controls="workspace-perform" aria-current="page">Perform</button>
+    <button type="button" data-workspace="sequencer" aria-controls="workspace-sequencer">Sequencer</button>
+    <button type="button" data-workspace="sound" aria-controls="workspace-sound">Sound</button>
+    <button type="button" data-workspace="fx" aria-controls="workspace-fx">FX &amp; Mod</button>
+    <button type="button" data-workspace="scenes" aria-controls="workspace-scenes">Scenes</button>
+    <button type="button" data-workspace="diagnostics" aria-controls="workspace-diagnostics">Diagnostics</button>
+  </nav>
+
+  <section id="transport-bar" class="transport-bar" aria-label="Transport"></section>
+
+  <div id="workspace-root">
   <div class="grid">
     <section class="panel">
       <h2>Perform</h2>
@@ -979,6 +1011,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       <div id="diag" class="diag"></div>
       <p class="hint">Bluetooth notifications are limited to 5 per second. Serial diagnostics are polled every 250 ms. Audio runs on the device and is never paused by a connection change.</p>
     </section>
+  </div>
   </div>
 </main>
 
@@ -5148,6 +5181,99 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     diag: document.getElementById("diag"),
     log: document.getElementById("log"),
   };
+
+  const workspaceSpecs = [
+    { key: "perform", id: "workspace-perform", label: "Perform" },
+    { key: "sequencer", id: "workspace-sequencer", label: "Sequencer" },
+    { key: "sound", id: "workspace-sound", label: "Sound" },
+    { key: "fx", id: "workspace-fx", label: "FX & Mod" },
+    { key: "scenes", id: "workspace-scenes", label: "Scenes" },
+    { key: "diagnostics", id: "workspace-diagnostics", label: "Diagnostics" },
+  ];
+
+  function controlFor(id) {
+    const element = document.getElementById(id);
+    if (!element) {
+      throw new Error(`missing control host ${id}`);
+    }
+    return element.closest(".control") || element;
+  }
+
+  function selectWorkspace(next) {
+    const nav = document.getElementById("workspace-nav");
+    for (const spec of workspaceSpecs) {
+      const workspace = document.getElementById(spec.id);
+      workspace.hidden = spec.key !== next;
+      workspace.inert = spec.key !== next;
+      const button = nav.querySelector(`[data-workspace="${spec.key}"]`);
+      if (spec.key === next) {
+        button.setAttribute("aria-current", "page");
+      } else {
+        button.removeAttribute("aria-current");
+      }
+    }
+  }
+
+  function buildWorkspaceShell() {
+    const nav = document.getElementById("workspace-nav");
+    const root = document.getElementById("workspace-root");
+    const transportBar = document.getElementById("transport-bar");
+    const sections = new Map();
+    for (const spec of workspaceSpecs) {
+      const workspace = document.createElement("section");
+      workspace.id = spec.id;
+      workspace.className = "panel workspace";
+      const heading = document.createElement("h2");
+      heading.textContent = spec.label;
+      workspace.append(heading);
+      root.append(workspace);
+      sections.set(spec.key, workspace);
+    }
+    const moves = {
+      perform: ["macroStatus", "generativeStatus", "noteOut"],
+      sequencer: [
+        "laneEnabled", "lane2Enabled", "texLane1Enabled", "texLane2Enabled",
+        "texStepLabel", "percLanes", "percStepLabel", "rhythmLaneLabel",
+      ],
+      sound: [
+        "textureActivity", "percActivity", "harmonicLevel", "pan", "attack",
+        "osc1Wave", "pwm", "filterMode", "filterEnvAmount", "characterOut",
+        "driftOut", "dissonance", "bend",
+      ],
+      fx: ["delayActivity", "reverbActivity", "modActivity"],
+      scenes: ["sceneStatus"],
+      diagnostics: ["tone", "requestState", "log", "diag"],
+    };
+    const diagnosticsHint = ui.diag.nextElementSibling;
+    for (const [key, ids] of Object.entries(moves)) {
+      const workspace = sections.get(key);
+      for (const id of ids) {
+        workspace.append(controlFor(id));
+      }
+    }
+    const playTransport = ui.play.closest(".transport");
+    transportBar.append(
+      playTransport,
+      controlFor("tempo"),
+      controlFor("level"),
+      controlFor("variationStatus"),
+      controlFor("masterActivity"),
+      ui.panic,
+    );
+    const diagnostics = sections.get("diagnostics");
+    if (diagnosticsHint) {
+      diagnostics.append(diagnosticsHint);
+    }
+    document.querySelector("#workspace-root > .grid").remove();
+    nav.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-workspace]");
+      if (button) {
+        selectWorkspace(button.dataset.workspace);
+      }
+    });
+    selectWorkspace("perform");
+  }
+  buildWorkspaceShell();
 
   function buildFactorySceneOptions() {
     ui.factoryScene.replaceChildren();

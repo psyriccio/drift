@@ -920,7 +920,8 @@ control protocol used by the firmware.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/host/run.ps1
-node --test tests/web/core.test.mjs
+npm install
+node --test tests/web/*.test.mjs
 ```
 
 The current host/browser suite covers:
@@ -1009,12 +1010,15 @@ The current host/browser suite covers:
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
 
-Firmware 0.25.0 / protocol 23 passes 25/25 host tests and 35/35 browser tests.
+Firmware 0.25.0 / protocol 23 passes 25/25 host tests and 39/39 browser tests.
 Protocol and browser factory tests accept ID 53 and reject 54 for both load and
 copy.
 
 The browser tests use a mock control transport and extract the inline
-dependency-free core from `web/index.html`.
+dependency-free core from `web/index.html`. The full-page suite boots the real
+document in happy-dom with a mocked Web Bluetooth transport; happy-dom is a
+test-only development dependency and the served application remains a single
+dependency-free HTML document.
 
 Render deterministic WAV files for listening:
 
