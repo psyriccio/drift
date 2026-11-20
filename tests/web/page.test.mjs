@@ -405,10 +405,10 @@ test("existing controls move once into persistent shell and assigned workspaces"
       macroDensity: "workspace-perform",
       notePads: "workspace-perform",
       laneSteps: "workspace-sequencer",
-      lane2Steps: "workspace-sequencer",
       texLane1Steps: "workspace-sequencer",
       percLanes: "workspace-sequencer",
-      rhythmLane: "workspace-sequencer",
+      laneSelector: "workspace-sequencer",
+      rhythmLaneLabel: "workspace-sequencer",
       texLevel: "workspace-sound",
       percVoices: "workspace-sound",
       harmonicLevel: "workspace-sound",
@@ -1233,6 +1233,50 @@ function openSoundWorkspace(page) {
   return sound;
 }
 
+function openSequencer(page) {
+  page.document.querySelector('[data-workspace="sequencer"]').click();
+  const sequencer = page.document.getElementById("workspace-sequencer");
+  assert.equal(sequencer.hidden, false, "the Sequencer workspace must be reachable");
+  return sequencer;
+}
+
+const LANE_NAMES = ["H1", "T1", "T2", "P1", "P2", "P3", "P4", "H2"];
+
+function laneButton(page, slot) {
+  const button = page.document.querySelector(
+    `#laneSelector button[data-lane="${slot}"]`);
+  assert.ok(button, `lane selector button ${slot} must exist`);
+  return button;
+}
+
+function selectLane(page, slot) {
+  laneButton(page, slot).click();
+}
+
+function controlById(page, id) {
+  const element = page.document.getElementById(id);
+  assert.ok(element, `${id} must exist`);
+  return element;
+}
+
+function laneEditors(page) {
+  return {
+    harmonicGrid: controlById(page, "harmonicGridControl"),
+    harmonicInspector: controlById(page, "harmonicInspectorControl"),
+    textureGrid: controlById(page, "textureLaneControl"),
+    textureInspector: controlById(page, "textureStepControl"),
+    percussionGrid: controlById(page, "percussionLanesControl"),
+    percussionInspector: controlById(page, "percussionStepControl"),
+  };
+}
+
+function stepButton(page, containerSelector, step) {
+  const button = page.document.querySelector(
+    `${containerSelector} button[data-step="${step}"]`);
+  assert.ok(button, `step button ${step} must exist in ${containerSelector}`);
+  return button;
+}
+
 function harmonicGroups(page) {
   const subview = page.document.getElementById("sound-harmonic");
   assert.ok(subview, "the Harmonic subview must exist");
@@ -1305,8 +1349,8 @@ test("Sound provides a Harmonic subview organized along the signal path", async 
         true, `${id} must be a compact envelope knob`);
       assert.equal(controlRoot(page, id).classList.contains("ctl-knob"), true);
     }
-    for (const id of ["laneSteps", "lane2Steps", "texLane1Steps", "rhythmLane",
-      "laneEnabled"]) {
+    for (const id of ["laneSteps", "texLane1Steps", "laneEnabled",
+      "stepNotes"]) {
       assert.equal(page.document.getElementById(id).closest("#workspace-sound"),
         null, `${id} must not be duplicated in the Sound workspace`);
     }
@@ -2754,8 +2798,8 @@ test("Switching voices preserves independent values without touching lane or tra
     assert.equal(page.document.getElementById("percStepLabel").textContent,
       "Lane 3 / step 1",
       "voice switching must not alter the selected step");
-    assert.equal(page.document.getElementById("rhythmLane").value, "0",
-      "voice switching must not alter the Rhythm lane selection");
+    assert.equal(laneButton(page, 5).getAttribute("aria-pressed"), "true",
+      "voice switching must not alter the selected Sequencer lane");
     assert.equal(framesOf(page, page.Core.OP.SET_TRANSPORT).length,
       transportBefore,
       "voice switching must not send transport commands");
@@ -2871,6 +2915,586 @@ test("Transport and metronome operate from the persistent bar without duplicates
     assert.equal(lastFrameOf(page, page.Core.OP.SET_TRANSPORT).payload[0], 1);
     page.document.getElementById("stop").click();
     assert.equal(lastFrameOf(page, page.Core.OP.SET_TRANSPORT).payload[0], 0);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Sequencer lane selector exposes all eight lanes and switches editors", async () => {
+  const page = await loadPage();
+  try {
+    openSequencer(page);
+    const selector = page.document.getElementById("laneSelector");
+    assert.ok(selector, "the unified lane selector must exist");
+    const buttons = [...selector.querySelectorAll("button")];
+    assert.equal(buttons.length, 8, "every lane must be selectable");
+    assert.deepEqual(buttons.map((button) => button.dataset.lane),
+      ["0", "1", "2", "3", "4", "5", "6", "7"]);
+    assert.deepEqual(buttons.map((button) =>
+      button.querySelector(".lane-name").textContent), LANE_NAMES,
+      "lane names must be the stable engine names in slot order");
+    assert.equal(buttons[0].disabled, true,
+      "lane selection must start disabled");
+    await connect(page);
+    emitState(page, {
+      flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
+      laneEnabled: 1, laneLength: 16, laneStep: 2,
+      laneStateEnabled: [1, 0, 0, 0, 0, 0, 0, 1],
+      laneStateLength: [16, 16, 16, 16, 16, 16, 16, 32],
+      laneStateStep: [2, 0, 0, 0, 0, 0, 0, 7],
+      textureLaneEnabled: [1, 0],
+      textureLaneStep: [4, 0],
+      percussionLaneEnabled: [0, 1, 1, 0],
+      percussionLaneStep: [0, 3, 9, 0],
+    });
+    assert.equal(buttons[0].disabled, false);
+    assert.deepEqual(buttons.map((button) =>
+      button.querySelector(".lane-summary").textContent), [
+      "active · 3/16", "active · 5/16", "off · 1/16", "off · 1/16",
+      "active · 4/16", "active · 10/16", "off · 1/16", "active · 8/32",
+    ], "each lane must summarize enabled state, activity and position");
+    assert.equal(laneButton(page, 0).getAttribute("aria-pressed"), "true");
+    const editors = laneEditors(page);
+    const framesBefore = page.bluetooth.frames.length;
+    const expectedVisible = {
+      0: ["harmonicGrid", "harmonicInspector"],
+      1: ["textureGrid", "textureInspector"],
+      2: ["textureGrid", "textureInspector"],
+      3: ["percussionGrid", "percussionInspector"],
+      6: ["percussionGrid", "percussionInspector"],
+      7: ["harmonicGrid", "harmonicInspector"],
+    };
+    for (const [slot, visibleKeys] of Object.entries(expectedVisible)) {
+      selectLane(page, Number(slot));
+      for (const button of buttons) {
+        assert.equal(button.getAttribute("aria-pressed"),
+          String(Number(button.dataset.lane) === Number(slot)),
+          `slot ${slot} must be the only pressed lane`);
+      }
+      for (const [key, editor] of Object.entries(editors)) {
+        const expected = visibleKeys.includes(key);
+        assert.equal(editor.hidden, !expected,
+          `${key} visibility must follow lane ${slot}`);
+        assert.equal(editor.inert, !expected,
+          `${key} must be inert unless it is the selected lane's editor`);
+      }
+      assert.equal(page.document.getElementById("rhythmControl").hidden,
+        false, "the Rhythm editor must stay available for every lane");
+      assert.equal(page.document.getElementById("laneSelectionName")
+        .textContent, LANE_NAMES[Number(slot)]);
+    }
+    assert.equal(page.bluetooth.frames.length, framesBefore,
+      "lane selection must be protocol silent");
+    const hiddenToggle = page.document.getElementById("texStepGate");
+    hiddenToggle.focus();
+    assert.notEqual(page.document.activeElement, hiddenToggle,
+      "a hidden lane's controls must not receive focus");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Common lane shell edits the selected lane through existing wire operations", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    const enabled = page.document.getElementById("laneEnabled");
+    const length = page.document.getElementById("laneLength");
+    const division = page.document.getElementById("laneDivision");
+    const direction = page.document.getElementById("laneDirection");
+    const position = page.document.getElementById("lanePosition");
+    const laneParam = (slot, field) => page.Core.laneParam(slot, field);
+    enabled.checked = true;
+    enabled.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, laneParam(0, page.Core.LANE.ENABLED)),
+      { param: laneParam(0, page.Core.LANE.ENABLED), value: 1 });
+    setValue(page, length, "24");
+    assert.deepEqual(lastParam(page, laneParam(0, page.Core.LANE.LENGTH)),
+      { param: laneParam(0, page.Core.LANE.LENGTH), value: 24 });
+    setValue(page, division, "3");
+    assert.deepEqual(lastParam(page, laneParam(0, page.Core.LANE.DIVISION)),
+      { param: laneParam(0, page.Core.LANE.DIVISION), value: 3 });
+    setValue(page, direction, "2");
+    assert.deepEqual(lastParam(page, laneParam(0, page.Core.LANE.DIRECTION)),
+      { param: laneParam(0, page.Core.LANE.DIRECTION), value: 2 });
+    selectLane(page, 7);
+    setValue(page, length, "48");
+    assert.deepEqual(lastParam(page, laneParam(7, page.Core.LANE.LENGTH)),
+      { param: laneParam(7, page.Core.LANE.LENGTH), value: 48 },
+      "the shared shell must edit Harmonic lane 7 for H2");
+    enabled.checked = true;
+    enabled.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, laneParam(7, page.Core.LANE.ENABLED)),
+      { param: laneParam(7, page.Core.LANE.ENABLED), value: 1 });
+    selectLane(page, 1);
+    enabled.checked = true;
+    enabled.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(
+      lastParam(page, page.Core.textureLaneParam(0, page.Core.LANE.ENABLED)),
+      { param: page.Core.textureLaneParam(0, page.Core.LANE.ENABLED), value: 1 },
+      "the shell must edit texture lane 0 through its own wire params");
+    setValue(page, length, "32");
+    assert.deepEqual(
+      lastParam(page, page.Core.textureLaneParam(0, page.Core.LANE.LENGTH)),
+      { param: page.Core.textureLaneParam(0, page.Core.LANE.LENGTH), value: 32 });
+    selectLane(page, 4);
+    enabled.checked = true;
+    enabled.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(
+      lastParam(page, page.Core.percussionLaneParam(1, page.Core.LANE.ENABLED)),
+      { param: page.Core.percussionLaneParam(1, page.Core.LANE.ENABLED),
+        value: 1 },
+      "the shell must edit percussion lane 1 through its own wire params");
+    setValue(page, division, "2");
+    assert.deepEqual(
+      lastParam(page, page.Core.percussionLaneParam(1, page.Core.LANE.DIVISION)),
+      { param: page.Core.percussionLaneParam(1, page.Core.LANE.DIVISION),
+        value: 2 });
+    emitState(page, { laneStep: 4, laneLength: 24 });
+    selectLane(page, 0);
+    assert.equal(position.textContent, "5 / 24",
+      "the shell must show the selected lane's playback position");
+    emitState(page, {
+      laneStateStep: [0, 0, 0, 0, 0, 0, 0, 9],
+      laneStateLength: [16, 16, 16, 16, 16, 16, 16, 48],
+    });
+    selectLane(page, 7);
+    assert.equal(position.textContent, "10 / 48");
+    emitState(page, { textureLaneStep: [2, 6] });
+    selectLane(page, 1);
+    assert.equal(position.textContent, "3 / 16");
+    selectLane(page, 2);
+    assert.equal(position.textContent, "7 / 16");
+    emitState(page, { percussionLaneStep: [1, 0, 0, 5] });
+    selectLane(page, 3);
+    assert.equal(position.textContent, "2 / 16");
+    selectLane(page, 6);
+    assert.equal(position.textContent, "6 / 16");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("H1 and H2 share one Harmonic grid and chord inspector with wire identity", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    const grid = page.document.getElementById("laneSteps");
+    assert.equal(grid.querySelectorAll("button").length, 16);
+    const notePadsIn = () => [...page.document.getElementById("stepNotes")
+      .querySelectorAll("button")];
+    stepButton(page, "#laneSteps", 4).click();
+    let pads = notePadsIn();
+    assert.equal(pads.length, 12);
+    pads[4].click();
+    let frame = lastFrameOf(page, page.Core.OP.SET_LANE_STEPS);
+    assert.equal(frame.payload[0], 0, "H1 edits must target wire lane 0");
+    assert.equal(frame.payload[1], 4);
+    assert.equal(frame.payload[2], 1);
+    pads[0].click();
+    assert.ok(stepButton(page, "#laneSteps", 4).textContent.includes(
+      `${page.Core.noteName(48)} ${page.Core.noteName(52)}`),
+      "chord notes must stay sorted");
+    pads[0].click();
+    assert.equal(stepButton(page, "#laneSteps", 4).textContent.includes(
+      page.Core.noteName(48)), false,
+      "toggling a note twice must remove it");
+    pads = notePadsIn();
+    pads[0].click();
+    pads[2].click();
+    pads[5].click();
+    pads = notePadsIn();
+    for (const index of [1, 3, 6, 7, 8, 9, 10, 11]) {
+      assert.equal(pads[index].disabled, true,
+        "a fifth chord note must be refused");
+    }
+    setValue(page, page.document.getElementById("stepVelocity"), "88");
+    frame = lastFrameOf(page, page.Core.OP.SET_LANE_STEPS);
+    assert.equal(frame.payload[0], 0,
+      "velocity edits must keep targeting the selected Harmonic lane");
+    page.document.getElementById("stepAudition").click();
+    const noteOn = framesOf(page, page.Core.OP.NOTE_ON)
+      .slice(-4).map((noteFrame) => [...noteFrame.payload]);
+    assert.deepEqual(noteOn, [[48, 88], [50, 88], [52, 88], [53, 88]],
+      "audition must play the whole chord at the step velocity");
+    await sleep(400);
+    const noteOff = framesOf(page, page.Core.OP.NOTE_OFF)
+      .slice(-4).map((noteFrame) => [...noteFrame.payload]);
+    assert.deepEqual(noteOff, [[48], [50], [52], [53]],
+      "audition must release the chord");
+    page.document.getElementById("stepClear").click();
+    assert.equal(stepButton(page, "#laneSteps", 4)
+      .classList.contains("has-notes"), false,
+      "a cleared step must become a rest");
+    assert.equal(page.document.getElementById("stepAudition")
+      .textContent, "Audition step");
+    selectLane(page, 7);
+    stepButton(page, "#laneSteps", 1).click();
+    pads = notePadsIn();
+    pads[7].click();
+    frame = lastFrameOf(page, page.Core.OP.SET_LANE_STEPS);
+    assert.equal(frame.payload[0], page.Core.LANE_HARMONIC_SECOND,
+      "H2 edits must target wire lane 7");
+    assert.equal(frame.payload[1], 1);
+    selectLane(page, 0);
+    setValue(page, page.document.getElementById("stepOctave"), "4");
+    stepButton(page, "#laneSteps", 2).click();
+    pads = notePadsIn();
+    assert.equal(pads[0].textContent, "C4",
+      "the octave control must retune the inspector pads");
+    pads[0].click();
+    page.document.getElementById("stepAudition").click();
+    const octaveOn = [...lastFrameOf(page, page.Core.OP.NOTE_ON).payload];
+    assert.deepEqual(octaveOn, [60, 100],
+      "the octave shift must reach the auditioned note");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Selected steps are retained per lane without touching transport or variations", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {
+      flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
+      variationActive: 1,
+    });
+    openSequencer(page);
+    stepButton(page, "#laneSteps", 3).click();
+    selectLane(page, 7);
+    stepButton(page, "#laneSteps", 1).click();
+    assert.equal(page.document.getElementById("stepIndex").value, "1");
+    assert.equal(page.document.getElementById("rhythmLaneLabel").textContent,
+      "H2", "the Rhythm editor must follow the selected lane");
+    const framesBefore = page.bluetooth.frames.length;
+    selectLane(page, 0);
+    assert.equal(page.document.getElementById("stepIndex").value, "3",
+      "H1 must retain its own selected step");
+    assert.ok(stepButton(page, "#laneSteps", 3)
+      .classList.contains("current"));
+    selectLane(page, 7);
+    assert.equal(page.document.getElementById("stepIndex").value, "1",
+      "H2 must retain its own selected step");
+    assert.equal(page.bluetooth.frames.length, framesBefore,
+      "lane switching must not send any device command");
+    assert.equal(page.document.getElementById("play")
+      .classList.contains("active"), true,
+      "lane switching must not stop playback");
+    assert.equal(variationButton(page, 1).dataset.state, "active",
+      "lane switching must not alter the active variation");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Rhythm follows the selected lane with no independent selector", async () => {
+  const page = await loadPage();
+  try {
+    assert.equal(page.document.getElementById("rhythmLane"), null,
+      "the independent Rhythm lane selector must be removed");
+    await connect(page);
+    emitState(page, {
+      laneProbability: [100, 90, 80, 70, 60, 50, 40, 30],
+      laneVelocityVariation: [0, 10, 20, 30, 40, 50, 60, 70],
+      laneRatchet: [1, 2, 3, 4, 5, 6, 7, 8],
+      laneSwing: [0, 5, 10, 15, 20, 25, 30, 35],
+      laneMicrotiming: [0, -10, 20, -30, 40, -50, 60, -70],
+      laneSeed: [1, 2, 3, 4, 5, 6, 7, 8],
+    });
+    openSequencer(page);
+    selectLane(page, 5);
+    assert.equal(page.document.getElementById("rhythmLaneLabel").textContent,
+      "P3");
+    assert.equal(page.document.getElementById("rhythmProbability").value,
+      "50", "Rhythm values must bind to the selected lane");
+    assert.equal(page.document.getElementById("rhythmMicrotiming").value,
+      "-50", "signed microtiming must survive the lane binding");
+    const param = (field) => page.Core.laneParam(5, field);
+    setValue(page, page.document.getElementById("rhythmProbability"), "37");
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.PROBABILITY)),
+      { param: param(page.Core.LANE.PROBABILITY), value: 37 });
+    setValue(page, page.document.getElementById("rhythmVelocityVariation"),
+      "12");
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.VELOCITY_VARIATION)),
+      { param: param(page.Core.LANE.VELOCITY_VARIATION), value: 12 });
+    setValue(page, page.document.getElementById("rhythmRatchet"), "3");
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.RATCHET)),
+      { param: param(page.Core.LANE.RATCHET), value: 3 });
+    setValue(page, page.document.getElementById("rhythmSwing"), "22");
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.SWING)),
+      { param: param(page.Core.LANE.SWING), value: 22 });
+    setValue(page, page.document.getElementById("rhythmMicrotiming"), "-40");
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.MICROTIMING)),
+      { param: param(page.Core.LANE.MICROTIMING), value: -40 },
+      "signed microtiming must keep its sign on the wire");
+    setValue(page, page.document.getElementById("rhythmSeed"), "123456");
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.SEED)),
+      { param: param(page.Core.LANE.SEED), value: 123456 });
+    page.document.getElementById("rhythmSeedRandomize").click();
+    const seedFrame = lastParam(page, param(page.Core.LANE.SEED));
+    assert.ok((seedFrame.value >>> 0) <= 0xffffffff,
+      "a randomized rhythm seed must stay inside the 32-bit range");
+    selectLane(page, 0);
+    assert.equal(page.document.getElementById("rhythmLaneLabel").textContent,
+      "H1");
+    assert.equal(page.document.getElementById("rhythmProbability").value,
+      "100", "switching lanes must rebind the Rhythm values");
+    assert.equal(page.document.getElementById("rhythmMicrotiming").value,
+      "0");
+    selectLane(page, 4);
+    assert.equal(page.document.getElementById("rhythmProbability").value,
+      "60");
+    setValue(page, page.document.getElementById("rhythmProbability"), "55");
+    assert.deepEqual(
+      lastParam(page, page.Core.laneParam(4, page.Core.LANE.PROBABILITY)),
+      { param: page.Core.laneParam(4, page.Core.LANE.PROBABILITY),
+        value: 55 },
+      "Rhythm edits must target the newly selected lane");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Euclidean controls remain complete inside a progressive-disclosure group", async () => {
+  const page = await loadPage();
+  try {
+    const details = page.document.getElementById("rhythmEuclid");
+    assert.equal(details.tagName, "DETAILS",
+      "the Euclidean group must be a disclosure");
+    for (const id of ["rhythmEuclidEnabled", "rhythmEuclidSteps",
+      "rhythmEuclidPulses", "rhythmEuclidRotation", "rhythmEuclidApply"]) {
+      const element = page.document.getElementById(id);
+      assert.ok(element, `${id} must remain present`);
+      assert.equal(element.closest("#rhythmEuclid") !== null, true,
+        `${id} must live in the Euclidean disclosure`);
+    }
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    selectLane(page, 2);
+    details.open = true;
+    setValue(page, page.document.getElementById("rhythmEuclidSteps"), "16");
+    setValue(page, page.document.getElementById("rhythmEuclidPulses"), "5");
+    setValue(page, page.document.getElementById("rhythmEuclidRotation"), "2");
+    page.document.getElementById("rhythmEuclidApply").click();
+    const mask = page.Core.euclideanMask(16, 5, 2);
+    const low = Number(mask & 0xffffffffn) | 0;
+    const high = Number((mask >> 32n) & 0xffffffffn) | 0;
+    const param = (field) => page.Core.laneParam(2, field);
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.EUCLID_ENABLED)),
+      { param: param(page.Core.LANE.EUCLID_ENABLED), value: 1 },
+      "applying a mask must enable Euclid for the selected lane");
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.EUCLID_MASK_LO)),
+      { param: param(page.Core.LANE.EUCLID_MASK_LO), value: low });
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.EUCLID_MASK_HI)),
+      { param: param(page.Core.LANE.EUCLID_MASK_HI), value: high });
+    assert.equal(page.document.getElementById("rhythmEuclidEnabled").checked,
+      true);
+    page.document.getElementById("rhythmEuclidEnabled").checked = false;
+    page.document.getElementById("rhythmEuclidEnabled")
+      .dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, param(page.Core.LANE.EUCLID_ENABLED)),
+      { param: param(page.Core.LANE.EUCLID_ENABLED), value: 0 });
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Patterns longer than sixteen steps use deliberate 16-step pages", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { laneLength: 64 });
+    openSequencer(page);
+    const grid = page.document.getElementById("laneSteps");
+    assert.equal(grid.querySelectorAll("button").length, 16,
+      "a page must show sixteen steps");
+    const pager = page.document.getElementById("lanePager");
+    assert.equal(pager.hidden, false,
+      "a 64-step pattern must offer deliberate pages");
+    assert.equal(page.document.getElementById("lanePageOut").textContent,
+      "Page 1 / 4");
+    assert.equal(page.document.getElementById("lanePagePrev").disabled, true);
+    page.document.getElementById("lanePageNext").click();
+    assert.equal([...grid.querySelectorAll("button")][0].dataset.step, "16",
+      "the next page must start at step 17");
+    assert.equal(page.document.getElementById("lanePageOut").textContent,
+      "Page 2 / 4");
+    assert.equal(page.document.getElementById("stepIndex")
+      .querySelectorAll("option").length, 64,
+      "every step must stay reachable from the step select");
+    setValue(page, page.document.getElementById("stepIndex"), "60");
+    assert.equal([...grid.querySelectorAll("button")][0].dataset.step, "48",
+      "selecting a step must reveal its page");
+    assert.equal(page.document.getElementById("stepIndex").value, "60");
+    assert.ok(stepButton(page, "#laneSteps", 60)
+      .classList.contains("current"));
+    assert.equal(grid.querySelectorAll("button").length, 16);
+    emitState(page, { laneLength: 16 });
+    assert.equal(pager.hidden, true,
+      "a 16-step pattern must not show paging controls");
+    emitState(page, { textureLaneLength: [64, 16] });
+    selectLane(page, 1);
+    assert.equal(page.document.getElementById("texPager").hidden, false);
+    assert.equal(page.document.getElementById("texLane1Steps")
+      .querySelectorAll("button").length, 16);
+    page.document.getElementById("texPageNext").click();
+    assert.equal([...page.document.getElementById("texLane1Steps")
+      .querySelectorAll("button")][0].dataset.step, "16");
+    selectLane(page, 2);
+    assert.equal(page.document.getElementById("texPager").hidden, true);
+    emitState(page, { percussionLaneLength: [64, 16, 16, 16] });
+    selectLane(page, 3);
+    assert.equal(page.document.getElementById("percPager").hidden, false);
+    assert.equal(page.document.querySelector(
+      "#percLanes [data-lane='0'] .step-grid")
+      .querySelectorAll("button").length, 16);
+    selectLane(page, 4);
+    assert.equal(page.document.getElementById("percPager").hidden, true);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Clear lane is separated from routine edits and requires confirmation", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    const clear = page.document.getElementById("laneClear");
+    assert.notEqual(clear.closest(".inline"),
+      page.document.getElementById("laneEnabled").closest(".inline"),
+      "Clear lane must be separated from the routine lane edits");
+    clear.click();
+    assert.equal(framesOf(page, page.Core.OP.CLEAR_LANE).length, 0,
+      "the first press must not clear anything");
+    assert.equal(clear.textContent, "Confirm clear lane",
+      "the first press must ask for confirmation");
+    clear.click();
+    assert.equal(lastFrameOf(page, page.Core.OP.CLEAR_LANE).payload[0], 0,
+      "confirming must clear the selected Harmonic lane 0");
+    assert.equal(clear.textContent, "Clear lane");
+    selectLane(page, 7);
+    clear.click();
+    selectLane(page, 0);
+    assert.equal(clear.textContent, "Clear lane",
+      "switching lanes must disarm a pending clear");
+    clear.click();
+    assert.equal(framesOf(page, page.Core.OP.CLEAR_LANE).length, 1,
+      "a disarmed button must ask again before clearing");
+    selectLane(page, 2);
+    clear.click();
+    clear.click();
+    assert.equal(lastFrameOf(page, page.Core.OP.CLEAR_TEXTURE_LANE)
+      .payload[0], 1,
+      "clearing T2 must use the texture lane clear operation");
+    selectLane(page, 6);
+    clear.click();
+    clear.click();
+    assert.equal(lastFrameOf(page, page.Core.OP.CLEAR_PERCUSSION_LANE)
+      .payload[0], 3,
+      "clearing P4 must use the percussion lane clear operation");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Variation changes reload lane data and edits never target a stale lane", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    selectLane(page, 7);
+    const laneRequestsBefore = framesOf(page, page.Core.OP.GET_LANE).length;
+    const textureRequestsBefore =
+      framesOf(page, page.Core.OP.GET_TEXTURE_LANE).length;
+    const percussionRequestsBefore =
+      framesOf(page, page.Core.OP.GET_PERCUSSION_LANE).length;
+    emitState(page, { variationActive: 1 });
+    assert.ok(framesOf(page, page.Core.OP.GET_LANE).length >
+      laneRequestsBefore,
+      "a variation change must reload the Harmonic lane data");
+    assert.ok(framesOf(page, page.Core.OP.GET_TEXTURE_LANE).length >
+      textureRequestsBefore,
+      "a variation change must reload the Texture lane data");
+    assert.ok(framesOf(page, page.Core.OP.GET_PERCUSSION_LANE).length >
+      percussionRequestsBefore,
+      "a variation change must reload the Percussion lane data");
+    stepButton(page, "#laneSteps", 0).click();
+    const pad = [...page.document.getElementById("stepNotes")
+      .querySelectorAll("button")][0];
+    pad.click();
+    assert.equal(lastFrameOf(page, page.Core.OP.SET_LANE_STEPS).payload[0],
+      page.Core.LANE_HARMONIC_SECOND,
+      "H2 edits must keep targeting lane 7 after the reload");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Texture and Percussion editors follow the selected lane", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    selectLane(page, 2);
+    assert.equal(page.document.getElementById("texStepLane").value, "1");
+    assert.equal(page.document.getElementById("texStepLabel").textContent,
+      "Lane 2 / step 1");
+    stepButton(page, "#texLane2Steps", 3).click();
+    page.document.getElementById("texStepGate").checked = true;
+    page.document.getElementById("texStepGate")
+      .dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    let frame = lastFrameOf(page, page.Core.OP.SET_TEXTURE_STEPS);
+    assert.equal(frame.payload[0], 1,
+      "T2 step edits must target texture lane 1");
+    assert.equal(frame.payload[1], 3);
+    selectLane(page, 1);
+    assert.equal(page.document.getElementById("texStepIndex").value, "0",
+      "T1 must retain its own selected step");
+    stepButton(page, "#texLane1Steps", 5).click();
+    assert.equal(page.document.getElementById("texStepIndex").value, "5");
+    selectLane(page, 2);
+    assert.equal(page.document.getElementById("texStepIndex").value, "3",
+      "T2 must retain its own selected step");
+    selectLane(page, 3);
+    assert.equal(page.document.getElementById("percStepLane").value, "0");
+    assert.equal(page.document.getElementById("percStepLabel").textContent,
+      "Lane 1 / step 1");
+    stepButton(page, "#percLanes [data-lane='0'] .step-grid", 2).click();
+    page.document.getElementById("percStepGate").checked = true;
+    page.document.getElementById("percStepGate")
+      .dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
+    assert.equal(frame.payload[0], 0,
+      "P1 step edits must target percussion lane 0");
+    assert.equal(frame.payload[1], 2);
+    setValue(page, page.document.getElementById("percStepLane"), "3");
+    assert.equal(laneButton(page, 6).getAttribute("aria-pressed"), "true",
+      "the Percussion lane select must drive the unified selection");
+    assert.equal(page.document.getElementById("rhythmLaneLabel").textContent,
+      "P4");
+    selectLane(page, 1);
+    assert.equal(page.document.getElementById("texStepLane").value, "0",
+      "the Texture lane select must follow the unified selection");
     assert.deepEqual(readConsoleErrors(page), []);
   } finally {
     await page.close();

@@ -233,6 +233,21 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
 }
 #percVoiceSelector button .voice-activity { color: var(--muted); }
 #percVoiceSelector button.active .voice-activity { color: var(--good); font-weight: 600; }
+#laneSelector button {
+  min-width: 86px; padding: 10px 12px; text-align: left;
+  display: inline-flex; gap: 8px; align-items: baseline;
+}
+#laneSelector button[aria-pressed="true"] {
+  border-color: var(--accent); background: #14262a; color: #d8fff3;
+}
+#laneSelector button .lane-summary {
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#laneSelector button[aria-pressed="true"] .lane-summary { color: #9fe8d3; }
+.lane-danger { margin-top: 10px; }
+.lane-danger button.armed {
+  outline: 2px solid var(--bad); outline-offset: 1px;
+}
 @media (max-width: 860px) {
   .grid { grid-template-columns: 1fr; }
   .brand h1 { font-size: 34px; }
@@ -417,7 +432,16 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
 
       <div class="control">
         <div class="control-head">
-          <label>Harmonic sequencer lane</label>
+          <label>Lane selector</label>
+          <output id="laneSelectionName">H1</output>
+        </div>
+        <div class="inline" id="laneSelector"></div>
+        <p class="hint">One lane at a time across the eight-lane instrument: Harmonic H1 and H2, Texture T1 and T2, Percussion P1 to P4. Each button summarizes whether the lane is enabled, whether it is active during playback and its current step. Selecting a lane only changes the editor view; transport, variations and the connection are untouched.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Lane</label>
           <output id="lanePosition">1 / 16</output>
         </div>
         <div class="inline">
@@ -443,8 +467,32 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
             </select>
           </label>
         </div>
-        <div id="laneSteps" class="step-grid" style="margin-top:10px"></div>
-        <div class="inline" style="margin-top:8px">
+        <div class="inline lane-danger">
+          <button id="laneClear" class="danger" disabled>Clear lane</button>
+        </div>
+        <p class="hint">These settings edit the selected lane only. Clear lane is destructive and deliberately separate from routine edits: the first press asks for confirmation, and a second press within a few seconds clears the lane.</p>
+      </div>
+
+      <div class="control" id="harmonicGridControl">
+        <div class="control-head">
+          <label>Harmonic step grid</label>
+          <output id="harmonicLaneName">H1</output>
+        </div>
+        <div id="laneSteps" class="step-grid"></div>
+        <div class="inline" id="lanePager" hidden>
+          <button id="lanePagePrev" type="button" disabled>&#x2039; Prev page</button>
+          <output id="lanePageOut">Page 1 / 1</output>
+          <button id="lanePageNext" type="button" disabled>Next page &#x203A;</button>
+        </div>
+        <p class="hint">Patterns longer than sixteen steps are shown as deliberate sixteen-step pages, so long patterns never widen the page.</p>
+      </div>
+
+      <div class="control" id="harmonicInspectorControl">
+        <div class="control-head">
+          <label>Harmonic step inspector</label>
+          <output id="stepLabel">H1 / step 1</output>
+        </div>
+        <div class="inline">
           <label class="toggle">Step
             <select id="stepIndex" disabled></select>
           </label>
@@ -464,63 +512,8 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         <div class="inline" style="margin-top:8px">
           <button id="stepClear" disabled>Clear step</button>
           <button id="stepAudition" disabled>Audition step</button>
-          <button id="laneClear" class="danger" disabled>Clear lane</button>
         </div>
-        <p class="hint">Click a step, then toggle up to four notes for a chord. Empty steps are rests. Playback follows the global transport and the current Harmonic field.</p>
-      </div>
-
-      <div class="control">
-        <div class="control-head">
-          <label>Harmonic lane 2</label>
-          <output id="lane2Position">1 / 16</output>
-        </div>
-        <div class="inline">
-          <label class="toggle"><input id="lane2Enabled" type="checkbox" disabled> Enabled</label>
-          <label class="toggle">Length <input id="lane2Length" type="number" min="1" max="64" step="1" value="16" disabled></label>
-          <label class="toggle">Division
-            <select id="lane2Division" disabled>
-              <option value="0">1/1</option>
-              <option value="1">1/2</option>
-              <option value="2">1/4</option>
-              <option value="3">1/8</option>
-              <option value="4">1/8T</option>
-              <option value="5" selected>1/16</option>
-              <option value="6">1/16T</option>
-              <option value="7">1/32</option>
-            </select>
-          </label>
-          <label class="toggle">Direction
-            <select id="lane2Direction" disabled>
-              <option value="0" selected>Forward</option>
-              <option value="1">Reverse</option>
-              <option value="2">Ping-pong</option>
-            </select>
-          </label>
-        </div>
-        <div id="lane2Steps" class="step-grid" style="margin-top:10px"></div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Step
-            <select id="lane2StepIndex" disabled></select>
-          </label>
-          <label class="toggle">Octave
-            <select id="lane2StepOctave" disabled>
-              <option value="2">2</option>
-              <option value="3" selected>3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-            </select>
-          </label>
-          <label class="toggle">Velocity
-            <input id="lane2StepVelocity" type="number" min="1" max="127" step="1" value="100" disabled>
-          </label>
-        </div>
-        <div id="lane2StepNotes" class="note-pads" style="margin-top:8px"></div>
-        <div class="inline" style="margin-top:8px">
-          <button id="lane2StepClear" disabled>Clear step</button>
-          <button id="lane2StepAudition" disabled>Audition step</button>
-          <button id="lane2Clear" class="danger" disabled>Clear lane</button>
-        </div>
-        <p class="hint">The second Harmonic lane uses global lane slot 7 and shares the Harmonic voice allocator with lane 1. Its base steps remain independent of lane 1.</p>
+        <p class="hint">Click a step, then toggle up to four notes for a chord; notes are sorted and duplicates collapse. Empty steps are rests, and Clear step empties only the selected step. Audition plays the chord at the step velocity.</p>
       </div>
 
       <div class="control sound-subview" id="sound-texture">
@@ -599,71 +592,22 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         </div>
       </div>
 
-      <div class="control">
+      <div class="control" id="textureLaneControl">
         <div class="control-head">
-          <label>Texture lane 1</label>
-          <output id="texLane1Position">1 / 16</output>
+          <label>Texture step grid</label>
+          <output id="textureLaneName">T1</output>
         </div>
-        <div class="inline">
-          <label class="toggle"><input id="texLane1Enabled" type="checkbox" checked disabled> Enabled</label>
-          <label class="toggle">Length <input id="texLane1Length" type="number" min="1" max="64" step="1" value="16" disabled></label>
-          <label class="toggle">Division
-            <select id="texLane1Division" disabled>
-              <option value="0">1/1</option>
-              <option value="1">1/2</option>
-              <option value="2">1/4</option>
-              <option value="3">1/8</option>
-              <option value="4">1/8T</option>
-              <option value="5" selected>1/16</option>
-              <option value="6">1/16T</option>
-              <option value="7">1/32</option>
-            </select>
-          </label>
-          <label class="toggle">Direction
-            <select id="texLane1Direction" disabled>
-              <option value="0" selected>Forward</option>
-              <option value="1">Reverse</option>
-              <option value="2">Ping-pong</option>
-            </select>
-          </label>
-          <button id="texLane1Clear" class="danger" disabled>Clear lane</button>
+        <div id="texLane1Steps" class="step-grid"></div>
+        <div id="texLane2Steps" class="step-grid" hidden></div>
+        <div class="inline" id="texPager" hidden>
+          <button id="texPagePrev" type="button" disabled>&#x2039; Prev page</button>
+          <output id="texPageOut">Page 1 / 1</output>
+          <button id="texPageNext" type="button" disabled>Next page &#x203A;</button>
         </div>
-        <div id="texLane1Steps" class="step-grid" style="margin-top:10px"></div>
+        <p class="hint">The selected Texture lane's steps; patterns longer than sixteen steps are paged the same way as the Harmonic grid.</p>
       </div>
 
-      <div class="control">
-        <div class="control-head">
-          <label>Texture lane 2</label>
-          <output id="texLane2Position">1 / 16</output>
-        </div>
-        <div class="inline">
-          <label class="toggle"><input id="texLane2Enabled" type="checkbox" checked disabled> Enabled</label>
-          <label class="toggle">Length <input id="texLane2Length" type="number" min="1" max="64" step="1" value="16" disabled></label>
-          <label class="toggle">Division
-            <select id="texLane2Division" disabled>
-              <option value="0">1/1</option>
-              <option value="1">1/2</option>
-              <option value="2">1/4</option>
-              <option value="3">1/8</option>
-              <option value="4">1/8T</option>
-              <option value="5" selected>1/16</option>
-              <option value="6">1/16T</option>
-              <option value="7">1/32</option>
-            </select>
-          </label>
-          <label class="toggle">Direction
-            <select id="texLane2Direction" disabled>
-              <option value="0" selected>Forward</option>
-              <option value="1">Reverse</option>
-              <option value="2">Ping-pong</option>
-            </select>
-          </label>
-          <button id="texLane2Clear" class="danger" disabled>Clear lane</button>
-        </div>
-        <div id="texLane2Steps" class="step-grid" style="margin-top:10px"></div>
-      </div>
-
-      <div class="control">
+      <div class="control" id="textureStepControl">
         <div class="control-head">
           <label>Texture step</label>
           <output id="texStepLabel">Lane 1 / step 1</output>
@@ -716,9 +660,21 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         <p class="hint">Four assignable voices: Pulse/Kick, Noise/Snare, Metal/Hat and Modal/Ping. MIDI channel 10 follows the editable note numbers. Voices sharing a nonzero choke group cut each other naturally.</p>
       </div>
 
-      <div id="percLanes"></div>
+      <div class="control" id="percussionLanesControl">
+        <div class="control-head">
+          <label>Percussion step grid</label>
+          <output id="percussionLaneName">P1</output>
+        </div>
+        <div id="percLanes"></div>
+        <div class="inline" id="percPager" hidden>
+          <button id="percPagePrev" type="button" disabled>&#x2039; Prev page</button>
+          <output id="percPageOut">Page 1 / 1</output>
+          <button id="percPageNext" type="button" disabled>Next page &#x203A;</button>
+        </div>
+        <p class="hint">The selected Percussion lane's steps; long patterns are paged the same way as the other grids.</p>
+      </div>
 
-      <div class="control">
+      <div class="control" id="percussionStepControl">
         <div class="control-head">
           <label>Percussion step</label>
           <output id="percStepLabel">Lane 1 / step 1</output>
@@ -829,42 +785,31 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         <p class="hint">Four LFOs, two smooth random walks, two triggered sample-and-holds, sequencer step values and four MIDI CC sources feed eight routes. Unipolar uses the full 0..1 source range; bipolar centres it. Amount is signed. Matrix output smooths into the destination, and routes never modulate other routes.</p>
       </div>
 
-      <div class="control">
+      <div class="control" id="rhythmControl">
         <div class="control-head">
-          <label>Rhythm lane</label>
-          <output id="rhythmLaneLabel">Lane 1</output>
+          <label>Rhythm</label>
+          <output id="rhythmLaneLabel">H1</output>
         </div>
         <div class="inline">
-          <label class="toggle">Lane
-            <select id="rhythmLane" disabled>
-              <option value="0" selected>1 Harmonic</option>
-              <option value="1">2 Texture</option>
-              <option value="2">3 Texture</option>
-              <option value="3">4 Percussion</option>
-              <option value="4">5 Percussion</option>
-              <option value="5">6 Percussion</option>
-              <option value="6">7 Percussion</option>
-              <option value="7">8 Harmonic</option>
-            </select>
-          </label>
-          <label class="toggle"><input id="rhythmEuclidEnabled" type="checkbox" disabled> Euclidean mask</label>
           <label class="toggle">Probability <input id="rhythmProbability" type="number" min="0" max="100" step="1" value="100" disabled></label>
           <label class="toggle">Velocity ± <input id="rhythmVelocityVariation" type="number" min="0" max="127" step="1" value="0" disabled></label>
-        </div>
-        <div class="inline" style="margin-top:8px">
           <label class="toggle">Ratchets <input id="rhythmRatchet" type="number" min="1" max="8" step="1" value="1" disabled></label>
           <label class="toggle">Swing <input id="rhythmSwing" type="number" min="0" max="100" step="1" value="0" disabled></label>
           <label class="toggle">Microtiming <input id="rhythmMicrotiming" type="number" min="-1000" max="1000" step="1" value="0" disabled></label>
           <label class="toggle">Seed <input id="rhythmSeed" type="number" min="0" max="4294967295" step="1" value="0" disabled></label>
-        </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Euclid steps <input id="rhythmEuclidSteps" type="number" min="1" max="64" step="1" value="16" disabled></label>
-          <label class="toggle">Pulses <input id="rhythmEuclidPulses" type="number" min="0" max="64" step="1" value="4" disabled></label>
-          <label class="toggle">Rotate <input id="rhythmEuclidRotation" type="number" min="0" max="63" step="1" value="0" disabled></label>
-          <button id="rhythmEuclidApply" disabled>Apply Euclidean mask</button>
           <button id="rhythmSeedRandomize" disabled>Randomize seed</button>
         </div>
-        <p class="hint">Rhythm changes apply at the next scheduled step. Probability and velocity variation use a seeded per-lane stream; ratchets, swing and signed microtiming keep their sample offsets inside the active step.</p>
+        <details id="rhythmEuclid" class="advanced">
+          <summary>Euclidean mask</summary>
+          <div class="inline">
+            <label class="toggle"><input id="rhythmEuclidEnabled" type="checkbox" disabled> Enabled</label>
+            <label class="toggle">Euclid steps <input id="rhythmEuclidSteps" type="number" min="1" max="64" step="1" value="16" disabled></label>
+            <label class="toggle">Pulses <input id="rhythmEuclidPulses" type="number" min="0" max="64" step="1" value="4" disabled></label>
+            <label class="toggle">Rotate <input id="rhythmEuclidRotation" type="number" min="0" max="63" step="1" value="0" disabled></label>
+            <button id="rhythmEuclidApply" disabled>Apply Euclidean mask</button>
+          </div>
+        </details>
+        <p class="hint">Rhythm edits always target the lane selected above, so the grid, inspector and rhythm can never disagree. Rhythm changes apply at the next scheduled step. Probability and velocity variation use a seeded per-lane stream; ratchets, swing and signed microtiming keep their sample offsets inside the active step.</p>
       </div>
 
       <div class="control">
@@ -5446,33 +5391,48 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     performSceneSource: document.getElementById("performSceneSource"),
     performScenePick: document.getElementById("performScenePick"),
     performSceneLoad: document.getElementById("performSceneLoad"),
+    laneSelector: document.getElementById("laneSelector"),
+    laneSelectionName: document.getElementById("laneSelectionName"),
     lanePosition: document.getElementById("lanePosition"),
     laneEnabled: document.getElementById("laneEnabled"),
     laneLength: document.getElementById("laneLength"),
     laneDivision: document.getElementById("laneDivision"),
     laneDirection: document.getElementById("laneDirection"),
+    laneClear: document.getElementById("laneClear"),
+    harmonicGridControl: document.getElementById("harmonicGridControl"),
+    harmonicLaneName: document.getElementById("harmonicLaneName"),
     laneSteps: document.getElementById("laneSteps"),
+    lanePager: document.getElementById("lanePager"),
+    lanePagePrev: document.getElementById("lanePagePrev"),
+    lanePageNext: document.getElementById("lanePageNext"),
+    lanePageOut: document.getElementById("lanePageOut"),
+    harmonicInspectorControl:
+      document.getElementById("harmonicInspectorControl"),
+    stepLabel: document.getElementById("stepLabel"),
     stepIndex: document.getElementById("stepIndex"),
     stepOctave: document.getElementById("stepOctave"),
     stepVelocity: document.getElementById("stepVelocity"),
     stepNotes: document.getElementById("stepNotes"),
     stepClear: document.getElementById("stepClear"),
     stepAudition: document.getElementById("stepAudition"),
-    laneClear: document.getElementById("laneClear"),
-    lane2Position: document.getElementById("lane2Position"),
-    lane2Enabled: document.getElementById("lane2Enabled"),
-    lane2Length: document.getElementById("lane2Length"),
-    lane2Division: document.getElementById("lane2Division"),
-    lane2Direction: document.getElementById("lane2Direction"),
-    lane2Steps: document.getElementById("lane2Steps"),
-    lane2StepIndex: document.getElementById("lane2StepIndex"),
-    lane2StepOctave: document.getElementById("lane2StepOctave"),
-    lane2StepVelocity: document.getElementById("lane2StepVelocity"),
-    lane2StepNotes: document.getElementById("lane2StepNotes"),
-    lane2StepClear: document.getElementById("lane2StepClear"),
-    lane2StepAudition: document.getElementById("lane2StepAudition"),
-    lane2Clear: document.getElementById("lane2Clear"),
-    rhythmLane: document.getElementById("rhythmLane"),
+    textureLaneControl: document.getElementById("textureLaneControl"),
+    textureLaneName: document.getElementById("textureLaneName"),
+    texLane1Steps: document.getElementById("texLane1Steps"),
+    texLane2Steps: document.getElementById("texLane2Steps"),
+    texPager: document.getElementById("texPager"),
+    texPagePrev: document.getElementById("texPagePrev"),
+    texPageNext: document.getElementById("texPageNext"),
+    texPageOut: document.getElementById("texPageOut"),
+    textureStepControl: document.getElementById("textureStepControl"),
+    percussionLanesControl:
+      document.getElementById("percussionLanesControl"),
+    percussionLaneName: document.getElementById("percussionLaneName"),
+    percPager: document.getElementById("percPager"),
+    percPagePrev: document.getElementById("percPagePrev"),
+    percPageNext: document.getElementById("percPageNext"),
+    percPageOut: document.getElementById("percPageOut"),
+    percussionStepControl: document.getElementById("percussionStepControl"),
+    rhythmControl: document.getElementById("rhythmControl"),
     rhythmLaneLabel: document.getElementById("rhythmLaneLabel"),
     rhythmEuclidEnabled: document.getElementById("rhythmEuclidEnabled"),
     rhythmProbability: document.getElementById("rhythmProbability"),
@@ -5518,20 +5478,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     modActivity: document.getElementById("modActivity"),
     modSourcesHost: document.getElementById("modSources"),
     modMatrixHost: document.getElementById("modMatrix"),
-    texLane1Position: document.getElementById("texLane1Position"),
-    texLane1Enabled: document.getElementById("texLane1Enabled"),
-    texLane1Length: document.getElementById("texLane1Length"),
-    texLane1Division: document.getElementById("texLane1Division"),
-    texLane1Direction: document.getElementById("texLane1Direction"),
-    texLane1Clear: document.getElementById("texLane1Clear"),
-    texLane1Steps: document.getElementById("texLane1Steps"),
-    texLane2Position: document.getElementById("texLane2Position"),
-    texLane2Enabled: document.getElementById("texLane2Enabled"),
-    texLane2Length: document.getElementById("texLane2Length"),
-    texLane2Division: document.getElementById("texLane2Division"),
-    texLane2Direction: document.getElementById("texLane2Direction"),
-    texLane2Clear: document.getElementById("texLane2Clear"),
-    texLane2Steps: document.getElementById("texLane2Steps"),
     texStepLabel: document.getElementById("texStepLabel"),
     texStepLane: document.getElementById("texStepLane"),
     texStepIndex: document.getElementById("texStepIndex"),
@@ -5650,8 +5596,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         "performSceneStatus",
       ],
       sequencer: [
-        "laneEnabled", "lane2Enabled", "texLane1Enabled", "texLane2Enabled",
-        "texStepLabel", "percLanes", "percStepLabel", "rhythmLaneLabel",
+        "laneSelector", "lanePosition", "harmonicGridControl",
+        "harmonicInspectorControl", "textureLaneControl", "textureStepControl",
+        "percussionLanesControl", "percussionStepControl", "rhythmControl",
       ],
       sound: [
         "sound-harmonic", "sound-texture", "sound-percussion",
@@ -6260,18 +6207,26 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   const soundingNotes = new Set();
   const pressedNotes = new Set();
   const laneSteps = Array.from({ length: 64 }, () => ({ notes: [], velocity: 100 }));
-  let selectedStep = 0;
   const lane2Steps = Array.from({ length: 64 }, () => ({ notes: [], velocity: 100 }));
-  let selectedStep2 = 0;
-  let selectedRhythmLane = 0;
+  const LANE_DEFS = [
+    { slot: 0, name: "H1", engine: "harmonic", lane: 0 },
+    { slot: 1, name: "T1", engine: "texture", lane: 0 },
+    { slot: 2, name: "T2", engine: "texture", lane: 1 },
+    { slot: 3, name: "P1", engine: "percussion", lane: 0 },
+    { slot: 4, name: "P2", engine: "percussion", lane: 1 },
+    { slot: 5, name: "P3", engine: "percussion", lane: 2 },
+    { slot: 6, name: "P4", engine: "percussion", lane: 3 },
+    { slot: 7, name: "H2", engine: "harmonic", lane: Core.LANE_HARMONIC_SECOND },
+  ];
+  let selectedLane = 0;
+  const laneSelectedSteps = [0, 0, 0, 0, 0, 0, 0, 0];
+  const lanePages = [0, 0, 0, 0, 0, 0, 0, 0];
+  const laneLengthCache = [16, 16, 16, 16, 16, 16, 16, 16];
+  const laneButtons = [];
   const textureLanes = Array.from({ length: Core.TEXTURE_LANE_COUNT }, () =>
     Array.from({ length: Core.TEXTURE_MAX_STEPS }, () => emptyTextureStep()));
-  let selectedTextureLane = 0;
-  let selectedTextureStep = 0;
   const percussionLanes = Array.from({ length: Core.PERCUSSION_LANE_COUNT }, () =>
     Array.from({ length: Core.PERCUSSION_MAX_STEPS }, () => emptyPercussionStep()));
-  let selectedPercussionLane = 0;
-  let selectedPercussionStep = 0;
   const variationButtons = [];
   let lastVariation = -1;
   const parameterTimers = new Map();
@@ -6582,70 +6537,12 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     percussionLaneControls.length = 0;
     for (let lane = 0; lane < Core.PERCUSSION_LANE_COUNT; lane += 1) {
       const card = document.createElement("div");
-      card.className = "control";
-      const head = document.createElement("div");
-      head.className = "control-head";
-      const title = document.createElement("label");
-      title.textContent = `Percussion lane ${lane + 1}`;
-      const position = document.createElement("output");
-      position.textContent = "1 / 16";
-      head.append(title, position);
-      card.append(head);
-
-      const row = document.createElement("div");
-      row.className = "inline";
-      const enabledLabel = document.createElement("label");
-      enabledLabel.className = "toggle";
-      const enabled = document.createElement("input");
-      enabled.type = "checkbox";
-      enabled.disabled = true;
-      enabledLabel.append(enabled, document.createTextNode(" Enabled"));
-      row.append(enabledLabel);
-      const length = percussionNumber(row, "Length", 1, 64, 1, 16);
-      const divisionLabel = document.createElement("label");
-      divisionLabel.className = "toggle";
-      divisionLabel.append(document.createTextNode("Division "));
-      const division = document.createElement("select");
-      for (let value = 0; value < Core.DIVISION_NAMES.length; value += 1) {
-        const option = document.createElement("option");
-        option.value = String(value);
-        option.textContent = Core.DIVISION_NAMES[value];
-        division.append(option);
-      }
-      division.value = "5";
-      division.disabled = true;
-      divisionLabel.append(division);
-      row.append(divisionLabel);
-      const directionLabel = document.createElement("label");
-      directionLabel.className = "toggle";
-      directionLabel.append(document.createTextNode("Direction "));
-      const direction = document.createElement("select");
-      for (let value = 0; value < Core.DIRECTION_NAMES.length; value += 1) {
-        const option = document.createElement("option");
-        option.value = String(value);
-        option.textContent = Core.DIRECTION_NAMES[value];
-        direction.append(option);
-      }
-      direction.value = "0";
-      direction.disabled = true;
-      directionLabel.append(direction);
-      row.append(directionLabel);
-      const clear = document.createElement("button");
-      clear.type = "button";
-      clear.className = "danger";
-      clear.textContent = "Clear lane";
-      clear.disabled = true;
-      row.append(clear);
-      card.append(row);
-
+      card.dataset.lane = String(lane);
       const steps = document.createElement("div");
       steps.className = "step-grid";
-      steps.style.marginTop = "10px";
       card.append(steps);
       ui.percLanesHost.append(card);
-      percussionLaneControls.push({
-        position, enabled, length, division, direction, clear, steps,
-      });
+      percussionLaneControls.push({ steps, card });
     }
   }
 
@@ -6876,12 +6773,12 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.osc2Coarse, ui.filterMode, ui.driveEnable, ui.foldEnable,
       ui.syncEnable,
       ui.laneEnabled, ui.laneLength, ui.laneDivision, ui.laneDirection,
+      ui.laneClear,
       ui.stepIndex, ui.stepOctave, ui.stepVelocity, ui.stepClear,
-      ui.stepAudition, ui.laneClear,
-      ui.lane2Enabled, ui.lane2Length, ui.lane2Division, ui.lane2Direction,
-      ui.lane2StepIndex, ui.lane2StepOctave, ui.lane2StepVelocity,
-      ui.lane2StepClear, ui.lane2StepAudition, ui.lane2Clear,
-      ui.rhythmLane, ui.rhythmEuclidEnabled, ui.rhythmProbability,
+      ui.stepAudition,
+      ui.lanePagePrev, ui.lanePageNext, ui.texPagePrev, ui.texPageNext,
+      ui.percPagePrev, ui.percPageNext,
+      ui.rhythmEuclidEnabled, ui.rhythmProbability,
       ui.rhythmVelocityVariation, ui.rhythmRatchet, ui.rhythmSwing,
       ui.rhythmMicrotiming, ui.rhythmSeed, ui.rhythmEuclidSteps,
       ui.rhythmEuclidPulses, ui.rhythmEuclidRotation,
@@ -6894,10 +6791,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.reverbHarmonicSend, ui.reverbTextureSend, ui.reverbPercussionSend,
       ui.reverbSize, ui.reverbDamping, ui.reverbModDepth, ui.reverbModRate,
       ui.reverbWet,
-      ui.texLane1Enabled, ui.texLane1Length, ui.texLane1Division,
-      ui.texLane1Direction, ui.texLane1Clear,
-      ui.texLane2Enabled, ui.texLane2Length, ui.texLane2Division,
-      ui.texLane2Direction, ui.texLane2Clear,
       ui.texStepLane, ui.texStepIndex, ui.texStepGate,
       ui.texStepBurstFlag, ui.texStepFilter, ui.texStepHold,
       ui.texStepVelocity, ui.texStepCutoff, ui.texStepResonance,
@@ -6908,10 +6801,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         : []),
       ...percussionMappingControls.flatMap((entry) =>
         [entry.note, entry.choke]),
-      ...percussionLaneControls.flatMap((controls) => [
-        controls.enabled, controls.length, controls.division,
-        controls.direction, controls.clear,
-      ]),
       ui.percStepLane, ui.percStepIndex, ui.percStepGate, ui.percStepAccent,
       ui.percStepVelocity, ui.percStepTune, ui.percStepDecay,
       ui.percStepTone, ui.percStepDirt, ui.percStepClear,
@@ -6929,26 +6818,11 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     for (const button of variationButtons) {
       button.disabled = !enabled;
     }
+    for (const entry of laneButtons) {
+      entry.button.disabled = !enabled;
+    }
     for (const input of [...generativeLockInputs, ...generativeDegreeInputs]) {
       input.disabled = !enabled;
-    }
-    for (const button of ui.laneSteps.querySelectorAll("button")) {
-      button.disabled = !enabled;
-    }
-    for (const button of ui.lane2Steps.querySelectorAll("button")) {
-      button.disabled = !enabled;
-    }
-    for (const grid of [ui.texLane1Steps, ui.texLane2Steps,
-                        ...percussionLaneControls.map((lane) => lane.steps)]) {
-      for (const button of grid.querySelectorAll("button")) {
-        button.disabled = !enabled;
-      }
-    }
-    for (const button of ui.stepNotes.querySelectorAll("button")) {
-      button.disabled = !enabled;
-    }
-    for (const button of ui.lane2StepNotes.querySelectorAll("button")) {
-      button.disabled = !enabled;
     }
     for (const button of ui.notePads.querySelectorAll("button")) {
       button.disabled = !enabled;
@@ -6960,14 +6834,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ui.disconnect.disabled = !enabled;
     ui.reconnect.disabled = !lastKind;
     updateOsc2CoarseState();
-    buildLaneSteps();
-    buildStepEditor();
-    buildLane2Steps();
-    buildStep2Editor();
-    buildTextureLanes();
-    buildTextureEditor();
-    buildPercussionLanes();
-    buildPercussionEditor();
+    rebuildSelectedEditors();
   }
 
   function updateOsc2CoarseState() {
@@ -7050,10 +6917,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     }
   }
 
-  function stepLength() {
-    return Math.max(1, Math.min(64, Math.round(Number(ui.laneLength.value) || 16)));
-  }
-
   function emptyStep() {
     return { notes: [], velocity: 100 };
   }
@@ -7076,19 +6939,53 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     };
   }
 
-  function currentStep() {
-    if (!laneSteps[selectedStep]) {
-      laneSteps[selectedStep] = emptyStep();
-    }
-    return laneSteps[selectedStep];
+  function harmonicDataOf(slot) {
+    return slot === 0 ? laneSteps : lane2Steps;
   }
 
-  function buildLaneSteps() {
-    const length = stepLength();
+  const PAGE_STEPS = 16;
+
+  function pageCount(length) {
+    return Math.max(1, Math.ceil(length / PAGE_STEPS));
+  }
+
+  function pageOfStep(step) {
+    return Math.max(0, Math.floor(step / PAGE_STEPS));
+  }
+
+  function pageRange(length, page) {
+    const pages = pageCount(length);
+    const safe = Math.max(0, Math.min(pages - 1, page));
+    const start = safe * PAGE_STEPS;
+    return { page: safe, pages, start, end: Math.min(length, start + PAGE_STEPS) };
+  }
+
+  function renderPager(pager, out, prev, next, length, page, pages) {
+    pager.hidden = length <= PAGE_STEPS;
+    out.textContent = `Page ${page + 1} / ${pages}`;
+    prev.disabled = !client || page === 0;
+    next.disabled = !client || page >= pages - 1;
+  }
+
+  function currentHarmonicStep(slot) {
+    const data = harmonicDataOf(slot);
+    const index = laneSelectedSteps[slot];
+    if (!data[index]) {
+      data[index] = emptyStep();
+    }
+    return data[index];
+  }
+
+  function buildHarmonicGrid() {
+    const slot = selectedLane;
+    const length = laneLengthCache[slot];
+    const range = pageRange(length, lanePages[slot]);
+    lanePages[slot] = range.page;
     ui.laneSteps.replaceChildren();
-    for (let index = 0; index < length; index += 1) {
-      const step = normalizeStep(laneSteps[index]);
-      laneSteps[index] = step;
+    const data = harmonicDataOf(slot);
+    for (let index = range.start; index < range.end; index += 1) {
+      const step = normalizeStep(data[index]);
+      data[index] = step;
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.step = String(index);
@@ -7096,15 +6993,19 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         ? `\n${step.notes.map(Core.noteName).join(" ")}`
         : ""}`;
       button.classList.toggle("has-notes", step.notes.length > 0);
-      button.classList.toggle("current", index === selectedStep);
+      button.classList.toggle("current", index === laneSelectedSteps[slot]);
       button.disabled = !client;
-      button.addEventListener("click", () => selectStep(index));
+      button.addEventListener("click", () => selectHarmonicStep(slot, index));
       ui.laneSteps.append(button);
     }
+    ui.harmonicLaneName.textContent = LANE_DEFS[slot].name;
+    renderPager(ui.lanePager, ui.lanePageOut, ui.lanePagePrev, ui.lanePageNext,
+      length, range.page, range.pages);
   }
 
-  function buildStepNotes() {
-    const step = currentStep();
+  function buildHarmonicNotes() {
+    const slot = selectedLane;
+    const step = currentHarmonicStep(slot);
     const base = (Number(ui.stepOctave.value) + 1) * 12;
     const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
     ui.stepNotes.replaceChildren();
@@ -7115,16 +7016,18 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       button.textContent = `${names[degree]}${ui.stepOctave.value}`;
       button.classList.toggle("active", step.notes.includes(note));
       button.disabled = !client || (!step.notes.includes(note) && step.notes.length >= 4);
-      button.addEventListener("click", () => toggleStepNote(note));
+      button.addEventListener("click", () => toggleHarmonicNote(note));
       ui.stepNotes.append(button);
     }
     ui.stepVelocity.value = String(step.velocity);
-    ui.stepIndex.value = String(selectedStep);
+    ui.stepIndex.value = String(laneSelectedSteps[slot]);
   }
 
-  function buildStepEditor() {
-    const length = stepLength();
-    selectedStep = Math.max(0, Math.min(length - 1, selectedStep));
+  function buildHarmonicEditor() {
+    const slot = selectedLane;
+    const length = laneLengthCache[slot];
+    laneSelectedSteps[slot] = Math.max(0, Math.min(length - 1,
+      laneSelectedSteps[slot]));
     ui.stepIndex.replaceChildren();
     for (let index = 0; index < length; index += 1) {
       const option = document.createElement("option");
@@ -7132,34 +7035,41 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       option.textContent = String(index + 1);
       ui.stepIndex.append(option);
     }
-    ui.stepIndex.value = String(selectedStep);
+    ui.stepIndex.value = String(laneSelectedSteps[slot]);
     ui.stepIndex.disabled = !client;
-    buildStepNotes();
+    ui.stepLabel.textContent =
+      `${LANE_DEFS[slot].name} / step ${laneSelectedSteps[slot] + 1}`;
+    buildHarmonicNotes();
   }
 
-  function selectStep(index) {
-    selectedStep = index;
-    buildLaneSteps();
-    buildStepEditor();
+  function selectHarmonicStep(slot, index) {
+    laneSelectedSteps[slot] = index;
+    lanePages[slot] = pageOfStep(index);
+    if (slot === selectedLane) {
+      buildHarmonicGrid();
+      buildHarmonicEditor();
+    }
   }
 
-  function sendLaneStep(index) {
-    const step = normalizeStep(laneSteps[index]);
-    laneSteps[index] = step;
-    sendAction(() => client.setLaneSteps(0, index, [step]));
+  function sendHarmonicStep(slot, index) {
+    const data = harmonicDataOf(slot);
+    const step = normalizeStep(data[index]);
+    data[index] = step;
+    sendAction(() => client.setLaneSteps(LANE_DEFS[slot].lane, index, [step]));
   }
 
-  function toggleStepNote(note) {
-    const step = currentStep();
+  function toggleHarmonicNote(note) {
+    const slot = selectedLane;
+    const step = currentHarmonicStep(slot);
     if (step.notes.includes(note)) {
       step.notes = step.notes.filter((value) => value !== note);
     } else if (step.notes.length < 4) {
       step.notes = [...step.notes, note].sort((a, b) => a - b);
     }
     step.velocity = Math.max(1, Math.min(127, Math.round(Number(ui.stepVelocity.value) || 100)));
-    sendLaneStep(selectedStep);
-    buildLaneSteps();
-    buildStepNotes();
+    sendHarmonicStep(slot, laneSelectedSteps[slot]);
+    buildHarmonicGrid();
+    buildHarmonicNotes();
   }
 
   function requestLane() {
@@ -7171,100 +7081,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     }
   }
 
-  function stepLength2() {
-    return Math.max(1, Math.min(64,
-      Math.round(Number(ui.lane2Length.value) || 16)));
-  }
-
-  function currentStep2() {
-    if (!lane2Steps[selectedStep2]) {
-      lane2Steps[selectedStep2] = emptyStep();
-    }
-    return lane2Steps[selectedStep2];
-  }
-
-  function buildLane2Steps() {
-    const length = stepLength2();
-    ui.lane2Steps.replaceChildren();
-    for (let index = 0; index < length; index += 1) {
-      const step = normalizeStep(lane2Steps[index]);
-      lane2Steps[index] = step;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.step = String(index);
-      button.textContent = `${String(index + 1).padStart(2, "0")}${step.notes.length
-        ? `\n${step.notes.map(Core.noteName).join(" ")}`
-        : ""}`;
-      button.classList.toggle("has-notes", step.notes.length > 0);
-      button.classList.toggle("current", index === selectedStep2);
-      button.disabled = !client;
-      button.addEventListener("click", () => selectStep2(index));
-      ui.lane2Steps.append(button);
-    }
-  }
-
-  function buildStep2Notes() {
-    const step = currentStep2();
-    const base = (Number(ui.lane2StepOctave.value) + 1) * 12;
-    const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    ui.lane2StepNotes.replaceChildren();
-    for (let degree = 0; degree < 12; degree += 1) {
-      const note = base + degree;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = `${names[degree]}${ui.lane2StepOctave.value}`;
-      button.classList.toggle("active", step.notes.includes(note));
-      button.disabled = !client ||
-        (!step.notes.includes(note) && step.notes.length >= 4);
-      button.addEventListener("click", () => toggleStep2Note(note));
-      ui.lane2StepNotes.append(button);
-    }
-    ui.lane2StepVelocity.value = String(step.velocity);
-    ui.lane2StepIndex.value = String(selectedStep2);
-  }
-
-  function buildStep2Editor() {
-    const length = stepLength2();
-    selectedStep2 = Math.max(0, Math.min(length - 1, selectedStep2));
-    ui.lane2StepIndex.replaceChildren();
-    for (let index = 0; index < length; index += 1) {
-      const option = document.createElement("option");
-      option.value = String(index);
-      option.textContent = String(index + 1);
-      ui.lane2StepIndex.append(option);
-    }
-    ui.lane2StepIndex.value = String(selectedStep2);
-    ui.lane2StepIndex.disabled = !client;
-    buildStep2Notes();
-  }
-
-  function selectStep2(index) {
-    selectedStep2 = index;
-    buildLane2Steps();
-    buildStep2Editor();
-  }
-
-  function sendLane2Step(index) {
-    const step = normalizeStep(lane2Steps[index]);
-    lane2Steps[index] = step;
-    sendAction(() => client.setLaneSteps(Core.LANE_HARMONIC_SECOND, index,
-      [step]));
-  }
-
-  function toggleStep2Note(note) {
-    const step = currentStep2();
-    if (step.notes.includes(note)) {
-      step.notes = step.notes.filter((value) => value !== note);
-    } else if (step.notes.length < 4) {
-      step.notes = [...step.notes, note].sort((a, b) => a - b);
-    }
-    step.velocity = Math.max(1, Math.min(127,
-      Math.round(Number(ui.lane2StepVelocity.value) || 100)));
-    sendLane2Step(selectedStep2);
-    buildLane2Steps();
-    buildStep2Notes();
-  }
-
   function requestLane2() {
     if (!client) {
       return;
@@ -7274,24 +7090,221 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     }
   }
 
-  const RHYTHM_LANE_NAMES = [
-    "Lane 1 Harmonic",
-    "Lane 2 Texture",
-    "Lane 3 Texture",
-    "Lane 4 Percussion",
-    "Lane 5 Percussion",
-    "Lane 6 Percussion",
-    "Lane 7 Percussion",
-    "Lane 8 Harmonic",
-  ];
+  function setLaneSettingForSlot(slot, field, value) {
+    const def = LANE_DEFS[slot];
+    if (def.engine === "harmonic") {
+      sendAction(() => client.setLaneSetting(def.lane, field, value));
+    } else if (def.engine === "texture") {
+      sendAction(() => client.setTextureLaneSetting(def.lane, field, value));
+    } else {
+      sendAction(() => client.setPercussionLaneSetting(def.lane, field, value));
+    }
+  }
+
+  let laneClearArmed = false;
+  let laneClearTimer = null;
+
+  function disarmLaneClear() {
+    laneClearArmed = false;
+    clearTimeout(laneClearTimer);
+    ui.laneClear.textContent = "Clear lane";
+    ui.laneClear.classList.remove("armed");
+    delete ui.laneClear.dataset.armed;
+  }
+
+  function clearSelectedLane() {
+    const def = LANE_DEFS[selectedLane];
+    if (def.engine === "harmonic") {
+      harmonicDataOf(def.slot).forEach((_, index, array) => {
+        array[index] = emptyStep();
+      });
+      sendAction(() => client.clearLane(def.lane));
+    } else if (def.engine === "texture") {
+      textureLanes[def.lane].fill(emptyTextureStep());
+      sendAction(() => client.clearTextureLane(def.lane));
+    } else {
+      percussionLanes[def.lane].fill(emptyPercussionStep());
+      sendAction(() => client.clearPercussionLane(def.lane));
+    }
+    rebuildSelectedEditors();
+  }
+
+  function laneStateOf(state, slot) {
+    const def = LANE_DEFS[slot];
+    if (def.engine === "harmonic") {
+      if (slot === 0) {
+        return {
+          enabled: state.laneEnabled ?? 0,
+          length: state.laneLength ?? 16,
+          division: state.laneDivision ?? 5,
+          direction: state.laneDirection ?? 0,
+          step: state.laneStep ?? 0,
+        };
+      }
+      return {
+        enabled: state.laneStateEnabled?.[slot] ?? 0,
+        length: state.laneStateLength?.[slot] ?? 16,
+        division: state.laneStateDivision?.[slot] ?? 5,
+        direction: state.laneStateDirection?.[slot] ?? 0,
+        step: state.laneStateStep?.[slot] ?? 0,
+      };
+    }
+    if (def.engine === "texture") {
+      return {
+        enabled: state.textureLaneEnabled?.[def.lane] ?? 1,
+        length: state.textureLaneLength?.[def.lane] ?? 16,
+        division: state.textureLaneDivision?.[def.lane] ?? 5,
+        direction: state.textureLaneDirection?.[def.lane] ?? 0,
+        step: state.textureLaneStep?.[def.lane] ?? 0,
+      };
+    }
+    return {
+      enabled: state.percussionLaneEnabled?.[def.lane] ?? 0,
+      length: state.percussionLaneLength?.[def.lane] ?? 16,
+      division: state.percussionLaneDivision?.[def.lane] ?? 5,
+      direction: state.percussionLaneDirection?.[def.lane] ?? 0,
+      step: state.percussionLaneStep?.[def.lane] ?? 0,
+    };
+  }
+
+  function renderLaneSummaries(state) {
+    const playing = Boolean(state.flags & Core.FLAGS.PLAYING);
+    for (let slot = 0; slot < LANE_DEFS.length; slot += 1) {
+      const info = laneStateOf(state, slot);
+      laneLengthCache[slot] = info.length;
+      const entry = laneButtons[slot];
+      if (!entry) {
+        continue;
+      }
+      const activity = playing && info.enabled ? "active"
+        : info.enabled ? "on" : "off";
+      entry.summary.textContent = `${activity} · ${info.step + 1}/${info.length}`;
+    }
+  }
+
+  function renderLaneShell(state, force = false) {
+    const info = laneStateOf(state, selectedLane);
+    if (force || document.activeElement !== ui.laneEnabled) {
+      ui.laneEnabled.checked = Boolean(info.enabled);
+    }
+    if (force || document.activeElement !== ui.laneLength) {
+      ui.laneLength.value = String(info.length);
+    }
+    setIfIdle(ui.laneDivision, info.division);
+    setIfIdle(ui.laneDirection, info.direction);
+    ui.lanePosition.textContent = `${info.step + 1} / ${info.length}`;
+    ui.laneSelectionName.textContent = LANE_DEFS[selectedLane].name;
+  }
+
+  function buildLaneSelector() {
+    ui.laneSelector.replaceChildren();
+    laneButtons.length = 0;
+    for (const def of LANE_DEFS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.lane = String(def.slot);
+      button.setAttribute("aria-pressed", String(def.slot === selectedLane));
+      const name = document.createElement("span");
+      name.className = "lane-name";
+      name.textContent = def.name;
+      const summary = document.createElement("span");
+      summary.className = "lane-summary";
+      summary.textContent = "off · 1/16";
+      button.append(name, document.createTextNode(" "), summary);
+      button.disabled = true;
+      button.addEventListener("click", () => selectLane(def.slot));
+      ui.laneSelector.append(button);
+      laneButtons.push({ button, summary });
+    }
+  }
+
+  function refreshLaneSelector() {
+    for (const entry of laneButtons) {
+      entry.button.setAttribute("aria-pressed",
+        String(Number(entry.button.dataset.lane) === selectedLane));
+    }
+    ui.laneSelectionName.textContent = LANE_DEFS[selectedLane].name;
+  }
+
+  function applyLaneVisibility() {
+    const def = LANE_DEFS[selectedLane];
+    const show = (element, visible) => {
+      element.hidden = !visible;
+      element.inert = !visible;
+    };
+    show(ui.harmonicGridControl, def.engine === "harmonic");
+    show(ui.harmonicInspectorControl, def.engine === "harmonic");
+    show(ui.textureLaneControl, def.engine === "texture");
+    show(ui.textureStepControl, def.engine === "texture");
+    show(ui.percussionLanesControl, def.engine === "percussion");
+    show(ui.percussionStepControl, def.engine === "percussion");
+    if (def.engine === "texture") {
+      show(ui.texLane1Steps, def.lane === 0);
+      show(ui.texLane2Steps, def.lane === 1);
+    }
+    for (const control of percussionLaneControls) {
+      show(control.card, def.engine === "percussion" &&
+        Number(control.card.dataset.lane) === def.lane);
+    }
+  }
+
+  function rebuildSelectedEditors() {
+    const def = LANE_DEFS[selectedLane];
+    if (def.engine === "harmonic") {
+      buildHarmonicGrid();
+      buildHarmonicEditor();
+    } else if (def.engine === "texture") {
+      buildTextureGrid(def.lane);
+      buildTextureEditor();
+    } else {
+      buildPercussionGrid(def.lane);
+      buildPercussionEditor();
+    }
+  }
+
+  function refreshSelectedStepHighlight() {
+    const def = LANE_DEFS[selectedLane];
+    let grid = null;
+    if (def.engine === "harmonic") {
+      grid = ui.laneSteps;
+    } else if (def.engine === "texture") {
+      grid = def.lane === 0 ? ui.texLane1Steps : ui.texLane2Steps;
+    } else {
+      const control = percussionLaneControls[def.lane];
+      grid = control ? control.steps : null;
+    }
+    if (!grid) {
+      return;
+    }
+    const step = laneSelectedSteps[selectedLane];
+    for (const button of grid.querySelectorAll("button")) {
+      button.classList.toggle("current", Number(button.dataset.step) === step);
+    }
+  }
+
+  function selectLane(slot) {
+    if (slot === selectedLane) {
+      return;
+    }
+    selectedLane = slot;
+    disarmLaneClear();
+    applyLaneVisibility();
+    refreshLaneSelector();
+    renderLaneShell(clientState || {}, true);
+    ui.rhythmLaneLabel.textContent = LANE_DEFS[selectedLane].name;
+    if (clientState) {
+      syncRhythmLaneControls(clientState, true);
+    }
+    rebuildSelectedEditors();
+  }
 
   function sendRhythmLaneParam(field, value) {
     sendAction(() => client.setParam(
-      Core.laneParam(selectedRhythmLane, field), value));
+      Core.laneParam(selectedLane, field), value));
   }
 
   function syncRhythmLaneControls(state, force = false) {
-    const lane = selectedRhythmLane;
+    const lane = selectedLane;
     if (force || document.activeElement !== ui.rhythmProbability) {
       ui.rhythmProbability.value = String(state.laneProbability?.[lane] ?? 100);
     }
@@ -7318,7 +7331,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   }
 
   function renderRhythmLane(state) {
-    ui.rhythmLaneLabel.textContent = RHYTHM_LANE_NAMES[selectedRhythmLane];
+    ui.rhythmLaneLabel.textContent = LANE_DEFS[selectedLane].name;
     syncRhythmLaneControls(state);
   }
 
@@ -7367,14 +7380,14 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     };
   }
 
-  function textureLaneLength(lane) {
-    const input = lane === 0 ? ui.texLane1Length : ui.texLane2Length;
-    return Math.max(1, Math.min(64, Math.round(Number(input.value) || 16)));
+  function textureSlotOf(lane) {
+    return lane === 0 ? 1 : 2;
   }
 
-  function textureCurrentStep() {
-    const steps = textureLanes[selectedTextureLane];
-    return steps[selectedTextureStep] || emptyTextureStep();
+  function textureCurrentStep(lane) {
+    const steps = textureLanes[lane];
+    const index = laneSelectedSteps[textureSlotOf(lane)];
+    return steps[index] || emptyTextureStep();
   }
 
   function textureFlagText(flags) {
@@ -7386,11 +7399,14 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ].filter(Boolean).join("");
   }
 
-  function buildTextureLaneSteps(lane) {
+  function buildTextureGrid(lane) {
+    const slot = textureSlotOf(lane);
     const grid = lane === 0 ? ui.texLane1Steps : ui.texLane2Steps;
-    const length = textureLaneLength(lane);
+    const length = laneLengthCache[slot];
+    const range = pageRange(length, lanePages[slot]);
+    lanePages[slot] = range.page;
     grid.replaceChildren();
-    for (let index = 0; index < length; index += 1) {
+    for (let index = range.start; index < range.end; index += 1) {
       const step = normalizeTextureStep(textureLanes[lane][index]);
       textureLanes[lane][index] = step;
       const button = document.createElement("button");
@@ -7399,24 +7415,24 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       const flags = textureFlagText(step.flags);
       button.textContent = `${String(index + 1).padStart(2, "0")}${flags ? `\n${flags}` : ""}`;
       button.classList.toggle("has-notes", step.flags !== 0);
-      button.classList.toggle("current",
-        lane === selectedTextureLane && index === selectedTextureStep);
+      button.classList.toggle("current", index === laneSelectedSteps[slot]);
       button.disabled = !client;
       button.addEventListener("click", () => selectTextureStep(lane, index));
       grid.append(button);
     }
-  }
-
-  function buildTextureLanes() {
-    buildTextureLaneSteps(0);
-    buildTextureLaneSteps(1);
+    ui.textureLaneName.textContent = LANE_DEFS[selectedLane].name;
+    renderPager(ui.texPager, ui.texPageOut, ui.texPagePrev, ui.texPageNext,
+      length, range.page, range.pages);
   }
 
   function buildTextureEditor() {
-    selectedTextureLane = Math.max(0, Math.min(1, selectedTextureLane));
-    const length = textureLaneLength(selectedTextureLane);
-    selectedTextureStep = Math.max(0, Math.min(length - 1, selectedTextureStep));
-    ui.texStepLane.value = String(selectedTextureLane);
+    const def = LANE_DEFS[selectedLane];
+    const lane = def.lane;
+    const slot = def.slot;
+    const length = laneLengthCache[slot];
+    laneSelectedSteps[slot] = Math.max(0, Math.min(length - 1,
+      laneSelectedSteps[slot]));
+    ui.texStepLane.value = String(lane);
     ui.texStepIndex.replaceChildren();
     for (let index = 0; index < length; index += 1) {
       const option = document.createElement("option");
@@ -7424,8 +7440,8 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       option.textContent = String(index + 1);
       ui.texStepIndex.append(option);
     }
-    ui.texStepIndex.value = String(selectedTextureStep);
-    const step = textureCurrentStep();
+    ui.texStepIndex.value = String(laneSelectedSteps[slot]);
+    const step = textureCurrentStep(lane);
     ui.texStepGate.checked = Boolean(step.flags & Core.TEXTURE_STEP.GATE);
     ui.texStepBurstFlag.checked = Boolean(step.flags & Core.TEXTURE_STEP.BURST);
     ui.texStepFilter.checked = Boolean(step.flags & Core.TEXTURE_STEP.FILTER);
@@ -7436,13 +7452,18 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ui.texStepBurst.value = String(step.burst);
     ui.texStepHoldValue.value = String(step.hold);
     ui.texStepLabel.textContent =
-      `Lane ${selectedTextureLane + 1} / step ${selectedTextureStep + 1}`;
+      `Lane ${lane + 1} / step ${laneSelectedSteps[slot] + 1}`;
   }
 
   function selectTextureStep(lane, index) {
-    selectedTextureLane = lane;
-    selectedTextureStep = index;
-    buildTextureLanes();
+    const slot = textureSlotOf(lane);
+    laneSelectedSteps[slot] = index;
+    lanePages[slot] = pageOfStep(index);
+    if (slot !== selectedLane) {
+      selectLane(slot);
+      return;
+    }
+    buildTextureGrid(lane);
     buildTextureEditor();
   }
 
@@ -7453,12 +7474,14 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   }
 
   function updateTextureStep(mutate) {
-    const step = textureCurrentStep();
+    const lane = LANE_DEFS[selectedLane].lane;
+    const slot = selectedLane;
+    const step = textureCurrentStep(lane);
     mutate(step);
-    textureLanes[selectedTextureLane][selectedTextureStep] =
+    textureLanes[lane][laneSelectedSteps[slot]] =
       normalizeTextureStep(step);
-    sendTextureStep(selectedTextureLane, selectedTextureStep);
-    buildTextureLanes();
+    sendTextureStep(lane, laneSelectedSteps[slot]);
+    buildTextureGrid(lane);
     buildTextureEditor();
   }
 
@@ -7499,18 +7522,14 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     };
   }
 
-  function percussionLaneLength(lane) {
-    const control = percussionLaneControls[lane];
-    if (!control) {
-      return 16;
-    }
-    return Math.max(1, Math.min(64,
-      Math.round(Number(control.length.value) || 16)));
+  function percussionSlotOf(lane) {
+    return lane + 3;
   }
 
-  function percussionCurrentStep() {
-    const steps = percussionLanes[selectedPercussionLane];
-    return steps[selectedPercussionStep] || emptyPercussionStep();
+  function percussionCurrentStep(lane) {
+    const steps = percussionLanes[lane];
+    const index = laneSelectedSteps[percussionSlotOf(lane)];
+    return steps[index] || emptyPercussionStep();
   }
 
   function percussionFlagText(flags) {
@@ -7520,15 +7539,18 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ].filter(Boolean).join("");
   }
 
-  function buildPercussionLaneSteps(lane) {
+  function buildPercussionGrid(lane) {
     const control = percussionLaneControls[lane];
     if (!control) {
       return;
     }
+    const slot = percussionSlotOf(lane);
     const grid = control.steps;
-    const length = percussionLaneLength(lane);
+    const length = laneLengthCache[slot];
+    const range = pageRange(length, lanePages[slot]);
+    lanePages[slot] = range.page;
     grid.replaceChildren();
-    for (let index = 0; index < length; index += 1) {
+    for (let index = range.start; index < range.end; index += 1) {
       const step = normalizePercussionStep(percussionLanes[lane][index]);
       percussionLanes[lane][index] = step;
       const button = document.createElement("button");
@@ -7537,26 +7559,24 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       const flags = percussionFlagText(step.flags);
       button.textContent = `${String(index + 1).padStart(2, "0")}${flags ? `\n${flags}` : ""}`;
       button.classList.toggle("has-notes", step.flags !== 0);
-      button.classList.toggle("current",
-        lane === selectedPercussionLane && index === selectedPercussionStep);
+      button.classList.toggle("current", index === laneSelectedSteps[slot]);
       button.disabled = !client;
       button.addEventListener("click", () => selectPercussionStep(lane, index));
       grid.append(button);
     }
-  }
-
-  function buildPercussionLanes() {
-    for (let lane = 0; lane < Core.PERCUSSION_LANE_COUNT; lane += 1) {
-      buildPercussionLaneSteps(lane);
-    }
+    ui.percussionLaneName.textContent = LANE_DEFS[selectedLane].name;
+    renderPager(ui.percPager, ui.percPageOut, ui.percPagePrev,
+      ui.percPageNext, length, range.page, range.pages);
   }
 
   function buildPercussionEditor() {
-    selectedPercussionLane = Math.max(0, Math.min(
-      Core.PERCUSSION_LANE_COUNT - 1, selectedPercussionLane));
-    const length = percussionLaneLength(selectedPercussionLane);
-    selectedPercussionStep = Math.max(0, Math.min(length - 1, selectedPercussionStep));
-    ui.percStepLane.value = String(selectedPercussionLane);
+    const def = LANE_DEFS[selectedLane];
+    const lane = def.lane;
+    const slot = def.slot;
+    const length = laneLengthCache[slot];
+    laneSelectedSteps[slot] = Math.max(0, Math.min(length - 1,
+      laneSelectedSteps[slot]));
+    ui.percStepLane.value = String(lane);
     ui.percStepIndex.replaceChildren();
     for (let index = 0; index < length; index += 1) {
       const option = document.createElement("option");
@@ -7564,8 +7584,8 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       option.textContent = String(index + 1);
       ui.percStepIndex.append(option);
     }
-    ui.percStepIndex.value = String(selectedPercussionStep);
-    const step = percussionCurrentStep();
+    ui.percStepIndex.value = String(laneSelectedSteps[slot]);
+    const step = percussionCurrentStep(lane);
     ui.percStepGate.checked = Boolean(step.flags & Core.PERCUSSION_STEP.GATE);
     ui.percStepAccent.checked = Boolean(step.flags & Core.PERCUSSION_STEP.ACCENT);
     ui.percStepVelocity.value = String(step.velocity);
@@ -7574,7 +7594,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ui.percStepTone.value = String(step.tone);
     ui.percStepDirt.value = String(step.dirt);
     ui.percStepLabel.textContent =
-      `Lane ${selectedPercussionLane + 1} / step ${selectedPercussionStep + 1}`;
+      `Lane ${lane + 1} / step ${laneSelectedSteps[slot] + 1}`;
   }
 
   const MOD_SOURCE_NAMES = [
@@ -7916,9 +7936,14 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   }
 
   function selectPercussionStep(lane, index) {
-    selectedPercussionLane = lane;
-    selectedPercussionStep = index;
-    buildPercussionLanes();
+    const slot = percussionSlotOf(lane);
+    laneSelectedSteps[slot] = index;
+    lanePages[slot] = pageOfStep(index);
+    if (slot !== selectedLane) {
+      selectLane(slot);
+      return;
+    }
+    buildPercussionGrid(lane);
     buildPercussionEditor();
   }
 
@@ -7929,12 +7954,14 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   }
 
   function updatePercussionStep(mutate) {
-    const step = percussionCurrentStep();
+    const lane = LANE_DEFS[selectedLane].lane;
+    const slot = selectedLane;
+    const step = percussionCurrentStep(lane);
     mutate(step);
-    percussionLanes[selectedPercussionLane][selectedPercussionStep] =
+    percussionLanes[lane][laneSelectedSteps[slot]] =
       normalizePercussionStep(step);
-    sendPercussionStep(selectedPercussionLane, selectedPercussionStep);
-    buildPercussionLanes();
+    sendPercussionStep(lane, laneSelectedSteps[slot]);
+    buildPercussionGrid(lane);
     buildPercussionEditor();
   }
 
@@ -8044,43 +8071,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       percussionEditorWidgets.percPan.setValueExternal(selectedCache.pan);
       percussionEditorWidgets.percFxSend.setValueExternal(
         selectedCache.fxSend);
-    }
-
-    const lengthBefore = percussionLaneControls.map((_, lane) =>
-      percussionLaneLength(lane));
-    for (let lane = 0; lane < Core.PERCUSSION_LANE_COUNT; lane += 1) {
-      const controls = percussionLaneControls[lane];
-      const enabled = state.percussionLaneEnabled?.[lane] ?? 0;
-      const length = state.percussionLaneLength?.[lane] ?? 16;
-      const division = state.percussionLaneDivision?.[lane] ?? 5;
-      const direction = state.percussionLaneDirection?.[lane] ?? 0;
-      const step = state.percussionLaneStep?.[lane] ?? 0;
-      if (document.activeElement !== controls.enabled) {
-        controls.enabled.checked = Boolean(enabled);
       }
-      if (document.activeElement !== controls.length) {
-        controls.length.value = String(length);
-      }
-      setIfIdle(controls.division, division);
-      setIfIdle(controls.direction, direction);
-      controls.position.textContent = `${step + 1} / ${length}`;
-    }
-    const lengthsChanged = percussionLaneControls.some((_, lane) =>
-      lengthBefore[lane] !== percussionLaneLength(lane));
-    if (lengthsChanged) {
-      buildPercussionLanes();
-      buildPercussionEditor();
-    } else {
-      for (let lane = 0; lane < Core.PERCUSSION_LANE_COUNT; lane += 1) {
-        for (const button of
-             percussionLaneControls[lane].steps.querySelectorAll("button")) {
-          const index = Number(button.dataset.step);
-          button.classList.toggle("current",
-            lane === selectedPercussionLane &&
-            index === selectedPercussionStep);
-        }
-      }
-    }
   }
 
   function renderState(state) {
@@ -8211,23 +8202,13 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ].filter(Boolean).join(" + ") || "Clean";
     refreshNotePads();
 
-    const previousLength = stepLength();
-    if (document.activeElement !== ui.laneEnabled) {
-      ui.laneEnabled.checked = Boolean(state.laneEnabled);
-    }
-    if (document.activeElement !== ui.laneLength) {
-      ui.laneLength.value = String(state.laneLength ?? 16);
-    }
-    setIfIdle(ui.laneDivision, state.laneDivision ?? 5);
-    setIfIdle(ui.laneDirection, state.laneDirection ?? 0);
-    ui.lanePosition.textContent = `${state.laneStep + 1} / ${state.laneLength}`;
-    if (previousLength !== stepLength()) {
-      buildLaneSteps();
-      buildStepEditor();
-    }
-    for (const button of ui.laneSteps.querySelectorAll("button")) {
-      const index = Number(button.dataset.step);
-      button.classList.toggle("current", index === selectedStep);
+    const previousSelectedLength = laneLengthCache[selectedLane];
+    renderLaneSummaries(state);
+    renderLaneShell(state);
+    if (laneLengthCache[selectedLane] !== previousSelectedLength) {
+      rebuildSelectedEditors();
+    } else {
+      refreshSelectedStepHighlight();
     }
 
     textureControls.texLevel.setValueExternal(
@@ -8259,42 +8240,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         ? "burst"
         : textureFlags & Core.TEXTURE_FLAGS.ACTIVE ? "active" : "idle";
     ui.texGate.classList.toggle("active", Boolean(textureFlags & Core.TEXTURE_FLAGS.GATE));
-    const textureLengthBefore = [textureLaneLength(0), textureLaneLength(1)];
-    for (let lane = 0; lane < Core.TEXTURE_LANE_COUNT; lane += 1) {
-      const enabled = state.textureLaneEnabled?.[lane] ?? 1;
-      const length = state.textureLaneLength?.[lane] ?? 16;
-      const division = state.textureLaneDivision?.[lane] ?? 5;
-      const direction = state.textureLaneDirection?.[lane] ?? 0;
-      const step = state.textureLaneStep?.[lane] ?? 0;
-      const enabledInput = lane === 0 ? ui.texLane1Enabled : ui.texLane2Enabled;
-      const lengthInput = lane === 0 ? ui.texLane1Length : ui.texLane2Length;
-      const divisionInput = lane === 0 ? ui.texLane1Division : ui.texLane2Division;
-      const directionInput = lane === 0 ? ui.texLane1Direction : ui.texLane2Direction;
-      const position = lane === 0 ? ui.texLane1Position : ui.texLane2Position;
-      if (document.activeElement !== enabledInput) {
-        enabledInput.checked = Boolean(enabled);
-      }
-      if (document.activeElement !== lengthInput) {
-        lengthInput.value = String(length);
-      }
-      setIfIdle(divisionInput, division);
-      setIfIdle(directionInput, direction);
-      position.textContent = `${step + 1} / ${length}`;
-    }
-    if (textureLengthBefore[0] !== textureLaneLength(0) ||
-        textureLengthBefore[1] !== textureLaneLength(1)) {
-      buildTextureLanes();
-      buildTextureEditor();
-    } else {
-      for (const [lane, grid] of [[0, ui.texLane1Steps],
-                                  [1, ui.texLane2Steps]]) {
-        for (const button of grid.querySelectorAll("button")) {
-          const index = Number(button.dataset.step);
-          button.classList.toggle("current",
-            lane === selectedTextureLane && index === selectedTextureStep);
-        }
-      }
-    }
 
     renderPercussion(state);
     setIfIdle(ui.delayHarmonicSend, Core.levelPercent(state.delayHarmonicSend ?? 0));
@@ -8346,34 +8291,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         ? `peak ${state.masterPeak}`
         : "idle";
     renderModulation(state);
-    const lane2LengthBefore = stepLength2();
-    const lane2Slot = Core.LANE_HARMONIC_SECOND;
-    if (document.activeElement !== ui.lane2Enabled) {
-      ui.lane2Enabled.checked = Boolean(state.laneStateEnabled?.[lane2Slot] ??
-        state.laneEnabled);
-    }
-    if (document.activeElement !== ui.lane2Length) {
-      ui.lane2Length.value = String(state.laneStateLength?.[lane2Slot] ??
-        state.laneLength ?? 16);
-    }
-    setIfIdle(ui.lane2Division, state.laneStateDivision?.[lane2Slot] ??
-      state.laneDivision ?? 5);
-    setIfIdle(ui.lane2Direction, state.laneStateDirection?.[lane2Slot] ??
-      state.laneDirection ?? 0);
-    const lane2LengthValue = state.laneStateLength?.[lane2Slot] ??
-      state.laneLength ?? 16;
-    const lane2StepValue = state.laneStateStep?.[lane2Slot] ??
-      state.laneStep ?? 0;
-    ui.lane2Position.textContent =
-      `${lane2StepValue + 1} / ${lane2LengthValue}`;
-    if (lane2LengthBefore !== stepLength2()) {
-      buildLane2Steps();
-      buildStep2Editor();
-    }
-    for (const button of ui.lane2Steps.querySelectorAll("button")) {
-      const index = Number(button.dataset.step);
-      button.classList.toggle("current", index === selectedStep2);
-    }
     renderRhythmLane(state);
 
     while (ui.diag.firstChild) {
@@ -8642,20 +8559,18 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         }
       },
       onLane: (chunk) => {
-        const second = chunk.lane === Core.LANE_HARMONIC_SECOND;
-        const targetSteps = second ? lane2Steps : laneSteps;
+        const targetSteps = chunk.lane === Core.LANE_HARMONIC_SECOND
+          ? lane2Steps : laneSteps;
         for (let index = 0; index < chunk.count; index += 1) {
           const target = chunk.start + index;
           if (target < targetSteps.length) {
             targetSteps[target] = normalizeStep(chunk.steps[index]);
           }
         }
-        if (second) {
-          buildLane2Steps();
-          buildStep2Editor();
-        } else {
-          buildLaneSteps();
-          buildStepEditor();
+        const def = LANE_DEFS[selectedLane];
+        if (def.engine === "harmonic" && def.lane === chunk.lane) {
+          buildHarmonicGrid();
+          buildHarmonicEditor();
         }
       },
       onTextureLane: (chunk) => {
@@ -8666,8 +8581,11 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
               normalizeTextureStep(chunk.steps[index]);
           }
         }
-        buildTextureLanes();
-        buildTextureEditor();
+        const def = LANE_DEFS[selectedLane];
+        if (def.engine === "texture" && def.lane === chunk.lane) {
+          buildTextureGrid(def.lane);
+          buildTextureEditor();
+        }
       },
       onPercussionLane: (chunk) => {
         for (let index = 0; index < chunk.count; index += 1) {
@@ -8677,8 +8595,11 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
               normalizePercussionStep(chunk.steps[index]);
           }
         }
-        buildPercussionLanes();
-        buildPercussionEditor();
+        const def = LANE_DEFS[selectedLane];
+        if (def.engine === "percussion" && def.lane === chunk.lane) {
+          buildPercussionGrid(def.lane);
+          buildPercussionEditor();
+        }
       },
     });
     setControls(true);
@@ -8757,95 +8678,70 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     log("Disconnected without stopping audio");
   });
   ui.laneEnabled.addEventListener("change", () => {
-    sendAction(() => client.setLaneSetting(0, Core.LANE.ENABLED, ui.laneEnabled.checked ? 1 : 0));
+    setLaneSettingForSlot(selectedLane, Core.LANE.ENABLED,
+      ui.laneEnabled.checked ? 1 : 0);
   });
   ui.laneLength.addEventListener("change", () => {
-    const length = stepLength();
+    const length = Math.max(1, Math.min(64,
+      Math.round(Number(ui.laneLength.value) || 16)));
     ui.laneLength.value = String(length);
-    selectedStep = Math.min(selectedStep, length - 1);
-    buildLaneSteps();
-    buildStepEditor();
-    sendAction(() => client.setLaneSetting(0, Core.LANE.LENGTH, length));
+    laneLengthCache[selectedLane] = length;
+    laneSelectedSteps[selectedLane] =
+      Math.min(laneSelectedSteps[selectedLane], length - 1);
+    rebuildSelectedEditors();
+    setLaneSettingForSlot(selectedLane, Core.LANE.LENGTH, length);
   });
   ui.laneDivision.addEventListener("change", () => {
-    sendAction(() => client.setLaneSetting(0, Core.LANE.DIVISION, Number(ui.laneDivision.value)));
+    setLaneSettingForSlot(selectedLane, Core.LANE.DIVISION,
+      Number(ui.laneDivision.value));
   });
   ui.laneDirection.addEventListener("change", () => {
-    sendAction(() => client.setLaneSetting(0, Core.LANE.DIRECTION, Number(ui.laneDirection.value)));
-  });
-  ui.stepIndex.addEventListener("change", () => selectStep(Number(ui.stepIndex.value)));
-  ui.stepOctave.addEventListener("change", buildStepNotes);
-  ui.stepVelocity.addEventListener("change", () => {
-    const step = currentStep();
-    step.velocity = Math.max(1, Math.min(127, Math.round(Number(ui.stepVelocity.value) || 100)));
-    sendLaneStep(selectedStep);
-  });
-  ui.stepClear.addEventListener("click", () => {
-    laneSteps[selectedStep] = emptyStep();
-    sendLaneStep(selectedStep);
-    buildLaneSteps();
-    buildStepNotes();
-  });
-  ui.stepAudition.addEventListener("click", () => {
-    const step = currentStep();
-    if (!client || step.notes.length === 0) {
-      return;
-    }
-    for (const note of step.notes) {
-      sendAction(() => client.noteOn(note, step.velocity));
-    }
-    setTimeout(() => {
-      for (const note of step.notes) {
-        sendAction(() => client.noteOff(note));
-      }
-    }, 350);
+    setLaneSettingForSlot(selectedLane, Core.LANE.DIRECTION,
+      Number(ui.laneDirection.value));
   });
   ui.laneClear.addEventListener("click", () => {
-    for (let index = 0; index < laneSteps.length; index += 1) {
-      laneSteps[index] = emptyStep();
+    if (!client) {
+      return;
     }
-    buildLaneSteps();
-    buildStepNotes();
-    sendAction(() => client.clearLane(0));
+    if (!laneClearArmed) {
+      laneClearArmed = true;
+      ui.laneClear.textContent = "Confirm clear lane";
+      ui.laneClear.classList.add("armed");
+      ui.laneClear.dataset.armed = "true";
+      clearTimeout(laneClearTimer);
+      laneClearTimer = setTimeout(disarmLaneClear, 4000);
+      return;
+    }
+    disarmLaneClear();
+    clearSelectedLane();
   });
-  ui.lane2Enabled.addEventListener("change", () => {
-    sendAction(() => client.setLaneSetting(Core.LANE_HARMONIC_SECOND,
-      Core.LANE.ENABLED, ui.lane2Enabled.checked ? 1 : 0));
+  ui.lanePagePrev.addEventListener("click", () => {
+    lanePages[selectedLane] = Math.max(0, lanePages[selectedLane] - 1);
+    rebuildSelectedEditors();
   });
-  ui.lane2Length.addEventListener("change", () => {
-    const length = stepLength2();
-    ui.lane2Length.value = String(length);
-    selectedStep2 = Math.min(selectedStep2, length - 1);
-    buildLane2Steps();
-    buildStep2Editor();
-    sendAction(() => client.setLaneSetting(Core.LANE_HARMONIC_SECOND,
-      Core.LANE.LENGTH, length));
+  ui.lanePageNext.addEventListener("click", () => {
+    lanePages[selectedLane] = Math.min(pageCount(laneLengthCache[selectedLane]) - 1,
+      lanePages[selectedLane] + 1);
+    rebuildSelectedEditors();
   });
-  ui.lane2Division.addEventListener("change", () => {
-    sendAction(() => client.setLaneSetting(Core.LANE_HARMONIC_SECOND,
-      Core.LANE.DIVISION, Number(ui.lane2Division.value)));
+  ui.stepIndex.addEventListener("change", () => {
+    selectHarmonicStep(selectedLane, Number(ui.stepIndex.value));
   });
-  ui.lane2Direction.addEventListener("change", () => {
-    sendAction(() => client.setLaneSetting(Core.LANE_HARMONIC_SECOND,
-      Core.LANE.DIRECTION, Number(ui.lane2Direction.value)));
+  ui.stepOctave.addEventListener("change", buildHarmonicNotes);
+  ui.stepVelocity.addEventListener("change", () => {
+    const step = currentHarmonicStep(selectedLane);
+    step.velocity = Math.max(1, Math.min(127, Math.round(Number(ui.stepVelocity.value) || 100)));
+    sendHarmonicStep(selectedLane, laneSelectedSteps[selectedLane]);
   });
-  ui.lane2StepIndex.addEventListener("change",
-    () => selectStep2(Number(ui.lane2StepIndex.value)));
-  ui.lane2StepOctave.addEventListener("change", buildStep2Notes);
-  ui.lane2StepVelocity.addEventListener("change", () => {
-    const step = currentStep2();
-    step.velocity = Math.max(1, Math.min(127,
-      Math.round(Number(ui.lane2StepVelocity.value) || 100)));
-    sendLane2Step(selectedStep2);
+  ui.stepClear.addEventListener("click", () => {
+    const slot = selectedLane;
+    harmonicDataOf(slot)[laneSelectedSteps[slot]] = emptyStep();
+    sendHarmonicStep(slot, laneSelectedSteps[slot]);
+    buildHarmonicGrid();
+    buildHarmonicNotes();
   });
-  ui.lane2StepClear.addEventListener("click", () => {
-    lane2Steps[selectedStep2] = emptyStep();
-    sendLane2Step(selectedStep2);
-    buildLane2Steps();
-    buildStep2Notes();
-  });
-  ui.lane2StepAudition.addEventListener("click", () => {
-    const step = currentStep2();
+  ui.stepAudition.addEventListener("click", () => {
+    const step = currentHarmonicStep(selectedLane);
     if (!client || step.notes.length === 0) {
       return;
     }
@@ -8857,21 +8753,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         sendAction(() => client.noteOff(note));
       }
     }, 350);
-  });
-  ui.lane2Clear.addEventListener("click", () => {
-    for (let index = 0; index < lane2Steps.length; index += 1) {
-      lane2Steps[index] = emptyStep();
-    }
-    buildLane2Steps();
-    buildStep2Notes();
-    sendAction(() => client.clearLane(Core.LANE_HARMONIC_SECOND));
-  });
-  ui.rhythmLane.addEventListener("change", () => {
-    selectedRhythmLane = Number(ui.rhythmLane.value);
-    ui.rhythmLaneLabel.textContent = RHYTHM_LANE_NAMES[selectedRhythmLane];
-    if (clientState) {
-      syncRhythmLaneControls(clientState, true);
-    }
   });
   ui.rhythmEuclidEnabled.addEventListener("change", () => {
     sendRhythmLaneParam(Core.LANE.EUCLID_ENABLED,
@@ -9114,48 +8995,21 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       Core.PARAM.GENERATIVE_FILL, 0, 100);
   });
 
-  function setTextureLaneSetting(lane, field, value) {
-    sendAction(() => client.setTextureLaneSetting(lane, field, value));
-  }
-
-  for (const [lane, enabled, length, division, direction, clear] of [
-    [0, ui.texLane1Enabled, ui.texLane1Length, ui.texLane1Division,
-      ui.texLane1Direction, ui.texLane1Clear],
-    [1, ui.texLane2Enabled, ui.texLane2Length, ui.texLane2Division,
-      ui.texLane2Direction, ui.texLane2Clear],
-  ]) {
-    enabled.addEventListener("change", () => {
-      setTextureLaneSetting(lane, Core.LANE.ENABLED, enabled.checked ? 1 : 0);
-    });
-    length.addEventListener("change", () => {
-      const value = Math.max(1, Math.min(64, Math.round(Number(length.value) || 16)));
-      length.value = String(value);
-      if (lane === selectedTextureLane) {
-        selectedTextureStep = Math.min(selectedTextureStep, value - 1);
-      }
-      buildTextureLanes();
-      buildTextureEditor();
-      setTextureLaneSetting(lane, Core.LANE.LENGTH, value);
-    });
-    division.addEventListener("change", () => {
-      setTextureLaneSetting(lane, Core.LANE.DIVISION, Number(division.value));
-    });
-    direction.addEventListener("change", () => {
-      setTextureLaneSetting(lane, Core.LANE.DIRECTION, Number(direction.value));
-    });
-    clear.addEventListener("click", () => {
-      textureLanes[lane].fill(emptyTextureStep());
-      buildTextureLanes();
-      buildTextureEditor();
-      sendAction(() => client.clearTextureLane(lane));
-    });
-  }
-
   ui.texStepLane.addEventListener("change", () => {
-    selectTextureStep(Number(ui.texStepLane.value), selectedTextureStep);
+    selectLane(textureSlotOf(Number(ui.texStepLane.value)));
   });
   ui.texStepIndex.addEventListener("change", () => {
-    selectTextureStep(selectedTextureLane, Number(ui.texStepIndex.value));
+    selectTextureStep(LANE_DEFS[selectedLane].lane,
+      Number(ui.texStepIndex.value));
+  });
+  ui.texPagePrev.addEventListener("click", () => {
+    lanePages[selectedLane] = Math.max(0, lanePages[selectedLane] - 1);
+    rebuildSelectedEditors();
+  });
+  ui.texPageNext.addEventListener("click", () => {
+    lanePages[selectedLane] = Math.min(pageCount(laneLengthCache[selectedLane]) - 1,
+      lanePages[selectedLane] + 1);
+    rebuildSelectedEditors();
   });
   ui.texStepGate.addEventListener("change", () => {
     updateTextureStep((step) => {
@@ -9210,47 +9064,21 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     });
   });
 
-  function setPercussionLaneSetting(lane, field, value) {
-    sendAction(() => client.setPercussionLaneSetting(lane, field, value));
-  }
-
-  percussionLaneControls.forEach((controls, lane) => {
-    controls.enabled.addEventListener("change", () => {
-      setPercussionLaneSetting(lane, Core.LANE.ENABLED,
-        controls.enabled.checked ? 1 : 0);
-    });
-    controls.length.addEventListener("change", () => {
-      const value = Math.max(1, Math.min(64,
-        Math.round(Number(controls.length.value) || 16)));
-      controls.length.value = String(value);
-      if (lane === selectedPercussionLane) {
-        selectedPercussionStep = Math.min(selectedPercussionStep, value - 1);
-      }
-      buildPercussionLanes();
-      buildPercussionEditor();
-      setPercussionLaneSetting(lane, Core.LANE.LENGTH, value);
-    });
-    controls.division.addEventListener("change", () => {
-      setPercussionLaneSetting(lane, Core.LANE.DIVISION,
-        Number(controls.division.value));
-    });
-    controls.direction.addEventListener("change", () => {
-      setPercussionLaneSetting(lane, Core.LANE.DIRECTION,
-        Number(controls.direction.value));
-    });
-    controls.clear.addEventListener("click", () => {
-      percussionLanes[lane].fill(emptyPercussionStep());
-      buildPercussionLanes();
-      buildPercussionEditor();
-      sendAction(() => client.clearPercussionLane(lane));
-    });
-  });
-
   ui.percStepLane.addEventListener("change", () => {
-    selectPercussionStep(Number(ui.percStepLane.value), selectedPercussionStep);
+    selectLane(percussionSlotOf(Number(ui.percStepLane.value)));
   });
   ui.percStepIndex.addEventListener("change", () => {
-    selectPercussionStep(selectedPercussionLane, Number(ui.percStepIndex.value));
+    selectPercussionStep(LANE_DEFS[selectedLane].lane,
+      Number(ui.percStepIndex.value));
+  });
+  ui.percPagePrev.addEventListener("click", () => {
+    lanePages[selectedLane] = Math.max(0, lanePages[selectedLane] - 1);
+    rebuildSelectedEditors();
+  });
+  ui.percPageNext.addEventListener("click", () => {
+    lanePages[selectedLane] = Math.min(pageCount(laneLengthCache[selectedLane]) - 1,
+      lanePages[selectedLane] + 1);
+    rebuildSelectedEditors();
   });
   ui.percStepGate.addEventListener("change", () => {
     updatePercussionStep((step) => {
@@ -9610,14 +9438,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   }
   buildUserScale();
   buildNotePads();
-  buildLaneSteps();
-  buildStepEditor();
-  buildLane2Steps();
-  buildStep2Editor();
-  buildTextureLanes();
-  buildTextureEditor();
-  buildPercussionLanes();
-  buildPercussionEditor();
+  buildLaneSelector();
+  applyLaneVisibility();
+  rebuildSelectedEditors();
   buildModulationPanel();
   setStatus("Disconnected");
   log("Ready. Connect over Bluetooth or Serial.");
