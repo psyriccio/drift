@@ -111,7 +111,7 @@ function createFakeBluetooth() {
   };
 }
 
-async function loadPage() {
+async function loadPage(options = {}) {
   const browser = new Browser({
     settings: {
       enableJavaScriptEvaluation: true,
@@ -121,6 +121,18 @@ async function loadPage() {
   });
   const page = browser.newPage();
   page.url = "http://localhost/";
+  if (options.narrow) {
+    Object.defineProperty(page.mainFrame.window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query) => ({
+        media: String(query),
+        matches: String(query).includes("max-width"),
+        addEventListener() {},
+        removeEventListener() {},
+      }),
+    });
+  }
   const bluetooth = createFakeBluetooth();
   Object.defineProperty(page.mainFrame.window.navigator, "bluetooth", {
     value: bluetooth,
@@ -5041,6 +5053,401 @@ test("Viewing or leaving Diagnostics never stops transport or issues maintenance
       "navigation must not toggle maintenance controls");
     assert.equal(page.document.getElementById("play")
       .classList.contains("active"), true);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+function pageCss() {
+  return html.slice(html.indexOf("<style>") + 7, html.indexOf("</style>"));
+}
+
+function cssRuleOf(css, selector) {
+  const match = css.match(new RegExp(
+    selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{[^}]*\\}"));
+  return match ? match[0] : null;
+}
+
+test("stylesheet delivers the wide editing range, spacing scale and contained grids", async () => {
+  const css = pageCss();
+  const mainRule = cssRuleOf(css, "main");
+  assert.ok(mainRule, "a main rule must exist");
+  const maxWidth = Number((/max-width:\s*(\d+)px/.exec(mainRule) || [])[1]);
+  assert.ok(maxWidth >= 1440 && maxWidth <= 1600,
+    `the editing maximum must sit in the 1440-1600 px range, found ${maxWidth}`);
+  for (const token of ["--space-1: 8px", "--space-2: 16px", "--space-3: 24px"]) {
+    assert.ok(css.includes(token), `the spacing scale must define ${token}`);
+  }
+  const inlineRule = cssRuleOf(css, ".inline");
+  assert.ok(inlineRule, "parameter rows must have a rule");
+  assert.ok(/display:\s*grid/.test(inlineRule),
+    "parameter rows must use CSS Grid tracks, not arbitrary flex wrapping");
+  assert.ok(/grid-template-columns/.test(inlineRule),
+    "parameter rows must declare predictable tracks");
+  assert.equal(/flex-wrap/.test(inlineRule), false,
+    "parameter rows must not rely on flex wrapping");
+  const stepGridRule = cssRuleOf(css, ".step-grid");
+  assert.ok(stepGridRule, "step grids must have a rule");
+  assert.ok(/overflow-x:\s*auto/.test(stepGridRule),
+    "step grid overflow must stay contained inside the grid");
+  assert.ok(/minmax\(0,\s*1fr\)|minmax\(42px,\s*1fr\)/.test(stepGridRule),
+    "step grid tracks must not force page-level overflow");
+  for (const size of ["large", "medium", "compact"]) {
+    assert.ok(css.includes(`.ctl-size-${size}`),
+      `the named control size ${size} must exist`);
+  }
+});
+
+test("responsive breakpoints cover wide desktop, 1024, 768 and ~390 layouts", async () => {
+  const css = pageCss();
+  const wideQuery = css.slice(css.indexOf("@media (min-width: 1128px)"));
+  assert.ok(wideQuery.length > 0,
+    "a wide-desktop breakpoint must exist");
+  const workspaceRule = cssRuleOf(wideQuery, ".workspace");
+  assert.ok(workspaceRule,
+    "the wide breakpoint must define workspace tracks");
+  assert.ok(/repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(workspaceRule),
+    "the wide workspace must use two predictable grid tracks");
+  assert.ok(/grid-column:\s*1\s*\/\s*-1/.test(wideQuery),
+    "wide controls must be able to span the full workspace");
+  assert.ok(/@media \(max-width: 768px\)/.test(css),
+    "a tablet breakpoint must exist");
+  assert.ok(/@media \(max-width: 430px\)/.test(css),
+    "a phone breakpoint must exist");
+  assert.ok(/scroll-padding-top/.test(css),
+    "the sticky transport must not cover focused content");
+});
+
+test("wide workspaces span grids and the keyboard across both tracks", async () => {
+  const page = await loadPage();
+  try {
+    for (const id of ["notePads", "harmonicGridControl", "textureLaneControl",
+      "percussionLanesControl"]) {
+      const control = page.document.getElementById(id).closest(".control");
+      assert.ok(control, `${id} must live in a control`);
+      assert.equal(control.classList.contains("workspace-wide"), true,
+        `${id} must span the wide workspace`);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("faders adapt to horizontal presentation without changing values or semantics", async () => {
+  const css = pageCss();
+  const narrowCss = css.slice(css.indexOf("@media (max-width: 768px)"));
+  assert.ok(/\.ctl\.ctl-fader \.ctl-surface\s*\{[^}]*height:\s*44px/.test(narrowCss),
+    "narrow layouts must present faders horizontally");
+  assert.ok(/width:\s*calc\(var\(--ctl-pos/.test(narrowCss),
+    "the horizontal fill must follow the control position");
+  assert.ok(/\.ctl\.ctl-fader \.ctl-handle\s*\{[^}]*left:\s*calc\(var\(--ctl-pos/
+    .test(narrowCss),
+    "the horizontal handle must follow the control position");
+  assert.ok(css.match(/\.ctl\.ctl-knob\.ctl-size-large \.ctl-surface\s*\{[^}]*width:\s*88px/),
+    "the knob classes must have matching geometry rules");
+  assert.ok(css.match(/\.ctl\.ctl-fader\.ctl-size-medium \.ctl-surface\s*\{[^}]*height:\s*104px/),
+    "the fader classes must have matching geometry rules");
+
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { masterVolume: 13107 });
+    const surface = surfaceOf(page, "masterVolume");
+    assert.equal(surface.getAttribute("aria-orientation"), "vertical",
+      "a desktop fader must announce its vertical orientation");
+    assert.equal(controlRoot(page, "masterVolume").style
+      .getPropertyValue("--ctl-pos"), "0.4",
+      "the fader position must be exposed for responsive geometry");
+    assert.equal(valueTextOf(page, "masterVolume"), "40%");
+  } finally {
+    await page.close();
+  }
+
+  const narrow = await loadPage({ narrow: true });
+  try {
+    await connect(narrow);
+    emitState(narrow, { masterVolume: 13107 });
+    const surface = surfaceOf(narrow, "masterVolume");
+    assert.equal(surface.getAttribute("aria-orientation"), "horizontal",
+      "a narrow-viewport fader must announce its horizontal orientation");
+    assert.equal(valueTextOf(narrow, "masterVolume"), "40%",
+      "the narrow presentation must not change the value");
+    surface.dispatchEvent(pointerEvent(narrow, "pointerdown",
+      { clientY: 400, pointerId: 61 }));
+    surface.dispatchEvent(pointerEvent(narrow, "pointermove",
+      { clientY: 360, pointerId: 61 }));
+    surface.dispatchEvent(pointerEvent(narrow, "pointerup",
+      { clientY: 360, pointerId: 61 }));
+    assert.equal(valueTextOf(narrow, "masterVolume"), "67%",
+      "vertical drag must keep the same pointer semantics");
+    await sleep(90);
+    const frames = paramFrames(narrow)
+      .filter((frame) => frame.param === narrow.Core.PARAM.MASTER_VOLUME);
+    assert.deepEqual(frames[frames.length - 1], {
+      param: narrow.Core.PARAM.MASTER_VOLUME,
+      value: Math.round((67 * 32767) / 100),
+    }, "the horizontal presentation must send the same parameter values");
+    const entry = entryOf(narrow, "masterVolume");
+    valueButtonOf(narrow, "masterVolume").click();
+    entry.value = "25";
+    entry.dispatchEvent(keyEvent(narrow, "Enter"));
+    assert.equal(valueTextOf(narrow, "masterVolume"), "25%",
+      "exact entry must keep working in the narrow presentation");
+  } finally {
+    await narrow.close();
+  }
+});
+
+test("interactive hit areas around 40-44 px and focus visibility are declared", async () => {
+  const css = pageCss();
+  const buttonRule = cssRuleOf(css, "button");
+  assert.ok(/min-height:\s*4[04]px/.test(buttonRule),
+    "primary buttons must keep an approximately 40-44 px hit area");
+  const navRule = cssRuleOf(css, ".workspace-nav button");
+  assert.ok(navRule && /min-height:\s*4[34]px/.test(navRule),
+    "navigation buttons must keep a 44 px hit area");
+  const stepRule = cssRuleOf(css, ".step-grid button");
+  assert.ok(stepRule && /min-height:\s*44px/.test(stepRule),
+    "step buttons must keep a 44 px hit area");
+  const summaryRule = cssRuleOf(css, "details.advanced > summary");
+  assert.ok(summaryRule && /min-height:\s*40px/.test(summaryRule),
+    "disclosures must keep an approximately 40 px hit area");
+  assert.ok(/\.ctl-size-compact \.ctl-surface::after\s*\{[^}]*inset:\s*-6px/
+    .test(css),
+    "compact knobs must extend their hit area beyond the visual size");
+  for (const selector of ["button:focus-visible", "select:focus-visible",
+    "input:focus-visible", "summary:focus-visible",
+    ".ctl-surface:focus-visible"]) {
+    assert.ok(css.includes(selector),
+      `keyboard focus must be visibly styled for ${selector}`);
+  }
+  assert.ok(/@media \(prefers-reduced-motion:\s*reduce\)/.test(css),
+    "the reduced-motion preference must be respected");
+});
+
+test("tab order follows the visual task and hidden workspaces stay unfocusable", async () => {
+  const page = await loadPage();
+  try {
+    const doc = page.document;
+    const follows = (a, b) =>
+      Boolean(a.compareDocumentPosition(b) &
+        page.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(follows(doc.getElementById("bleConnect"),
+      doc.getElementById("workspace-nav")),
+      "the connection header must come before navigation");
+    assert.ok(follows(doc.getElementById("workspace-nav"),
+      doc.getElementById("transport-bar")),
+      "navigation must come before the transport bar");
+    assert.ok(follows(doc.getElementById("transport-bar"),
+      doc.getElementById("workspace-perform")),
+      "the transport bar must come before workspace content");
+    assert.equal(doc.querySelectorAll("h1").length, 1,
+      "the application must expose exactly one top-level heading");
+    const nav = doc.getElementById("workspace-nav");
+    const buttons = [...nav.querySelectorAll("button")];
+    for (const button of buttons) {
+      const workspace = doc.getElementById(
+        `workspace-${button.dataset.workspace}`);
+      const headings = workspace.querySelectorAll("h2");
+      assert.equal(headings.length, 1,
+        `${button.dataset.workspace} must expose one semantic heading`);
+      assert.equal(headings[0].textContent.trim(), button.textContent.trim(),
+        `${button.dataset.workspace} heading must match its navigation label`);
+    }
+    const selected = nav.querySelector('[aria-current="page"]');
+    assert.equal(selected.textContent.trim(), "Perform");
+    for (const button of buttons.slice(1)) {
+      const workspace = doc.getElementById(
+        `workspace-${button.dataset.workspace}`);
+      assert.equal(workspace.inert, true,
+        `${button.dataset.workspace} must stay unfocusable while hidden`);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+function accessibleNameOf(doc, element) {
+  const label = element.getAttribute("aria-label");
+  if (label && label.trim()) {
+    return label.trim();
+  }
+  const id = element.getAttribute("id");
+  if (id) {
+    const explicit = doc.querySelector(`label[for="${id}"]`);
+    if (explicit && explicit.textContent.trim()) {
+      return explicit.textContent.trim();
+    }
+  }
+  const wrapper = element.closest("label");
+  if (wrapper && wrapper.textContent.trim()) {
+    return wrapper.textContent.trim();
+  }
+  return element.textContent.trim();
+}
+
+test("every interactive control exposes an accessible name and slider metadata", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    const doc = page.document;
+    const missingNames = [];
+    const audit = (scope) => {
+      for (const element of scope.querySelectorAll(
+        "button, select, input, summary")) {
+        if (element.hidden || element.closest("[hidden]")) {
+          continue;
+        }
+        if (!accessibleNameOf(doc, element)) {
+          missingNames.push(element.id || element.outerHTML.slice(0, 60));
+        }
+      }
+    };
+    audit(doc.querySelector("header"));
+    audit(doc.getElementById("transport-bar"));
+    audit(doc.getElementById("workspace-nav"));
+    const nav = doc.getElementById("workspace-nav");
+    for (const button of nav.querySelectorAll("button")) {
+      button.click();
+      audit(doc.getElementById(`workspace-${button.dataset.workspace}`));
+    }
+    assert.deepEqual(missingNames, [],
+      "no interactive control may lack an accessible name");
+
+    const sliders = [...doc.querySelectorAll('[role="slider"]')];
+    assert.ok(sliders.length >= 40,
+      "the custom control system must still expose its sliders");
+    const missingMetadata = [];
+    for (const slider of sliders) {
+      const label = slider.getAttribute("aria-label");
+      const min = Number(slider.getAttribute("aria-valuemin"));
+      const max = Number(slider.getAttribute("aria-valuemax"));
+      const now = slider.getAttribute("aria-valuenow");
+      const text = slider.getAttribute("aria-valuetext");
+      if (!label || !Number.isFinite(min) || !Number.isFinite(max) ||
+          max <= min || now === null || text === null) {
+        missingMetadata.push(slider.getAttribute("aria-label"));
+      }
+    }
+    assert.deepEqual(missingMetadata, [],
+      "every slider must expose name, range and value metadata");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("state cues never rely on colour alone", async () => {
+  const css = pageCss();
+  assert.ok(/border-style:\s*dashed/.test(css),
+    "the queued variation state must add a dashed border cue");
+  assert.ok(/button\.active\s*\{[^}]*outline/.test(css),
+    "the active state must add an outline cue");
+  assert.ok(/button\.pending\s*\{[^}]*box-shadow/.test(css),
+    "the pending state must add an inset shadow cue");
+  assert.ok(/cursor:\s*not-allowed/.test(css),
+    "the disabled state must add a cursor cue next to its opacity");
+  const nonNeutral = /\.ctl\.is-non-neutral \.ctl-value\s*\{[^}]*text-decoration/
+    .test(css);
+  assert.ok(nonNeutral,
+    "the shaped macro state must add an underline cue beside its colour");
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { macros: [102, 64, 64, 64, 64, 13] });
+    assert.equal(controlRoot(page, "macroDensity").classList.contains(
+      "is-non-neutral"), true);
+    emitState(page, { variationActive: 1, variationRequested: 2 });
+    const queued = variationButton(page, 2);
+    assert.equal(queued.classList.contains("queued"), true,
+      "the queued state must be class-addressable");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("contract audit: pre-redesign capabilities remain reachable without duplicates", async () => {
+  const page = await loadPage();
+  try {
+    const doc = page.document;
+    for (const gone of ["performMasterVolume", "rhythmLane", "texStepLane",
+      "percStepLane"]) {
+      assert.equal(doc.getElementById(gone), null,
+        `the superseded ${gone} control must not exist`);
+    }
+    assert.equal(doc.querySelectorAll("[id='masterVolume']").length, 1,
+      "Master volume must keep exactly one editor");
+    assert.equal(doc.querySelectorAll("[id='tempo']").length, 1,
+      "Tempo must keep exactly one editor");
+    assert.equal(doc.querySelectorAll("#laneSelector button").length, 8,
+      "all eight lanes must use one selection model");
+    const inventory = {
+      "workspace-perform": ["macroDensity", "macroChaos",
+        "generativeRegenerate", "generativeSeed", "notePads", "harmonicMode",
+        "octave", "velocity", "glide", "bend", "allNotes", "performScenePick",
+        "performSceneLoad", "performSceneStatus"],
+      "workspace-sequencer": ["laneSelector", "laneEnabled", "laneLength",
+        "laneDivision", "laneDirection", "lanePosition", "laneClear",
+        "laneSteps", "stepIndex", "stepOctave", "stepVelocity", "stepNotes",
+        "stepAudition", "stepClear", "texLane1Steps", "texLane2Steps",
+        "texStepIndex", "texStepGate", "texStepBurstFlag", "texStepFilter",
+        "texStepHold", "texStepClear", "percStepIndex", "percStepGate",
+        "percStepAccent", "percStepClear", "rhythmProbability",
+        "rhythmVelocityVariation", "rhythmRatchet", "rhythmSwing",
+        "rhythmMicrotiming", "rhythmSeed", "rhythmEuclid"],
+      "workspace-sound": ["qualityProfile", "harmonicVoices", "root", "scale",
+        "quantize", "rangeLow", "rangeHigh", "userScale", "osc1Wave",
+        "osc1Level", "osc2Wave", "osc2Level", "osc2Ratio", "osc2Coarse",
+        "pwm", "dissonance", "attack", "release", "filterMode", "filterCutoff",
+        "filterResonance", "filterEnvAmount", "filterAttack", "filterDecay",
+        "filterSustain", "filterRelease", "driveEnable", "foldEnable",
+        "syncEnable", "driveAmount", "foldAmount", "pitchDrift", "filterDrift",
+        "driftRate", "harmonicLevel", "pan", "texColor", "texDecorrelation",
+        "texGate", "texBurst", "texAllOff", "texFilterMode", "texRouting",
+        "texCutoff", "texResonance", "texDustDensity", "texDustLevel",
+        "texBurstMs", "texAmDepth", "texAmRate", "texLevel", "texWidth",
+        "texFxSend", "percVoiceSelector", "percModel", "percAudition",
+        "percTune", "percDecay", "percTone", "percDirt", "percInharmonicity",
+        "percLevel", "percPan", "percFxSend", "percNote0", "percChoke0"],
+      "workspace-fx": ["delayTime", "delayTaps", "delayMode", "delayFeedback",
+        "delayDamping", "delayWet", "delayModDepth", "delayModRate",
+        "delayHarmonicSend", "delayTextureSend", "delayPercussionSend",
+        "reverbSize", "reverbDamping", "reverbWet", "reverbModDepth",
+        "reverbModRate", "reverbHarmonicSend", "reverbTextureSend",
+        "reverbPercussionSend", "modMatrix", "modSources", "modLfoRate0",
+        "modWalkRate0", "modShSeed0", "modCcNumber0", "modLfoValue0"],
+      "workspace-scenes": ["factoryScene", "factoryLoad", "factorySearch",
+        "factorySearchOut", "factoryCopy", "factoryCopyPlan", "slotGrid",
+        "sceneSlot", "sceneSlotSave", "sceneSlotLoad", "sceneSave",
+        "sceneRecall", "sceneDownload", "sceneImport", "sceneFile",
+        "autostart", "startupStatus"],
+      "workspace-diagnostics": ["diagSummary", "diagAdvanced", "diag", "tone",
+        "requestState", "log"],
+    };
+    for (const [workspaceId, ids] of Object.entries(inventory)) {
+      for (const id of ids) {
+        const element = doc.getElementById(id);
+        assert.ok(element, `${id} must exist`);
+        assert.equal(element.closest(`#${workspaceId}`) !== null, true,
+          `${id} must be reachable in ${workspaceId}`);
+      }
+    }
+    for (const id of ["play", "stop", "tempo", "tempoNumber", "level",
+      "masterVolume", "panic", "variationButtons"]) {
+      const element = doc.getElementById(id);
+      assert.ok(element, `${id} must exist`);
+      assert.equal(element.closest("#transport-bar") !== null, true,
+        `${id} must stay in the persistent transport bar`);
+    }
+    for (const id of ["status", "statusText", "bleConnect", "serialConnect",
+      "reconnect", "disconnect"]) {
+      const element = doc.getElementById(id);
+      assert.ok(element, `${id} must exist`);
+      assert.equal(element.closest("header") !== null, true,
+        `${id} must stay in the persistent connection header`);
+    }
     assert.deepEqual(readConsoleErrors(page), []);
   } finally {
     await page.close();

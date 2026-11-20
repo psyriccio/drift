@@ -16,3 +16,4 @@ Durable decisions for the Perform-first browser UI redesign
 - [2026-11-20 — FX and modulation workspace](2026-11-20-fx-and-modulation-workspace.md)
 - [2026-11-20 — Scenes workspace with factory browser and archive](2026-11-20-scenes-workspace.md)
 - [2026-11-20 — Diagnostics maintenance workspace](2026-11-20-diagnostics-maintenance-workspace.md)
+- [2026-11-20 — Responsive and accessible instrument polish](2026-11-20-responsive-accessibility-polish.md)
