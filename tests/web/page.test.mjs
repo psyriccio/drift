@@ -4801,3 +4801,248 @@ test("Archive keeps transfer messaging and Startup keeps the power-on parameter"
     await page.close();
   }
 });
+
+function openDiagnostics(page) {
+  page.document.querySelector('[data-workspace="diagnostics"]').click();
+  const diagnostics = page.document.getElementById("workspace-diagnostics");
+  assert.equal(diagnostics.hidden, false,
+    "the Diagnostics workspace must be reachable");
+  return diagnostics;
+}
+
+function summaryRow(page, key) {
+  const row = page.document.querySelector(
+    `#diagSummary .diag-row[data-key="${key}"]`);
+  assert.ok(row, `the diagnostics summary must expose its ${key} row`);
+  return row;
+}
+
+function rowValue(row) {
+  return row.querySelector("span:last-child").textContent;
+}
+
+function rowCue(row) {
+  const cue = row.querySelector(".diag-cue");
+  return cue ? cue.textContent : null;
+}
+
+test("Diagnostics opens with health, timing, fault, audio and memory summaries", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {
+      flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
+      cpuPermille: 37, renderAvg: 107, renderMax: 240,
+      heapFree: 200000, heapLargest: 110000,
+      masterPeak: 21000, masterSaturated: 0,
+    });
+    assert.equal(page.document.getElementById("workspace-diagnostics").hidden,
+      true, "Diagnostics must not reserve space in the default layout");
+    openDiagnostics(page);
+    const summary = page.document.getElementById("diagSummary");
+    assert.equal(summary.closest("#workspace-diagnostics") !== null, true);
+    assert.ok(summary.compareDocumentPosition(
+      page.document.getElementById("diagAdvanced")) &
+      page.window.Node.DOCUMENT_POSITION_FOLLOWING,
+      "the summary must open the workspace before the advanced detail");
+    let health = summaryRow(page, "health");
+    assert.equal(rowValue(health), "Healthy");
+    assert.equal(health.dataset.state, "ok");
+    assert.equal(rowCue(health), "\u2713",
+      "the healthy state must carry a non-colour cue");
+    const timing = summaryRow(page, "timing");
+    assert.equal(rowValue(timing), "3.7% · avg 107 us · max 240 us");
+    let faults = summaryRow(page, "faults");
+    assert.equal(rowValue(faults), "0");
+    assert.equal(faults.dataset.state, "ok");
+    assert.equal(rowCue(faults), "\u2713",
+      "zero faults must be distinguishable without colour");
+    const audio = summaryRow(page, "audio");
+    assert.equal(rowValue(audio), "Playing · peak 21000");
+    assert.equal(audio.dataset.state, "ok");
+    const memory = summaryRow(page, "memory");
+    assert.equal(rowValue(memory), "Heap 195.3 kB free · largest 107.4 kB");
+
+    emitState(page, {
+      flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
+      underruns: 2, queueOverflows: 1, deadline: 3, dropped: 0,
+      controlDropped: 2, controlOverflows: 1,
+      masterPeak: 21000, masterSaturated: 33,
+    });
+    health = summaryRow(page, "health");
+    assert.equal(rowValue(health), "Faults detected");
+    assert.equal(health.dataset.state, "fault");
+    assert.equal(rowCue(health), "\u2715",
+      "the fault state must carry a non-colour cue distinct from ok");
+    faults = summaryRow(page, "faults");
+    assert.equal(rowValue(faults), "9 faults");
+    assert.equal(faults.dataset.state, "fault");
+    assert.equal(rowCue(faults), "\u2715");
+    const saturatedAudio = summaryRow(page, "audio");
+    assert.match(rowValue(saturatedAudio), /33 saturated/);
+    assert.equal(saturatedAudio.dataset.state, "warn");
+    assert.equal(rowCue(saturatedAudio), "\u25B2",
+      "the warning state must carry its own non-colour cue");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Advanced diagnostics keeps every complete value group under a disclosure", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {
+      bpm: 137, cpuPermille: 37, heapFree: 200000,
+      masterPeak: 21000, underruns: 2,
+    });
+    openDiagnostics(page);
+    const details = page.document.getElementById("diagAdvanced");
+    assert.equal(details.tagName, "DETAILS",
+      "the deep state detail must be an advanced disclosure");
+    assert.equal(details.open, false,
+      "the complete detail must start collapsed");
+    assert.equal(details.querySelector("summary").textContent.trim(),
+      "Advanced diagnostics");
+    assert.equal(page.document.getElementById("diag")
+      .closest("#diagAdvanced") !== null, true,
+      "the complete values must live under the advanced disclosure");
+    details.open = true;
+    const titles = [...details.querySelectorAll(".diag-group h3")]
+      .map((heading) => heading.textContent.trim());
+    assert.deepEqual(titles, [
+      "Harmonic", "Transport", "Sequencer", "Texture", "Percussion",
+      "Delay", "Reverb", "Master", "Audio clock", "Memory and tasks",
+      "Fault counters",
+    ], "every complete diagnostic group must remain available");
+    const rowsByLabel = new Map([...details.querySelectorAll(".diag-row")]
+      .map((row) => [row.querySelector("span").textContent, row]));
+    assert.equal(rowValue(rowsByLabel.get("Tempo")), "137 BPM");
+    assert.equal(rowValue(rowsByLabel.get("CPU")), "3.7%");
+    assert.equal(rowValue(rowsByLabel.get("Heap free")), "195.3 kB");
+    assert.equal(rowValue(rowsByLabel.get("Peak")), "21000");
+    const underruns = rowsByLabel.get("Underruns");
+    assert.equal(rowValue(underruns), "2");
+    assert.equal(underruns.dataset.state, "fault");
+    assert.equal(rowCue(underruns), "\u2715",
+      "a nonzero fault counter must carry a non-colour fault cue");
+    emitState(page, { underruns: 0, queueOverflows: 0, deadline: 0,
+      dropped: 0, controlDropped: 0, controlOverflows: 0 });
+    const cleared = [...details.querySelectorAll(".diag-row")]
+      .find((row) => row.querySelector("span").textContent === "Underruns");
+    assert.equal(rowValue(cleared), "0");
+    assert.equal(cleared.dataset.state, undefined,
+      "a zeroed fault counter must not show a fault state");
+    assert.equal(rowCue(cleared), null);
+    assert.equal([...details.querySelectorAll(".diag-row")]
+      .some((row) => row.dataset.state === "fault"), false,
+      "a fault-free STATE must leave no fault rows in the detail");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Diagnostic Tone, Refresh State and the severity-aware log live in Diagnostics", async () => {
+  const page = await loadPage();
+  try {
+    for (const id of ["tone", "requestState", "log", "diag"]) {
+      const element = page.document.getElementById(id);
+      assert.equal(element.closest("#workspace-diagnostics") !== null, true,
+        `${id} must live in Diagnostics`);
+      assert.equal(element.closest("#workspace-perform"), null,
+        `${id} must not take space in Perform`);
+    }
+    const log = page.document.getElementById("log");
+    assert.equal(log.getAttribute("aria-live"), "polite",
+      "the log must keep its accessible live-status behaviour");
+    assert.equal(log.getAttribute("role"), "log");
+    await connect(page);
+    emitState(page, {});
+    const tone = page.document.getElementById("tone");
+    assert.equal(tone.checked, false);
+    tone.checked = true;
+    tone.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TONE_ENABLE), {
+      param: page.Core.PARAM.TONE_ENABLE,
+      value: 1,
+    }, "enabling the tone must send the existing maintenance parameter");
+    emitState(page, {
+      flags: page.Core.FLAGS.BLE_CONNECTED | page.Core.FLAGS.TONE,
+    });
+    assert.equal(tone.checked, true,
+      "STATE must remain authoritative for the tone toggle");
+    tone.checked = false;
+    tone.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TONE_ENABLE), {
+      param: page.Core.PARAM.TONE_ENABLE,
+      value: 0,
+    });
+    const stateRequestsBefore = framesOf(page, page.Core.OP.GET_STATE).length;
+    page.document.getElementById("requestState").click();
+    assert.equal(framesOf(page, page.Core.OP.GET_STATE).length,
+      stateRequestsBefore + 1,
+      "Refresh state must send the existing GET_STATE operation");
+    openDiagnostics(page);
+    const lines = () => [...log.children];
+    assert.ok(lines().some((line) =>
+      line.textContent.includes("\u2713") &&
+      line.textContent.includes("Connected over Bluetooth")),
+      "a successful action must log a readable success severity");
+    page.bluetooth.ackResults[page.Core.OP.SCENE_FACTORY_LOAD] = 3;
+    page.document.getElementById("factoryLoad").click();
+    await flushPageTasks();
+    const failure = lines().at(-1);
+    assert.ok(failure.textContent.includes("\u2715") &&
+      failure.textContent.includes("Factory scene load failed"),
+      "a failed action must log a readable failure severity");
+    for (let index = 0; index < 90; index += 1) {
+      page.document.getElementById("factoryLoad").click();
+      await flushPageTasks();
+    }
+    assert.equal(log.childElementCount, 80,
+      "the log must retain its bounded history");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Viewing or leaving Diagnostics never stops transport or issues maintenance commands", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {
+      flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
+    });
+    page.document.getElementById("play").click();
+    assert.equal(lastFrameOf(page, page.Core.OP.SET_TRANSPORT).payload[0], 1);
+    const framesBefore = page.bluetooth.frames.length;
+    const transportFramesBefore =
+      framesOf(page, page.Core.OP.SET_TRANSPORT).length;
+    const stateRequestsBefore = framesOf(page, page.Core.OP.GET_STATE).length;
+    openDiagnostics(page);
+    assert.equal(page.document.getElementById("play")
+      .classList.contains("active"), true,
+      "viewing Diagnostics must not stop playback");
+    page.document.querySelector('[data-workspace="perform"]').click();
+    openDiagnostics(page);
+    page.document.querySelector('[data-workspace="scenes"]').click();
+    assert.equal(page.bluetooth.frames.length, framesBefore,
+      "navigating around Diagnostics must not send any command");
+    assert.equal(framesOf(page, page.Core.OP.SET_TRANSPORT).length,
+      transportFramesBefore,
+      "leaving Diagnostics must not touch the transport");
+    assert.equal(framesOf(page, page.Core.OP.GET_STATE).length,
+      stateRequestsBefore,
+      "viewing Diagnostics must not issue maintenance refresh commands");
+    assert.equal(page.document.getElementById("tone").checked, false,
+      "navigation must not toggle maintenance controls");
+    assert.equal(page.document.getElementById("play")
+      .classList.contains("active"), true);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});

@@ -117,8 +117,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 .diag-row { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; font-size: 13px; }
 .diag-row span:first-child { color: var(--muted); }
 .diag-row span:last-child { color: #eef3f5; font-variant-numeric: tabular-nums; text-align: right; }
-.diag-row.bad span:last-child { color: var(--bad); }
-.diag-row.warn span:last-child { color: var(--warn); }
+.diag-row.bad span:last-child, .diag-row[data-state="fault"] span:last-child { color: var(--bad); }
+.diag-row.warn span:last-child, .diag-row[data-state="warn"] span:last-child { color: var(--warn); }
+.diag-cue { font-weight: 700; }
+.diag-summary .diag-row span:last-child { font-weight: 650; }
 .log {
   margin-top: 14px; height: 132px; overflow: auto; border: 1px solid var(--line);
   border-radius: 10px; background: #0a0d10; padding: 10px;
@@ -1142,19 +1144,40 @@ input[type="search"] {
         </div>
         <input id="level" type="range" min="0" max="100" step="1" value="0" disabled>
       </div>
-      <div class="control">
-        <label class="toggle"><input id="tone" type="checkbox" disabled> Diagnostic tone</label>
+      <div class="control" id="diagSummaryControl">
+        <div class="control-head">
+          <label>Diagnostics summary</label>
+        </div>
+        <div id="diagSummary" class="diag diag-summary">
+          <div class="diag-row" data-key="health"><span>Health</span><span>Waiting for device state</span></div>
+        </div>
+        <p class="hint">Health, timing, fault, audio and memory values arrive with every STATE update; the complete instrument detail sits under Advanced diagnostics below.</p>
+      </div>
+      <div class="control" id="diagMaintenance">
+        <div class="control-head">
+          <label>Maintenance</label>
+        </div>
+        <div class="inline">
+          <label class="toggle"><input id="tone" type="checkbox" disabled> Diagnostic tone</label>
+          <button id="requestState" disabled>Refresh state</button>
+        </div>
         <p class="hint">The metronome transport is independent of the browser connection. Closing or reconnecting this page does not send Stop.</p>
       </div>
-      <div class="control">
-        <button id="requestState" disabled>Refresh state</button>
+      <div class="control" id="diagLogControl">
+        <div class="control-head">
+          <label>Activity log</label>
+        </div>
+        <div id="log" class="log" role="log" aria-live="polite"></div>
       </div>
-      <div id="log" class="log" aria-live="polite"></div>
     </section>
 
     <section class="panel">
       <h2>Live diagnostics</h2>
-      <div id="diag" class="diag"></div>
+      <details id="diagAdvanced" class="advanced">
+        <summary>Advanced diagnostics</summary>
+        <p class="hint">Complete Harmonic, Transport, Sequencer, Texture, Percussion, Delay, Reverb, Master, audio clock, memory/task and fault-counter values from the live STATE.</p>
+        <div id="diag" class="diag"></div>
+      </details>
       <p class="hint">Bluetooth notifications are limited to 5 per second. Serial diagnostics are polled every 250 ms. Audio runs on the device and is never paused by a connection change.</p>
     </section>
   </div>
@@ -5638,6 +5661,8 @@ input[type="search"] {
     levelOut: document.getElementById("levelOut"),
     tone: document.getElementById("tone"),
     requestState: document.getElementById("requestState"),
+    diagSummary: document.getElementById("diagSummary"),
+    diagAdvanced: document.getElementById("diagAdvanced"),
     diag: document.getElementById("diag"),
     log: document.getElementById("log"),
   };
@@ -5705,9 +5730,10 @@ input[type="search"] {
       fx: ["delayActivity", "reverbActivity", "modActivity"],
       scenes: ["factoryStatus", "slotStatus", "sceneStatus", "archiveStatus",
         "autostart"],
-      diagnostics: ["tone", "requestState", "log", "diag"],
+      diagnostics: ["diagSummaryControl", "diagMaintenance", "diagLogControl",
+        "diagAdvanced"],
     };
-    const diagnosticsHint = ui.diag.nextElementSibling;
+    const diagnosticsHint = ui.diagAdvanced.nextElementSibling;
     for (const [key, ids] of Object.entries(moves)) {
       const workspace = sections.get(key);
       for (const id of ids) {
@@ -7126,11 +7152,15 @@ input[type="search"] {
   buildGenerativeControls();
   buildPercussionControls();
 
+  const LOG_CUES = { bad: "\u2715", good: "\u2713", warn: "\u25B2" };
+
   function log(message, kind) {
     const line = document.createElement("div");
-    line.textContent = `${new Date().toLocaleTimeString()}  ${message}`;
+    const cue = kind ? `${LOG_CUES[kind] ?? ""}  ` : "";
+    line.textContent = `${new Date().toLocaleTimeString()}  ${cue}${message}`;
     if (kind) {
       line.className = kind;
+      line.dataset.kind = kind;
     }
     ui.log.append(line);
     while (ui.log.childElementCount > 80) {
@@ -8510,6 +8540,65 @@ input[type="search"] {
       }
   }
 
+  const DIAG_CUES = { fault: "\u2715", warn: "\u25B2", ok: "\u2713" };
+
+  function diagCue(kind) {
+    const cue = document.createElement("span");
+    cue.className = "diag-cue";
+    cue.setAttribute("aria-hidden", "true");
+    cue.textContent = DIAG_CUES[kind] ?? "";
+    return cue;
+  }
+
+  function summaryRow(key, label, value, kind) {
+    const row = document.createElement("div");
+    row.className = "diag-row";
+    row.dataset.key = key;
+    if (kind) {
+      row.dataset.state = kind;
+    }
+    const name = document.createElement("span");
+    name.textContent = label;
+    const val = document.createElement("span");
+    val.textContent = value;
+    if (kind) {
+      row.append(name, diagCue(kind), val);
+    } else {
+      row.append(name, val);
+    }
+    return row;
+  }
+
+  function renderDiagnosticsSummary(state) {
+    const faults = (state.underruns ?? 0) + (state.queueOverflows ?? 0) +
+      (state.deadline ?? 0) + (state.dropped ?? 0) +
+      (state.controlDropped ?? 0) + (state.controlOverflows ?? 0);
+    const saturated = state.masterSaturated ?? 0;
+    const playing = Boolean(state.flags & Core.FLAGS.PLAYING);
+    const health = faults > 0
+      ? ["Faults detected", "fault"]
+      : saturated > 0
+        ? ["Output clipping", "warn"]
+        : ["Healthy", "ok"];
+    const cpu = ((state.cpuPermille ?? 0) / 10).toFixed(1);
+    const audio = `${playing ? "Playing" : "Stopped"} · peak ${state.masterPeak ?? 0}` +
+      (saturated > 0 ? ` · ${saturated} saturated` : "");
+    while (ui.diagSummary.firstChild) {
+      ui.diagSummary.firstChild.remove();
+    }
+    ui.diagSummary.append(
+      summaryRow("health", "Health", health[0], health[1]),
+      summaryRow("timing", "CPU / render timing",
+        `${cpu}% · avg ${state.renderAvg ?? 0} us · max ${state.renderMax ?? 0} us`),
+      summaryRow("faults", "Fault counters",
+        faults > 0 ? `${faults} faults` : "0",
+        faults > 0 ? "fault" : "ok"),
+      summaryRow("audio", "Audio", audio, saturated > 0 ? "warn" : "ok"),
+      summaryRow("memory", "Memory",
+        `Heap ${Core.formatBytes(state.heapFree ?? 0)} free · largest ${Core.formatBytes(state.heapLargest ?? 0)}`),
+    );
+  }
+
   function renderState(state) {
     if (document.activeElement !== ui.tempo) {
       ui.tempo.value = String(state.bpm);
@@ -8736,6 +8825,8 @@ input[type="search"] {
     renderModulation(state);
     renderRhythmLane(state);
 
+    renderDiagnosticsSummary(state);
+
     while (ui.diag.firstChild) {
       ui.diag.firstChild.remove();
     }
@@ -8747,12 +8838,20 @@ input[type="search"] {
       section.append(heading);
       for (const row of group.rows) {
         const line = document.createElement("div");
+        const rowState = row.bad ? "fault" : row.warn ? "warn" : null;
         line.className = `diag-row${row.bad ? " bad" : ""}${row.warn ? " warn" : ""}`;
+        if (rowState) {
+          line.dataset.state = rowState;
+        }
         const label = document.createElement("span");
         label.textContent = row.label;
         const value = document.createElement("span");
         value.textContent = row.value;
-        line.append(label, value);
+        if (rowState) {
+          line.append(label, diagCue(rowState), value);
+        } else {
+          line.append(label, value);
+        }
         section.append(line);
       }
       ui.diag.append(section);
