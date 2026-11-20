@@ -208,6 +208,26 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   margin-top: 12px;
 }
 .expressive-row .ctl { margin-top: 0; }
+.sound-subview {
+  border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 16px 16px; background: #0e1216;
+}
+.sound-subview .sound-subview-title {
+  margin: 0; font-size: 15px; color: #cbd3d9; letter-spacing: 0.06em;
+}
+.sound-group { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.sound-group:first-of-type { border-top: 0; margin-top: 10px; padding-top: 0; }
+.sound-group h4 {
+  margin: 0 0 10px; font-size: 12px; color: #a9b3bb;
+  text-transform: uppercase; letter-spacing: 0.1em;
+}
+.knob-row {
+  display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start;
+  margin-top: 12px;
+}
+.knob-row .ctl { margin-top: 0; }
+.sound-group .control-head { margin-top: 10px; }
+.sound-group .control-head:first-of-type { margin-top: 0; }
 @media (max-width: 860px) {
   .grid { grid-template-columns: 1fr; }
   .brand h1 { font-size: 34px; }
@@ -838,243 +858,173 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         <p class="hint">Pointer-down plays and pointer-up releases in Poly and Mono; Drone latches a note until you re-press it or clear all voices. All notes off releases held voices normally; Panic is the stronger recovery action in the transport bar.</p>
       </div>
 
-      <div class="control">
-        <div class="control-head">
-          <label>Harmonic field</label>
-        </div>
-        <div class="inline">
-          <label class="toggle">Quality
-            <select id="qualityProfile" disabled>
-              <option value="0" selected>Balanced Space</option>
-              <option value="1">Wide Harmony</option>
-            </select>
-          </label>
-          <label class="toggle">Voices
-            <select id="harmonicVoices" disabled>
-              <option value="2" selected>2</option>
-              <option value="3">3</option>
-            </select>
-          </label>
-          <label class="toggle">Root
-            <select id="root" disabled>
-              <option value="0">C</option>
-              <option value="1">C#</option>
-              <option value="2">D</option>
-              <option value="3">D#</option>
-              <option value="4">E</option>
-              <option value="5">F</option>
-              <option value="6">F#</option>
-              <option value="7">G</option>
-              <option value="8">G#</option>
-              <option value="9">A</option>
-              <option value="10">A#</option>
-              <option value="11">B</option>
-            </select>
-          </label>
-          <label class="toggle">Scale
-            <select id="scale" disabled>
-              <option value="0">Minor pentatonic</option>
-              <option value="1">Dorian</option>
-              <option value="2">Phrygian</option>
-              <option value="3">Major</option>
-              <option value="4">Minor</option>
-              <option value="5">Whole tone</option>
-              <option value="6">User</option>
-            </select>
-          </label>
-          <label class="toggle"><input id="quantize" type="checkbox" disabled> Quantize</label>
-        </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Low <input id="rangeLow" type="number" min="0" max="116" step="1" value="36" disabled></label>
-          <label class="toggle">High <input id="rangeHigh" type="number" min="11" max="127" step="1" value="96" disabled></label>
-        </div>
-        <div id="userScale" class="note-pads" style="margin-top:8px"></div>
-        <p class="hint">Quality, voices and the harmonic field shape how the keyboard sounds. Playback follows the global transport and the current field.</p>
-      </div>
+      <div class="control sound-subview" id="sound-harmonic">
+        <h3 class="sound-subview-title">Harmonic</h3>
 
-      <div class="control">
-        <div class="control-head">
-          <label for="harmonicLevel">Harmonic level</label>
-          <output id="harmonicLevelOut">80%</output>
+        <div class="sound-group">
+          <h4>Voice / field</h4>
+          <div class="inline">
+            <label class="toggle">Quality
+              <select id="qualityProfile" disabled>
+                <option value="0" selected>Balanced Space</option>
+                <option value="1">Wide Harmony</option>
+              </select>
+            </label>
+            <label class="toggle">Voices
+              <select id="harmonicVoices" disabled>
+                <option value="2" selected>2</option>
+                <option value="3">3</option>
+              </select>
+            </label>
+            <label class="toggle">Root
+              <select id="root" disabled>
+                <option value="0">C</option>
+                <option value="1">C#</option>
+                <option value="2">D</option>
+                <option value="3">D#</option>
+                <option value="4">E</option>
+                <option value="5">F</option>
+                <option value="6">F#</option>
+                <option value="7">G</option>
+                <option value="8">G#</option>
+                <option value="9">A</option>
+                <option value="10">A#</option>
+                <option value="11">B</option>
+              </select>
+            </label>
+            <label class="toggle">Scale
+              <select id="scale" disabled>
+                <option value="0">Minor pentatonic</option>
+                <option value="1">Dorian</option>
+                <option value="2">Phrygian</option>
+                <option value="3">Major</option>
+                <option value="4">Minor</option>
+                <option value="5">Whole tone</option>
+                <option value="6">User</option>
+              </select>
+            </label>
+            <label class="toggle"><input id="quantize" type="checkbox" disabled> Quantize</label>
+          </div>
+          <div class="inline" style="margin-top:8px">
+            <label class="toggle">Low <input id="rangeLow" type="number" min="0" max="116" step="1" value="36" disabled></label>
+            <label class="toggle">High <input id="rangeHigh" type="number" min="11" max="127" step="1" value="96" disabled></label>
+          </div>
+          <div id="userScale" class="note-pads" style="margin-top:8px"></div>
+          <p class="hint">Quality, voices and the harmonic field shape how the keyboard sounds. Playback follows the global transport and the current field.</p>
         </div>
-        <input id="harmonicLevel" type="range" min="0" max="100" step="1" value="80" disabled>
-      </div>
 
-      <div class="control">
-        <div class="control-head">
-          <label for="pan">Pan</label>
-          <output id="panOut">Center</output>
+        <div class="sound-group">
+          <h4>Oscillators</h4>
+          <div class="control-head">
+            <label>Oscillator A</label>
+            <output id="osc1Out">Sine · 70%</output>
+          </div>
+          <div class="inline">
+            <label class="toggle">Wave
+              <select id="osc1Wave" disabled>
+                <option value="0">Sine</option>
+                <option value="1">Triangle</option>
+                <option value="2">Saw</option>
+                <option value="3">Square/PWM</option>
+              </select>
+            </label>
+            <div id="osc1LevelHost"></div>
+          </div>
+          <div class="control-head">
+            <label>Oscillator B</label>
+            <output id="osc2Out">Sine · 50% · Semitones · +12 st +0 ct</output>
+          </div>
+          <div class="inline">
+            <label class="toggle">Wave
+              <select id="osc2Wave" disabled>
+                <option value="0">Sine</option>
+                <option value="1">Triangle</option>
+                <option value="2">Saw</option>
+                <option value="3">Square/PWM</option>
+              </select>
+            </label>
+            <div id="osc2LevelHost"></div>
+            <label class="toggle">Interval
+              <select id="osc2Ratio" disabled>
+                <option value="0">Semitones</option>
+                <option value="1">Ratio 1:1</option>
+                <option value="2">Ratio 2:1</option>
+                <option value="3">Ratio 3:2</option>
+                <option value="4">Ratio 4:3</option>
+                <option value="5">Ratio 5:4</option>
+                <option value="6">Ratio 6:5</option>
+                <option value="7">Ratio 7:4</option>
+                <option value="8">Ratio 9:8</option>
+              </select>
+            </label>
+            <label class="toggle">Coarse
+              <input id="osc2Coarse" type="number" min="-24" max="24" step="1" value="12" disabled>
+            </label>
+            <div id="osc2FineHost"></div>
+          </div>
+          <div class="knob-row">
+            <div id="pwmHost"></div>
+            <div id="dissonanceHost"></div>
+          </div>
+          <p class="hint">Spreads oscillator A and B apart for beating and clusters.</p>
         </div>
-        <input id="pan" type="range" min="-100" max="100" step="1" value="0" disabled>
-      </div>
 
-      <div class="control">
-        <div class="control-head">
-          <label for="attack">Attack</label>
-          <output id="attackOut">1200 ms</output>
+        <div class="sound-group">
+          <h4>Amp</h4>
+          <div class="knob-row">
+            <div id="attackHost"></div>
+            <div id="releaseHost"></div>
+          </div>
         </div>
-        <input id="attack" type="range" min="0" max="100" step="1" value="76" disabled>
-        <div class="control-head" style="margin-top:10px">
-          <label for="release">Release</label>
-          <output id="releaseOut">2500 ms</output>
-        </div>
-        <input id="release" type="range" min="0" max="100" step="1" value="85" disabled>
-      </div>
 
-      <div class="control">
-        <div class="control-head">
-          <label>Oscillator A</label>
-          <output id="osc1Out">Sine · 70%</output>
+        <div class="sound-group">
+          <h4>Filter</h4>
+          <div class="inline">
+            <label class="toggle">Mode
+              <select id="filterMode" disabled>
+                <option value="0">Low-pass</option>
+                <option value="1">Band-pass</option>
+                <option value="2">High-pass</option>
+              </select>
+            </label>
+          </div>
+          <div class="knob-row">
+            <div id="filterCutoffHost"></div>
+            <div id="filterResonanceHost"></div>
+            <div id="filterEnvAmountHost"></div>
+          </div>
+          <div class="knob-row">
+            <div id="filterAttackHost"></div>
+            <div id="filterDecayHost"></div>
+            <div id="filterSustainHost"></div>
+            <div id="filterReleaseHost"></div>
+          </div>
         </div>
-        <div class="inline">
-          <select id="osc1Wave" disabled>
-            <option value="0">Sine</option>
-            <option value="1">Triangle</option>
-            <option value="2">Saw</option>
-            <option value="3">Square/PWM</option>
-          </select>
-          <input id="osc1Level" type="range" min="0" max="100" step="1" value="70" disabled>
-        </div>
-        <div class="control-head" style="margin-top:10px">
-          <label>Oscillator B</label>
-          <output id="osc2Out">Sine · 50% · +12 st +0 ct</output>
-        </div>
-        <div class="inline">
-          <select id="osc2Wave" disabled>
-            <option value="0">Sine</option>
-            <option value="1">Triangle</option>
-            <option value="2">Saw</option>
-            <option value="3">Square/PWM</option>
-          </select>
-          <input id="osc2Level" type="range" min="0" max="100" step="1" value="50" disabled>
-          <select id="osc2Ratio" disabled>
-            <option value="0">Semitones</option>
-            <option value="1">Ratio 1:1</option>
-            <option value="2">Ratio 2:1</option>
-            <option value="3">Ratio 3:2</option>
-            <option value="4">Ratio 4:3</option>
-            <option value="5">Ratio 5:4</option>
-            <option value="6">Ratio 6:5</option>
-            <option value="7">Ratio 7:4</option>
-            <option value="8">Ratio 9:8</option>
-          </select>
-        </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Coarse
-            <input id="osc2Coarse" type="number" min="-24" max="24" step="1" value="12" disabled>
-          </label>
-          <label class="toggle">Fine
-            <input id="osc2Fine" type="number" min="-100" max="100" step="1" value="0" disabled>
-          </label>
-        </div>
-      </div>
 
-      <div class="control">
-        <div class="control-head">
-          <label for="pwm">Pulse width</label>
-          <output id="pwmOut">50%</output>
+        <div class="sound-group">
+          <h4>Character / drift</h4>
+          <div class="inline">
+            <label class="toggle"><input id="driveEnable" type="checkbox" disabled> Drive</label>
+            <label class="toggle"><input id="foldEnable" type="checkbox" disabled> Fold</label>
+            <label class="toggle"><input id="syncEnable" type="checkbox" disabled> Sync</label>
+            <output id="characterOut">Clean</output>
+          </div>
+          <div class="knob-row">
+            <div id="driveAmountHost"></div>
+            <div id="foldAmountHost"></div>
+            <div id="pitchDriftHost"></div>
+            <div id="filterDriftHost"></div>
+            <div id="driftRateHost"></div>
+          </div>
         </div>
-        <input id="pwm" type="range" min="5" max="95" step="1" value="50" disabled>
-      </div>
 
-      <div class="control">
-        <div class="control-head">
-          <label for="filterMode">Filter mode</label>
-          <select id="filterMode" disabled>
-            <option value="0">Low-pass</option>
-            <option value="1">Band-pass</option>
-            <option value="2">High-pass</option>
-          </select>
+        <div class="sound-group">
+          <h4>Output</h4>
+          <div class="knob-row">
+            <div id="harmonicLevelHost"></div>
+            <div id="panHost"></div>
+          </div>
         </div>
-        <div class="control-head" style="margin-top:10px">
-          <label for="filterCutoff">Cutoff</label>
-          <output id="filterCutoffOut">10000 Hz</output>
-        </div>
-        <input id="filterCutoff" type="range" min="0" max="100" step="1" value="91" disabled>
-        <div class="control-head" style="margin-top:10px">
-          <label for="filterResonance">Resonance</label>
-          <output id="filterResOut">27%</output>
-        </div>
-        <input id="filterResonance" type="range" min="0" max="100" step="1" value="27" disabled>
-      </div>
-
-      <div class="control">
-        <div class="control-head">
-          <label for="filterEnvAmount">Filter env amount</label>
-          <output id="filterEnvAmountOut">0%</output>
-        </div>
-        <input id="filterEnvAmount" type="range" min="-100" max="100" step="1" value="0" disabled>
-        <div class="control-head" style="margin-top:10px">
-          <label for="filterAttack">Filter attack</label>
-          <output id="filterAttackOut">1200 ms</output>
-        </div>
-        <input id="filterAttack" type="range" min="0" max="100" step="1" value="76" disabled>
-        <div class="control-head" style="margin-top:10px">
-          <label for="filterDecay">Filter decay</label>
-          <output id="filterDecayOut">1600 ms</output>
-        </div>
-        <input id="filterDecay" type="range" min="0" max="100" step="1" value="79" disabled>
-        <div class="control-head" style="margin-top:10px">
-          <label for="filterSustain">Filter sustain</label>
-          <output id="filterSustainOut">37%</output>
-        </div>
-        <input id="filterSustain" type="range" min="0" max="100" step="1" value="37" disabled>
-        <div class="control-head" style="margin-top:10px">
-          <label for="filterRelease">Filter release</label>
-          <output id="filterReleaseOut">2500 ms</output>
-        </div>
-        <input id="filterRelease" type="range" min="0" max="100" step="1" value="85" disabled>
-      </div>
-
-      <div class="control">
-        <div class="control-head">
-          <label>Character</label>
-          <output id="characterOut">Clean</output>
-        </div>
-        <div class="inline">
-          <label class="toggle"><input id="driveEnable" type="checkbox" disabled> Drive</label>
-          <label class="toggle"><input id="foldEnable" type="checkbox" disabled> Fold</label>
-          <label class="toggle"><input id="syncEnable" type="checkbox" disabled> Sync</label>
-        </div>
-        <div class="control-head" style="margin-top:10px">
-          <label for="driveAmount">Drive amount</label>
-          <output id="driveAmountOut">0%</output>
-        </div>
-        <input id="driveAmount" type="range" min="0" max="100" step="1" value="0" disabled>
-        <div class="control-head" style="margin-top:10px">
-          <label for="foldAmount">Fold amount</label>
-          <output id="foldAmountOut">0%</output>
-        </div>
-        <input id="foldAmount" type="range" min="0" max="100" step="1" value="0" disabled>
-      </div>
-
-      <div class="control">
-        <div class="control-head">
-          <label>Drift</label>
-          <output id="driftOut">5 ct / 180 ct</output>
-        </div>
-        <div class="inline">
-          <label class="toggle">Pitch
-            <input id="pitchDrift" type="number" min="0" max="100" step="1" value="5" disabled>
-          </label>
-          <label class="toggle">Filter
-            <input id="filterDrift" type="number" min="0" max="4800" step="10" value="180" disabled>
-          </label>
-        </div>
-        <div class="control-head" style="margin-top:10px">
-          <label for="driftRate">Drift rate</label>
-          <output id="driftRateOut">0.080 Hz</output>
-        </div>
-        <input id="driftRate" type="range" min="10" max="2000" step="10" value="80" disabled>
-      </div>
-
-      <div class="control">
-        <div class="control-head">
-          <label for="dissonance">Dissonance</label>
-          <output id="dissonanceOut">0 ct</output>
-        </div>
-        <input id="dissonance" type="range" min="0" max="100" step="1" value="0" disabled>
-        <p class="hint">Spreads oscillator A and B apart for beating and clusters.</p>
       </div>
 
       <div class="control">
@@ -5054,6 +5004,11 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     const pageStep = Math.max(keyStep, Math.round(span / 10));
     const dragSpanPixels = options.dragSpanPixels ?? 150;
     const fineDragScale = 0.2;
+    const toFraction = typeof options.toFraction === "function" &&
+      typeof options.fromFraction === "function"
+      ? options.toFraction
+      : null;
+    const fromFraction = toFraction !== null ? options.fromFraction : null;
 
     let value = snapToStep(options.value ?? min, min, max, step);
     let disabled = Boolean(options.disabled);
@@ -5141,7 +5096,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       surface.setAttribute("aria-valuenow", String(value));
       surface.setAttribute("aria-valuetext", format(value));
       valueButton.textContent = format(value);
-      const position = fraction();
+      const position = toFraction
+        ? Math.max(0, Math.min(1, toFraction(value)))
+        : fraction();
       if (kind === "knob") {
         pointer.style.transform =
           `rotate(${(-135 + position * 270).toFixed(2)}deg)`;
@@ -5214,6 +5171,16 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         return;
       }
       dragFine = Boolean(event.shiftKey);
+      if (fromFraction !== null) {
+        const startFraction = toFraction(dragStartValue);
+        const deltaFraction = ((dragStartY - (event.clientY ?? 0)) /
+          Math.max(1, dragSpanPixels)) * (dragFine ? fineDragScale : 1);
+        const candidate = fromFraction(startFraction + deltaFraction);
+        if (Number.isFinite(candidate)) {
+          applyValue(candidate, true);
+        }
+        return;
+      }
       const scale = (span / Math.max(1, dragSpanPixels)) *
         (dragFine ? fineDragScale : 1);
       const delta = (dragStartY - (event.clientY ?? 0)) * scale;
@@ -5575,54 +5542,16 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     octave: document.getElementById("octave"),
     allNotes: document.getElementById("allNotes"),
     panic: document.getElementById("panic"),
-    harmonicLevel: document.getElementById("harmonicLevel"),
-    harmonicLevelOut: document.getElementById("harmonicLevelOut"),
-    pan: document.getElementById("pan"),
-    panOut: document.getElementById("panOut"),
-    attack: document.getElementById("attack"),
-    attackOut: document.getElementById("attackOut"),
-    release: document.getElementById("release"),
-    releaseOut: document.getElementById("releaseOut"),
     osc1Wave: document.getElementById("osc1Wave"),
-    osc1Level: document.getElementById("osc1Level"),
     osc1Out: document.getElementById("osc1Out"),
     osc2Wave: document.getElementById("osc2Wave"),
     osc2Ratio: document.getElementById("osc2Ratio"),
-    osc2Level: document.getElementById("osc2Level"),
     osc2Coarse: document.getElementById("osc2Coarse"),
-    osc2Fine: document.getElementById("osc2Fine"),
     osc2Out: document.getElementById("osc2Out"),
-    pwm: document.getElementById("pwm"),
-    pwmOut: document.getElementById("pwmOut"),
     filterMode: document.getElementById("filterMode"),
-    filterCutoff: document.getElementById("filterCutoff"),
-    filterCutoffOut: document.getElementById("filterCutoffOut"),
-    filterResonance: document.getElementById("filterResonance"),
-    filterResOut: document.getElementById("filterResOut"),
-    filterEnvAmount: document.getElementById("filterEnvAmount"),
-    filterEnvAmountOut: document.getElementById("filterEnvAmountOut"),
-    filterAttack: document.getElementById("filterAttack"),
-    filterAttackOut: document.getElementById("filterAttackOut"),
-    filterDecay: document.getElementById("filterDecay"),
-    filterDecayOut: document.getElementById("filterDecayOut"),
-    filterSustain: document.getElementById("filterSustain"),
-    filterSustainOut: document.getElementById("filterSustainOut"),
-    filterRelease: document.getElementById("filterRelease"),
-    filterReleaseOut: document.getElementById("filterReleaseOut"),
     driveEnable: document.getElementById("driveEnable"),
     foldEnable: document.getElementById("foldEnable"),
     syncEnable: document.getElementById("syncEnable"),
-    driveAmount: document.getElementById("driveAmount"),
-    driveAmountOut: document.getElementById("driveAmountOut"),
-    foldAmount: document.getElementById("foldAmount"),
-    foldAmountOut: document.getElementById("foldAmountOut"),
-    pitchDrift: document.getElementById("pitchDrift"),
-    filterDrift: document.getElementById("filterDrift"),
-    driftOut: document.getElementById("driftOut"),
-    driftRate: document.getElementById("driftRate"),
-    driftRateOut: document.getElementById("driftRateOut"),
-    dissonance: document.getElementById("dissonance"),
-    dissonanceOut: document.getElementById("dissonanceOut"),
     characterOut: document.getElementById("characterOut"),
     tempo: document.getElementById("tempo"),
     tempoNumber: document.getElementById("tempoNumber"),
@@ -5684,7 +5613,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     }
     const moves = {
       perform: [
-        "macroStatus", "generativeStatus", "noteOut", "root",
+        "macroStatus", "generativeStatus", "noteOut",
         "performSceneStatus",
       ],
       sequencer: [
@@ -5692,9 +5621,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         "texStepLabel", "percLanes", "percStepLabel", "rhythmLaneLabel",
       ],
       sound: [
-        "textureActivity", "percActivity", "harmonicLevel", "pan", "attack",
-        "osc1Wave", "pwm", "filterMode", "filterEnvAmount", "characterOut",
-        "driftOut", "dissonance",
+        "sound-harmonic", "textureActivity", "percActivity",
       ],
       fx: ["delayActivity", "reverbActivity", "modActivity"],
       scenes: ["sceneStatus"],
@@ -5831,6 +5758,244 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     },
   });
   document.getElementById("bendHost").append(bendKnob.root);
+
+  const envMsToFraction = (ms) => Math.log(Math.max(1, ms)) / Math.log(20000);
+  const envMsFromFraction = (fraction) =>
+    Math.max(1, Math.round(Math.pow(20000, fraction)));
+  const cutoffHzToFraction = (hz) =>
+    Math.log(Math.max(20, hz) / 20) / Math.log(900);
+  const cutoffHzFromFraction = (fraction) =>
+    Math.round(20 * Math.pow(900, fraction));
+  const percentToWire = (percent) => Math.round((percent * 32767) / 100);
+  const signedPercent = (value) =>
+    value === 0 ? "0%" : `${value > 0 ? "+" : ""}${value}%`;
+  const signedCents = (value) =>
+    value === 0 ? "0 ct" : `${value > 0 ? "+" : ""}${value} ct`;
+
+  const harmonicControls = {};
+  const harmonicControlSpecs = [
+    {
+      kind: "knob", id: "osc1Level", label: "Osc A level",
+      min: 0, max: 100, step: 1, value: 70, size: "medium", resetValue: 70,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        updateOsc1Summary();
+        sendParam(Core.PARAM.OSC1_LEVEL, percentToWire(percent), "osc1Level");
+      },
+    },
+    {
+      kind: "knob", id: "osc2Level", label: "Osc B level",
+      min: 0, max: 100, step: 1, value: 50, size: "medium", resetValue: 50,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        updateOsc2Summary();
+        sendParam(Core.PARAM.OSC2_LEVEL, percentToWire(percent), "osc2Level");
+      },
+    },
+    {
+      kind: "knob", id: "osc2Fine", label: "Osc B fine",
+      min: -100, max: 100, step: 1, value: 0, neutral: 0, resetValue: 0,
+      size: "medium",
+      format: signedCents,
+      onInput: (cents) => {
+        updateOsc2Summary();
+        sendParam(Core.PARAM.OSC2_FINE_CENTS, cents, "osc2Fine");
+      },
+    },
+    {
+      kind: "knob", id: "pwm", label: "Pulse width",
+      min: 5, max: 95, step: 1, value: 50, size: "medium", resetValue: 50,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.PWM_WIDTH, percentToWire(percent), "pwm");
+      },
+    },
+    {
+      kind: "knob", id: "dissonance", label: "Dissonance",
+      min: 0, max: 100, step: 1, value: 0, size: "medium", resetValue: 0,
+      format: (cents) => `${cents} ct`,
+      onInput: (cents) => {
+        sendParam(Core.PARAM.HARMONIC_DISSONANCE_CENTS, cents, "dissonance");
+      },
+    },
+    {
+      kind: "knob", id: "attack", label: "Attack",
+      min: 1, max: 20000, step: 1, value: 1200, size: "compact",
+      resetValue: 1200,
+      toFraction: envMsToFraction, fromFraction: envMsFromFraction,
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.HARMONIC_ATTACK_MS, ms, "attack");
+      },
+    },
+    {
+      kind: "knob", id: "release", label: "Release",
+      min: 1, max: 20000, step: 1, value: 2500, size: "compact",
+      resetValue: 2500,
+      toFraction: envMsToFraction, fromFraction: envMsFromFraction,
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.HARMONIC_RELEASE_MS, ms, "release");
+      },
+    },
+    {
+      kind: "knob", id: "filterCutoff", label: "Cutoff",
+      min: 20, max: 18000, step: 1, value: 10000, size: "medium",
+      resetValue: 10000,
+      toFraction: cutoffHzToFraction, fromFraction: cutoffHzFromFraction,
+      format: (hz) => `${hz} Hz`,
+      onInput: (hz) => {
+        sendParam(Core.PARAM.FILTER_CUTOFF_HZ, hz, "filterCutoff");
+      },
+    },
+    {
+      kind: "knob", id: "filterResonance", label: "Resonance",
+      min: 0, max: 100, step: 1, value: 27, size: "medium", resetValue: 27,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.FILTER_RESONANCE, percentToWire(percent),
+          "filterResonance");
+      },
+    },
+    {
+      kind: "knob", id: "filterEnvAmount", label: "Filter env amount",
+      min: -100, max: 100, step: 1, value: 0, neutral: 0, resetValue: 0,
+      size: "medium",
+      format: signedPercent,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.FILTER_ENV_AMOUNT,
+          Math.round((percent / 100) * 32767), "filterEnvAmount");
+      },
+    },
+    {
+      kind: "knob", id: "filterAttack", label: "Filter attack",
+      min: 1, max: 20000, step: 1, value: 1200, size: "compact",
+      resetValue: 1200,
+      toFraction: envMsToFraction, fromFraction: envMsFromFraction,
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.FILTER_ATTACK_MS, ms, "filterAttack");
+      },
+    },
+    {
+      kind: "knob", id: "filterDecay", label: "Filter decay",
+      min: 1, max: 20000, step: 1, value: 1600, size: "compact",
+      resetValue: 1600,
+      toFraction: envMsToFraction, fromFraction: envMsFromFraction,
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.FILTER_DECAY_MS, ms, "filterDecay");
+      },
+    },
+    {
+      kind: "knob", id: "filterSustain", label: "Filter sustain",
+      min: 0, max: 100, step: 1, value: 37, size: "compact", resetValue: 37,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.FILTER_SUSTAIN, percentToWire(percent),
+          "filterSustain");
+      },
+    },
+    {
+      kind: "knob", id: "filterRelease", label: "Filter release",
+      min: 1, max: 20000, step: 1, value: 2500, size: "compact",
+      resetValue: 2500,
+      toFraction: envMsToFraction, fromFraction: envMsFromFraction,
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.FILTER_RELEASE_MS, ms, "filterRelease");
+      },
+    },
+    {
+      kind: "knob", id: "driveAmount", label: "Drive amount",
+      min: 0, max: 100, step: 1, value: 0, size: "medium", resetValue: 0,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.DRIVE_AMOUNT, percentToWire(percent),
+          "driveAmount");
+      },
+    },
+    {
+      kind: "knob", id: "foldAmount", label: "Fold amount",
+      min: 0, max: 100, step: 1, value: 0, size: "medium", resetValue: 0,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.FOLD_AMOUNT, percentToWire(percent),
+          "foldAmount");
+      },
+    },
+    {
+      kind: "knob", id: "pitchDrift", label: "Pitch drift",
+      min: 0, max: 100, step: 1, value: 5, size: "medium", resetValue: 5,
+      format: (cents) => `${cents} ct`,
+      onInput: (cents) => {
+        sendParam(Core.PARAM.PITCH_DRIFT_CENTS, cents, "pitchDrift");
+      },
+    },
+    {
+      kind: "knob", id: "filterDrift", label: "Filter drift",
+      min: 0, max: 4800, step: 10, value: 180, size: "medium",
+      resetValue: 180,
+      format: (cents) => `${cents} ct`,
+      onInput: (cents) => {
+        sendParam(Core.PARAM.FILTER_DRIFT_CENTS, cents, "filterDrift");
+      },
+    },
+    {
+      kind: "knob", id: "driftRate", label: "Drift rate",
+      min: 10, max: 2000, step: 10, value: 80, size: "medium", resetValue: 80,
+      format: (millihz) => `${(millihz / 1000).toFixed(3)} Hz`,
+      onInput: (millihz) => {
+        sendParam(Core.PARAM.DRIFT_RATE_MILLIHZ, millihz, "driftRate");
+      },
+    },
+    {
+      kind: "fader", id: "harmonicLevel", label: "Harmonic level",
+      min: 0, max: 100, step: 1, value: 80, size: "medium", resetValue: 80,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.HARMONIC_LEVEL, percentToWire(percent),
+          "harmonicLevel");
+      },
+    },
+    {
+      kind: "knob", id: "pan", label: "Pan",
+      min: -100, max: 100, step: 1, value: 0, neutral: 0, resetValue: 0,
+      size: "medium",
+      format: (percent) => percent === 0
+        ? "Center"
+        : `${percent < 0 ? "L" : "R"} ${Math.abs(percent)}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.HARMONIC_PAN,
+          Math.round((percent / 100) * 32767), "pan");
+      },
+    },
+  ];
+  for (const spec of harmonicControlSpecs) {
+    const create = spec.kind === "fader"
+      ? window.DriftControls.createFader
+      : window.DriftControls.createKnob;
+    const widget = create({ disabled: true, ...spec });
+    document.getElementById(`${spec.id}Host`).append(widget.root);
+    harmonicControls[spec.id] = widget;
+  }
+
+  function signedText(value) {
+    return `${value >= 0 ? "+" : ""}${value}`;
+  }
+
+  function updateOsc1Summary() {
+    ui.osc1Out.textContent =
+      `${Core.waveName(Number(ui.osc1Wave.value))} · ${harmonicControls.osc1Level.value}%`;
+  }
+
+  function updateOsc2Summary() {
+    ui.osc2Out.textContent =
+      `${Core.waveName(Number(ui.osc2Wave.value))} · ${harmonicControls.osc2Level.value}% · ` +
+      `${Core.ratioName(Number(ui.osc2Ratio.value))} · ` +
+      `${signedText(Math.round(Number(ui.osc2Coarse.value) || 0))} st ` +
+      `${signedText(harmonicControls.osc2Fine.value)} ct`;
+  }
 
   function buildFactorySceneOptions() {
     ui.factoryScene.replaceChildren();
@@ -6344,14 +6509,11 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.generativeMaxChange, ui.generativePhraseBars, ui.generativeFill,
       ui.harmonicMode, ui.qualityProfile, ui.harmonicVoices,
       ui.root, ui.scale, ui.quantize, ui.rangeLow, ui.rangeHigh,
-      ui.octave, ui.allNotes, ui.panic, ui.harmonicLevel, ui.pan,
+      ui.octave, ui.allNotes, ui.panic,
       ui.performSceneSource, ui.performScenePick, ui.performSceneLoad,
-      ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Ratio, ui.osc2Level,
-      ui.osc2Coarse, ui.osc2Fine, ui.pwm, ui.filterMode, ui.filterCutoff,
-      ui.filterResonance, ui.filterEnvAmount, ui.filterAttack, ui.filterDecay,
-      ui.filterSustain, ui.filterRelease, ui.driveEnable, ui.foldEnable,
-      ui.syncEnable, ui.driveAmount, ui.foldAmount, ui.pitchDrift,
-      ui.filterDrift, ui.driftRate, ui.dissonance,
+      ui.osc1Wave, ui.osc2Wave, ui.osc2Ratio,
+      ui.osc2Coarse, ui.filterMode, ui.driveEnable, ui.foldEnable,
+      ui.syncEnable,
       ui.laneEnabled, ui.laneLength, ui.laneDivision, ui.laneDirection,
       ui.stepIndex, ui.stepOctave, ui.stepVelocity, ui.stepClear,
       ui.stepAudition, ui.laneClear,
@@ -6399,7 +6561,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       element.disabled = !enabled;
     }
     for (const widget of [...macroKnobWidgets, masterFader, velocityKnob,
-      glideKnob, bendKnob]) {
+      glideKnob, bendKnob, ...Object.values(harmonicControls)]) {
       widget.setDisabled(!enabled);
     }
     for (const button of variationButtons) {
@@ -6453,26 +6615,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   function setStatus(text, kind) {
     ui.statusText.textContent = text;
     ui.status.className = `status ${kind || ""}`;
-  }
-
-  function sliderToMs(value) {
-    const position = Math.max(0, Math.min(100, Number(value) || 0));
-    return Math.max(1, Math.round(Math.pow(20000, position / 100)));
-  }
-
-  function msToSlider(ms) {
-    const value = Math.max(1, Math.min(20000, Number(ms) || 1));
-    return Math.round((Math.log(value) / Math.log(20000)) * 100);
-  }
-
-  function hzToSlider(hz) {
-    const value = Math.max(20, Math.min(18000, Number(hz) || 20));
-    return Math.round((Math.log(value / 20) / Math.log(900)) * 100);
-  }
-
-  function sliderToHz(value) {
-    const position = Math.max(0, Math.min(100, Number(value) || 0));
-    return Math.round(20 * Math.pow(900, position / 100));
   }
 
   function setIfIdle(element, value) {
@@ -7641,57 +7783,49 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       buildUserScale();
     }
     glideKnob.setValueExternal(state.harmonicGlideMs ?? 0);
-    setIfIdle(ui.harmonicLevel, Core.levelPercent(state.harmonicLevel));
-    ui.harmonicLevelOut.textContent = `${Core.levelPercent(state.harmonicLevel)}%`;
-    setIfIdle(ui.pan, Math.round((state.harmonicPan / 32768) * 100));
-    ui.panOut.textContent = state.harmonicPan === 0
-      ? "Center"
-      : `${state.harmonicPan < 0 ? "L" : "R"} ${Math.abs(Math.round((state.harmonicPan / 32768) * 100))}%`;
-    setIfIdle(ui.attack, msToSlider(state.attackMs));
-    ui.attackOut.textContent = `${state.attackMs} ms`;
-    setIfIdle(ui.release, msToSlider(state.releaseMs));
-    ui.releaseOut.textContent = `${state.releaseMs} ms`;
-    setIfIdle(ui.osc1Level, Core.levelPercent(state.osc1Level));
-    setIfIdle(ui.osc2Level, Core.levelPercent(state.osc2Level));
+    harmonicControls.harmonicLevel.setValueExternal(
+      Core.levelPercent(state.harmonicLevel));
+    harmonicControls.pan.setValueExternal(
+      Math.round((state.harmonicPan / 32768) * 100));
+    harmonicControls.attack.setValueExternal(state.attackMs);
+    harmonicControls.release.setValueExternal(state.releaseMs);
+    harmonicControls.osc1Level.setValueExternal(
+      Core.levelPercent(state.osc1Level));
+    harmonicControls.osc2Level.setValueExternal(
+      Core.levelPercent(state.osc2Level));
+    harmonicControls.osc2Fine.setValueExternal(state.osc2FineCents);
     setIfIdle(ui.osc1Wave, state.osc1Wave);
     setIfIdle(ui.osc2Wave, state.osc2Wave);
     setIfIdle(ui.osc2Ratio, state.osc2Ratio ?? 0);
     updateOsc2CoarseState();
     setIfIdle(ui.osc2Coarse, state.osc2Coarse);
-    setIfIdle(ui.osc2Fine, state.osc2FineCents);
     ui.osc1Out.textContent = `${Core.waveName(state.osc1Wave)} · ${Core.levelPercent(state.osc1Level)}%`;
     ui.osc2Out.textContent = `${Core.waveName(state.osc2Wave)} · ${Core.levelPercent(state.osc2Level)}% · ${Core.ratioName(state.osc2Ratio)} · ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct`;
-    setIfIdle(ui.pwm, Math.round((state.pwmWidth / 32767) * 100));
-    ui.pwmOut.textContent = `${Math.round((state.pwmWidth / 32767) * 100)}%`;
+    harmonicControls.pwm.setValueExternal(
+      Math.round((state.pwmWidth / 32767) * 100));
     setIfIdle(ui.filterMode, state.filterMode);
-    setIfIdle(ui.filterCutoff, hzToSlider(state.filterCutoffHz));
-    ui.filterCutoffOut.textContent = `${state.filterCutoffHz} Hz`;
-    setIfIdle(ui.filterResonance, Math.round((state.filterResonance / 32767) * 100));
-    ui.filterResOut.textContent = `${Math.round((state.filterResonance / 32767) * 100)}%`;
-    setIfIdle(ui.filterEnvAmount, Math.round((state.filterEnvAmount / 32768) * 100));
-    ui.filterEnvAmountOut.textContent = `${Math.round((state.filterEnvAmount / 32768) * 100)}%`;
-    setIfIdle(ui.filterAttack, msToSlider(state.filterAttackMs));
-    ui.filterAttackOut.textContent = `${state.filterAttackMs} ms`;
-    setIfIdle(ui.filterDecay, msToSlider(state.filterDecayMs));
-    ui.filterDecayOut.textContent = `${state.filterDecayMs} ms`;
-    setIfIdle(ui.filterSustain, Math.round((state.filterSustain / 32767) * 100));
-    ui.filterSustainOut.textContent = `${Math.round((state.filterSustain / 32767) * 100)}%`;
-    setIfIdle(ui.filterRelease, msToSlider(state.filterReleaseMs));
-    ui.filterReleaseOut.textContent = `${state.filterReleaseMs} ms`;
+    harmonicControls.filterCutoff.setValueExternal(state.filterCutoffHz);
+    harmonicControls.filterResonance.setValueExternal(
+      Math.round((state.filterResonance / 32767) * 100));
+    harmonicControls.filterEnvAmount.setValueExternal(
+      Math.round((state.filterEnvAmount / 32768) * 100));
+    harmonicControls.filterAttack.setValueExternal(state.filterAttackMs);
+    harmonicControls.filterDecay.setValueExternal(state.filterDecayMs);
+    harmonicControls.filterSustain.setValueExternal(
+      Math.round((state.filterSustain / 32767) * 100));
+    harmonicControls.filterRelease.setValueExternal(state.filterReleaseMs);
     ui.driveEnable.checked = Boolean(state.driveEnabled);
     ui.foldEnable.checked = Boolean(state.foldEnabled);
     ui.syncEnable.checked = Boolean(state.syncEnabled);
-    setIfIdle(ui.driveAmount, Math.round((state.driveAmount / 32767) * 100));
-    ui.driveAmountOut.textContent = `${Math.round((state.driveAmount / 32767) * 100)}%`;
-    setIfIdle(ui.foldAmount, Math.round((state.foldAmount / 32767) * 100));
-    ui.foldAmountOut.textContent = `${Math.round((state.foldAmount / 32767) * 100)}%`;
-    setIfIdle(ui.pitchDrift, state.pitchDriftCents);
-    setIfIdle(ui.filterDrift, state.filterDriftCents);
-    ui.driftOut.textContent = `${state.pitchDriftCents} ct / ${state.filterDriftCents} ct`;
-    setIfIdle(ui.driftRate, state.driftRateMillihz);
-    ui.driftRateOut.textContent = `${(state.driftRateMillihz / 1000).toFixed(3)} Hz`;
-    setIfIdle(ui.dissonance, state.harmonicDissonanceCents ?? 0);
-    ui.dissonanceOut.textContent = `${state.harmonicDissonanceCents ?? 0} ct`;
+    harmonicControls.driveAmount.setValueExternal(
+      Math.round((state.driveAmount / 32767) * 100));
+    harmonicControls.foldAmount.setValueExternal(
+      Math.round((state.foldAmount / 32767) * 100));
+    harmonicControls.pitchDrift.setValueExternal(state.pitchDriftCents);
+    harmonicControls.filterDrift.setValueExternal(state.filterDriftCents);
+    harmonicControls.driftRate.setValueExternal(state.driftRateMillihz);
+    harmonicControls.dissonance.setValueExternal(
+      state.harmonicDissonanceCents ?? 0);
     bendKnob.setValueExternal(Math.round((state.pitchBend / 8192) * 100));
     ui.characterOut.textContent = [
       state.driveEnabled ? "Drive" : "",
@@ -9121,102 +9255,28 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     }
     buildNotePads();
   });
-  ui.harmonicLevel.addEventListener("input", () => {
-    const percent = Number(ui.harmonicLevel.value);
-    ui.harmonicLevelOut.textContent = `${percent}%`;
-    sendParam(Core.PARAM.HARMONIC_LEVEL, Math.round((percent * 32767) / 100), "harmonicLevel");
-  });
-  ui.pan.addEventListener("input", () => {
-    const percent = Number(ui.pan.value);
-    ui.panOut.textContent = percent === 0 ? "Center" : `${percent < 0 ? "L" : "R"} ${Math.abs(percent)}%`;
-    sendParam(Core.PARAM.HARMONIC_PAN, Math.round((percent / 100) * 32767), "pan");
-  });
-  ui.attack.addEventListener("input", () => {
-    const ms = sliderToMs(ui.attack.value);
-    ui.attackOut.textContent = `${ms} ms`;
-    sendParam(Core.PARAM.HARMONIC_ATTACK_MS, ms, "attack");
-  });
-  ui.release.addEventListener("input", () => {
-    const ms = sliderToMs(ui.release.value);
-    ui.releaseOut.textContent = `${ms} ms`;
-    sendParam(Core.PARAM.HARMONIC_RELEASE_MS, ms, "release");
-  });
   ui.osc1Wave.addEventListener("change", () => {
+    updateOsc1Summary();
     sendAction(() => client.setParam(Core.PARAM.OSC1_WAVE, Number(ui.osc1Wave.value)));
   });
   ui.osc2Wave.addEventListener("change", () => {
+    updateOsc2Summary();
     sendAction(() => client.setParam(Core.PARAM.OSC2_WAVE, Number(ui.osc2Wave.value)));
   });
   ui.osc2Ratio.addEventListener("change", () => {
     const ratio = Number(ui.osc2Ratio.value);
     updateOsc2CoarseState();
-    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Core.ratioName(ratio)} · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
+    updateOsc2Summary();
     sendAction(() => client.setParam(Core.PARAM.OSC2_RATIO, ratio));
-  });
-  ui.osc1Level.addEventListener("input", () => {
-    const percent = Number(ui.osc1Level.value);
-    ui.osc1Out.textContent = `${Core.waveName(Number(ui.osc1Wave.value))} · ${percent}%`;
-    sendParam(Core.PARAM.OSC1_LEVEL, Math.round((percent * 32767) / 100), "osc1Level");
-  });
-  ui.osc2Level.addEventListener("input", () => {
-    const percent = Number(ui.osc2Level.value);
-    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${percent}% · ${Core.ratioName(Number(ui.osc2Ratio.value))} · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
-    sendParam(Core.PARAM.OSC2_LEVEL, Math.round((percent * 32767) / 100), "osc2Level");
   });
   ui.osc2Coarse.addEventListener("change", () => {
     const value = Math.max(-24, Math.min(24, Math.round(Number(ui.osc2Coarse.value) || 0)));
     ui.osc2Coarse.value = String(value);
-    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Core.ratioName(Number(ui.osc2Ratio.value))} · ${value >= 0 ? "+" : ""}${value} st ${Number(ui.osc2Fine.value) >= 0 ? "+" : ""}${ui.osc2Fine.value} ct`;
+    updateOsc2Summary();
     sendAction(() => client.setParam(Core.PARAM.OSC2_COARSE, value));
-  });
-  ui.osc2Fine.addEventListener("change", () => {
-    const value = Math.max(-100, Math.min(100, Math.round(Number(ui.osc2Fine.value) || 0)));
-    ui.osc2Fine.value = String(value);
-    ui.osc2Out.textContent = `${Core.waveName(Number(ui.osc2Wave.value))} · ${ui.osc2Level.value}% · ${Core.ratioName(Number(ui.osc2Ratio.value))} · ${Number(ui.osc2Coarse.value) >= 0 ? "+" : ""}${ui.osc2Coarse.value} st ${value >= 0 ? "+" : ""}${value} ct`;
-    sendAction(() => client.setParam(Core.PARAM.OSC2_FINE_CENTS, value));
-  });
-  ui.pwm.addEventListener("input", () => {
-    const percent = Number(ui.pwm.value);
-    ui.pwmOut.textContent = `${percent}%`;
-    sendParam(Core.PARAM.PWM_WIDTH, Math.round((percent * 32767) / 100), "pwm");
   });
   ui.filterMode.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.FILTER_MODE, Number(ui.filterMode.value)));
-  });
-  ui.filterCutoff.addEventListener("input", () => {
-    const hz = sliderToHz(ui.filterCutoff.value);
-    ui.filterCutoffOut.textContent = `${hz} Hz`;
-    sendParam(Core.PARAM.FILTER_CUTOFF_HZ, hz, "filterCutoff");
-  });
-  ui.filterResonance.addEventListener("input", () => {
-    const percent = Number(ui.filterResonance.value);
-    ui.filterResOut.textContent = `${percent}%`;
-    sendParam(Core.PARAM.FILTER_RESONANCE, Math.round((percent * 32767) / 100), "filterResonance");
-  });
-  ui.filterEnvAmount.addEventListener("input", () => {
-    const percent = Number(ui.filterEnvAmount.value);
-    ui.filterEnvAmountOut.textContent = `${percent}%`;
-    sendParam(Core.PARAM.FILTER_ENV_AMOUNT, Math.round((percent * 32767) / 100), "filterEnvAmount");
-  });
-  ui.filterAttack.addEventListener("input", () => {
-    const ms = sliderToMs(ui.filterAttack.value);
-    ui.filterAttackOut.textContent = `${ms} ms`;
-    sendParam(Core.PARAM.FILTER_ATTACK_MS, ms, "filterAttack");
-  });
-  ui.filterDecay.addEventListener("input", () => {
-    const ms = sliderToMs(ui.filterDecay.value);
-    ui.filterDecayOut.textContent = `${ms} ms`;
-    sendParam(Core.PARAM.FILTER_DECAY_MS, ms, "filterDecay");
-  });
-  ui.filterSustain.addEventListener("input", () => {
-    const percent = Number(ui.filterSustain.value);
-    ui.filterSustainOut.textContent = `${percent}%`;
-    sendParam(Core.PARAM.FILTER_SUSTAIN, Math.round((percent * 32767) / 100), "filterSustain");
-  });
-  ui.filterRelease.addEventListener("input", () => {
-    const ms = sliderToMs(ui.filterRelease.value);
-    ui.filterReleaseOut.textContent = `${ms} ms`;
-    sendParam(Core.PARAM.FILTER_RELEASE_MS, ms, "filterRelease");
   });
   function updateCharacter() {
     ui.characterOut.textContent = [ui.driveEnable.checked ? "Drive" : "", ui.foldEnable.checked ? "Fold" : "", ui.syncEnable.checked ? "Sync" : ""].filter(Boolean).join(" + ") || "Clean";
@@ -9233,38 +9293,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     updateCharacter();
     sendAction(() => client.setParam(Core.PARAM.SYNC_ENABLE, ui.syncEnable.checked ? 1 : 0));
   });
-  ui.driveAmount.addEventListener("input", () => {
-    const percent = Number(ui.driveAmount.value);
-    ui.driveAmountOut.textContent = `${percent}%`;
-    sendParam(Core.PARAM.DRIVE_AMOUNT, Math.round((percent * 32767) / 100), "driveAmount");
-  });
-  ui.foldAmount.addEventListener("input", () => {
-    const percent = Number(ui.foldAmount.value);
-    ui.foldAmountOut.textContent = `${percent}%`;
-    sendParam(Core.PARAM.FOLD_AMOUNT, Math.round((percent * 32767) / 100), "foldAmount");
-  });
-  function updateDrift() {
-    const pitch = Math.max(0, Math.min(100, Math.round(Number(ui.pitchDrift.value) || 0)));
-    const filter = Math.max(0, Math.min(4800, Math.round(Number(ui.filterDrift.value) || 0)));
-    ui.pitchDrift.value = String(pitch);
-    ui.filterDrift.value = String(filter);
-    ui.driftOut.textContent = `${pitch} ct / ${filter} ct`;
-    sendAction(() => client.setParam(Core.PARAM.PITCH_DRIFT_CENTS, pitch));
-    sendAction(() => client.setParam(Core.PARAM.FILTER_DRIFT_CENTS, filter));
-  }
-  ui.pitchDrift.addEventListener("change", updateDrift);
-  ui.filterDrift.addEventListener("change", updateDrift);
-  ui.driftRate.addEventListener("input", () => {
-    const millihz = Number(ui.driftRate.value);
-    ui.driftRateOut.textContent = `${(millihz / 1000).toFixed(3)} Hz`;
-    sendParam(Core.PARAM.DRIFT_RATE_MILLIHZ, millihz, "driftRate");
-  });
-  ui.dissonance.addEventListener("input", () => {
-    const cents = Number(ui.dissonance.value);
-    ui.dissonanceOut.textContent = `${cents} ct`;
-    sendParam(Core.PARAM.HARMONIC_DISSONANCE_CENTS, cents, "dissonance");
-  });
-
   function updateTempo(value) {
     const bpm = Math.max(30, Math.min(300, Math.round(Number(value) || 120)));
     ui.tempo.value = String(bpm);
@@ -9311,10 +9339,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ui.serialConnect.title = "Web Serial is unavailable in this browser or context";
     log("Web Serial unavailable; use Web Bluetooth", "bad");
   }
-  ui.attack.value = String(msToSlider(1200));
-  ui.attackOut.textContent = "1200 ms";
-  ui.release.value = String(msToSlider(2500));
-  ui.releaseOut.textContent = "2500 ms";
   buildUserScale();
   buildNotePads();
   buildLaneSteps();

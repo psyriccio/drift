@@ -1226,6 +1226,666 @@ test("Perform scene audition selects explicitly and confirms loads", async () =>
   }
 });
 
+function openSoundWorkspace(page) {
+  page.document.querySelector('[data-workspace="sound"]').click();
+  const sound = page.document.getElementById("workspace-sound");
+  assert.equal(sound.hidden, false, "the Sound workspace must be reachable");
+  return sound;
+}
+
+function harmonicGroups(page) {
+  const subview = page.document.getElementById("sound-harmonic");
+  assert.ok(subview, "the Harmonic subview must exist");
+  const groups = new Map();
+  for (const group of subview.querySelectorAll(".sound-group")) {
+    const heading = group.querySelector("h4");
+    assert.ok(heading, "every Harmonic group must have a heading");
+    groups.set(heading.textContent.trim(), group);
+  }
+  return { subview, groups };
+}
+
+function groupMember(page, groups, groupName, id) {
+  const element = page.document.getElementById(id);
+  assert.ok(element, `${id} must exist`);
+  assert.equal(element.closest(".sound-group") === groups.get(groupName), true,
+    `${id} must live in the ${groupName} group`);
+  return element;
+}
+
+function commitEntry(page, id, text) {
+  valueButtonOf(page, id).click();
+  const entry = entryOf(page, id);
+  assert.equal(entry.hidden, false, `${id} must open exact entry`);
+  entry.value = text;
+  entry.dispatchEvent(keyEvent(page, "Enter"));
+  assert.equal(entry.hidden, true, `${id} exact entry must close`);
+}
+
+test("Sound provides a Harmonic subview organized along the signal path", async () => {
+  const page = await loadPage();
+  try {
+    openSoundWorkspace(page);
+    const { subview, groups } = harmonicGroups(page);
+    assert.equal(subview.closest("#workspace-sound") !== null, true,
+      "the Harmonic subview must live in the Sound workspace");
+    assert.deepEqual([...groups.keys()],
+      ["Voice / field", "Oscillators", "Amp", "Filter", "Character / drift", "Output"],
+      "the Harmonic groups must follow the signal path");
+    for (const id of ["qualityProfile", "harmonicVoices", "root", "scale",
+      "quantize", "rangeLow", "rangeHigh", "userScale"]) {
+      groupMember(page, groups, "Voice / field", id);
+    }
+    for (const id of ["osc1Wave", "osc1Level", "osc2Wave", "osc2Level",
+      "osc2Ratio", "osc2Coarse", "osc2Fine", "pwm", "dissonance"]) {
+      groupMember(page, groups, "Oscillators", id);
+    }
+    for (const id of ["attack", "release"]) {
+      groupMember(page, groups, "Amp", id);
+    }
+    for (const id of ["filterMode", "filterCutoff", "filterResonance",
+      "filterEnvAmount", "filterAttack", "filterDecay", "filterSustain",
+      "filterRelease"]) {
+      groupMember(page, groups, "Filter", id);
+    }
+    for (const id of ["driveEnable", "foldEnable", "syncEnable", "driveAmount",
+      "foldAmount", "pitchDrift", "filterDrift", "driftRate", "characterOut"]) {
+      groupMember(page, groups, "Character / drift", id);
+    }
+    for (const id of ["harmonicLevel", "pan"]) {
+      groupMember(page, groups, "Output", id);
+    }
+    assert.equal(controlRoot(page, "harmonicLevel").classList.contains(
+      "ctl-fader"), true, "the layer level must be a fader");
+    assert.equal(controlRoot(page, "pan").classList.contains("ctl-knob"), true,
+      "Pan must be a knob");
+    for (const id of ["attack", "release", "filterAttack", "filterDecay",
+      "filterSustain", "filterRelease"]) {
+      assert.equal(controlRoot(page, id).classList.contains("ctl-size-compact"),
+        true, `${id} must be a compact envelope knob`);
+      assert.equal(controlRoot(page, id).classList.contains("ctl-knob"), true);
+    }
+    for (const id of ["laneSteps", "lane2Steps", "texLane1Steps", "rhythmLane",
+      "laneEnabled"]) {
+      assert.equal(page.document.getElementById(id).closest("#workspace-sound"),
+        null, `${id} must not be duplicated in the Sound workspace`);
+    }
+    assert.equal(subview.querySelectorAll(".step-grid").length, 0,
+      "no step grids belong in the Harmonic subview");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Harmonic field and quality controls remain complete in Sound", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const { groups } = harmonicGroups(page);
+    for (const id of ["qualityProfile", "harmonicVoices", "root", "scale",
+      "quantize", "rangeLow", "rangeHigh", "userScale"]) {
+      groupMember(page, groups, "Voice / field", id);
+    }
+    const quality = page.document.getElementById("qualityProfile");
+    const voices = page.document.getElementById("harmonicVoices");
+    assert.deepEqual([...quality.options].map((option) => option.textContent),
+      ["Balanced Space", "Wide Harmony"]);
+    emitState(page, {
+      qualityProfile: page.Core.QUALITY_PROFILE.WIDE_HARMONY,
+      harmonicVoiceLimit: 3,
+    });
+    assert.equal(quality.value, "1");
+    assert.equal(voices.value, "3");
+    assert.equal([...voices.options].find((option) => option.value === "3")
+      .disabled, false, "Wide Harmony must allow three voices");
+    emitState(page, {
+      qualityProfile: page.Core.QUALITY_PROFILE.BALANCED_SPACE,
+      harmonicVoiceLimit: 2,
+    });
+    assert.equal([...voices.options].find((option) => option.value === "3")
+      .disabled, true, "Balanced Space must cap the voice limit at two");
+    setValue(page, quality, "1");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.QUALITY_PROFILE), {
+      param: page.Core.PARAM.QUALITY_PROFILE,
+      value: 1,
+    });
+    setValue(page, voices, "3");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_VOICE_LIMIT), {
+      param: page.Core.PARAM.HARMONIC_VOICE_LIMIT,
+      value: 3,
+    });
+    setValue(page, page.document.getElementById("root"), "9");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_ROOT), {
+      param: page.Core.PARAM.HARMONIC_ROOT,
+      value: 9,
+    });
+    setValue(page, page.document.getElementById("scale"), "6");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_SCALE), {
+      param: page.Core.PARAM.HARMONIC_SCALE,
+      value: 6,
+    });
+    const quantize = page.document.getElementById("quantize");
+    quantize.checked = true;
+    quantize.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_QUANTIZE), {
+      param: page.Core.PARAM.HARMONIC_QUANTIZE,
+      value: 1,
+    });
+    const low = page.document.getElementById("rangeLow");
+    const high = page.document.getElementById("rangeHigh");
+    setValue(page, low, "100");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_RANGE_LOW), {
+      param: page.Core.PARAM.HARMONIC_RANGE_LOW,
+      value: 100,
+    });
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_RANGE_HIGH), {
+      param: page.Core.PARAM.HARMONIC_RANGE_HIGH,
+      value: 111,
+    }, "the register high bound must stay at least eleven above the low bound");
+    assert.equal(high.value, "111");
+    emitState(page, { harmonicRangeLow: 40, harmonicRangeHigh: 90 });
+    assert.equal(low.value, "40");
+    assert.equal(high.value, "90");
+    let pads = [...page.document.getElementById("userScale")
+      .querySelectorAll("button")];
+    assert.equal(pads.length, 12);
+    assert.equal(pads[0].disabled, true, "the root degree is mandatory");
+    assert.equal(pads[0].classList.contains("active"), true);
+    assert.equal(pads[1].disabled, false,
+      "user scale degrees must be editable for the User scale");
+    assert.equal(pads[1].classList.contains("active"), false);
+    pads[1].click();
+    await flushPageTasks();
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_USER_SCALE), {
+      param: page.Core.PARAM.HARMONIC_USER_SCALE,
+      value: 0x0ab7,
+    }, "toggling a degree must send the updated mask");
+    pads = [...page.document.getElementById("userScale")
+      .querySelectorAll("button")];
+    assert.equal(pads[1].classList.contains("active"), true);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Oscillator levels, tuning and pulse width use appropriate controls", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const osc1Level = surfaceOf(page, "osc1Level");
+    assert.equal(osc1Level.getAttribute("aria-valuemin"), "0");
+    assert.equal(osc1Level.getAttribute("aria-valuemax"), "100");
+    assert.equal(valueTextOf(page, "osc1Level"), "70%");
+    osc1Level.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 101 }));
+    osc1Level.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 270, pointerId: 101 }));
+    osc1Level.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 270, pointerId: 101 }));
+    assert.equal(valueTextOf(page, "osc1Level"), "90%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.OSC1_LEVEL), {
+      param: page.Core.PARAM.OSC1_LEVEL,
+      value: Math.round((90 * 32767) / 100),
+    });
+    commitEntry(page, "osc1Level", "25");
+    assert.equal(valueTextOf(page, "osc1Level"), "25%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.OSC1_LEVEL), {
+      param: page.Core.PARAM.OSC1_LEVEL,
+      value: Math.round((25 * 32767) / 100),
+    });
+    surfaceOf(page, "osc1Level").blur();
+    emitState(page, { osc1Wave: 2, osc1Level: 22938 });
+    assert.equal(valueTextOf(page, "osc1Level"), "70%");
+    assert.equal(page.document.getElementById("osc1Out").textContent, "Saw · 70%");
+    setValue(page, page.document.getElementById("osc1Wave"), "3");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.OSC1_WAVE), {
+      param: page.Core.PARAM.OSC1_WAVE,
+      value: 3,
+    });
+    setValue(page, page.document.getElementById("osc2Wave"), "2");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.OSC2_WAVE), {
+      param: page.Core.PARAM.OSC2_WAVE,
+      value: 2,
+    });
+    const coarse = page.document.getElementById("osc2Coarse");
+    setValue(page, page.document.getElementById("osc2Ratio"), "1");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.OSC2_RATIO), {
+      param: page.Core.PARAM.OSC2_RATIO,
+      value: 1,
+    });
+    assert.equal(coarse.disabled, true,
+      "coarse semitones must step aside for ratio intervals");
+    setValue(page, page.document.getElementById("osc2Ratio"), "0");
+    assert.equal(coarse.disabled, false);
+    setValue(page, coarse, "7");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.OSC2_COARSE), {
+      param: page.Core.PARAM.OSC2_COARSE,
+      value: 7,
+    });
+    const fine = surfaceOf(page, "osc2Fine");
+    assert.ok(fine.querySelector(".ctl-neutral-mark"),
+      "fine tuning must mark its centre");
+    assert.equal(valueTextOf(page, "osc2Fine"), "0 ct");
+    fine.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 102 }));
+    fine.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 330, pointerId: 102 }));
+    fine.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 330, pointerId: 102 }));
+    assert.equal(valueTextOf(page, "osc2Fine"), "-40 ct",
+      "fine tuning must use signed cent formatting");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.OSC2_FINE_CENTS), {
+      param: page.Core.PARAM.OSC2_FINE_CENTS,
+      value: -40,
+    });
+    const pwm = surfaceOf(page, "pwm");
+    assert.equal(pwm.getAttribute("aria-valuemin"), "5");
+    assert.equal(pwm.getAttribute("aria-valuemax"), "95");
+    assert.equal(valueTextOf(page, "pwm"), "50%");
+    commitEntry(page, "pwm", "70");
+    assert.equal(valueTextOf(page, "pwm"), "70%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.PWM_WIDTH), {
+      param: page.Core.PARAM.PWM_WIDTH,
+      value: Math.round((70 * 32767) / 100),
+    });
+    assert.equal(valueTextOf(page, "dissonance"), "0 ct");
+    commitEntry(page, "dissonance", "40");
+    assert.equal(valueTextOf(page, "dissonance"), "40 ct");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_DISSONANCE_CENTS), {
+      param: page.Core.PARAM.HARMONIC_DISSONANCE_CENTS,
+      value: 40,
+    });
+    emitState(page, { osc2Wave: 2, osc2Level: 16384, osc2Coarse: -5,
+      osc2FineCents: 17, osc2Ratio: 2, pwmWidth: 22937 });
+    assert.equal(valueTextOf(page, "osc2Level"), "50%");
+    assert.equal(valueTextOf(page, "osc2Fine"), "+17 ct");
+    assert.equal(valueTextOf(page, "pwm"), "70%");
+    assert.equal(page.document.getElementById("osc2Out").textContent,
+      "Saw · 50% · 2:1 · -5 st +17 ct");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Amp and filter envelopes use compact knobs with nonlinear mappings", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { attackMs: 300, releaseMs: 4000 });
+    openSoundWorkspace(page);
+    const attack = surfaceOf(page, "attack");
+    assert.equal(attack.getAttribute("aria-valuemin"), "1");
+    assert.equal(attack.getAttribute("aria-valuemax"), "20000");
+    assert.equal(attack.getAttribute("aria-valuenow"), "300");
+    assert.equal(valueTextOf(page, "attack"), "300 ms");
+    assert.equal(valueTextOf(page, "release"), "4000 ms");
+    attack.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 111 }));
+    attack.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 270, pointerId: 111 }));
+    attack.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 270, pointerId: 111 }));
+    assert.equal(valueTextOf(page, "attack"), "2174 ms",
+      "the knob sweep must keep the exponential millisecond mapping");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_ATTACK_MS), {
+      param: page.Core.PARAM.HARMONIC_ATTACK_MS,
+      value: 2174,
+    });
+    commitEntry(page, "attack", "1500");
+    assert.equal(valueTextOf(page, "attack"), "1500 ms");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_ATTACK_MS), {
+      param: page.Core.PARAM.HARMONIC_ATTACK_MS,
+      value: 1500,
+    }, "exact entry must accept a known millisecond value directly");
+    for (const invalid of ["0", "25000"]) {
+      commitEntry(page, "attack", invalid);
+      assert.equal(valueTextOf(page, "attack"), "1500 ms",
+        `invalid entry ${invalid} must not change the attack time`);
+      await sleep(130);
+      assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_ATTACK_MS), {
+        param: page.Core.PARAM.HARMONIC_ATTACK_MS,
+        value: 1500,
+      }, `invalid entry ${invalid} must not send a command`);
+    }
+    attack.focus();
+    attack.dispatchEvent(keyEvent(page, "ArrowUp"));
+    assert.equal(valueTextOf(page, "attack"), "1900 ms",
+      "ordinary arrows step in coarse millisecond units");
+    attack.dispatchEvent(keyEvent(page, "ArrowUp", { shiftKey: true }));
+    assert.equal(valueTextOf(page, "attack"), "1901 ms",
+      "fine arrows step single milliseconds");
+    attack.blur();
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_ATTACK_MS), {
+      param: page.Core.PARAM.HARMONIC_ATTACK_MS,
+      value: 1901,
+    });
+    commitEntry(page, "release", "5000");
+    assert.equal(valueTextOf(page, "release"), "5000 ms");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_RELEASE_MS), {
+      param: page.Core.PARAM.HARMONIC_RELEASE_MS,
+      value: 5000,
+    });
+    commitEntry(page, "filterAttack", "800");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_ATTACK_MS), {
+      param: page.Core.PARAM.FILTER_ATTACK_MS,
+      value: 800,
+    });
+    commitEntry(page, "filterDecay", "2400");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_DECAY_MS), {
+      param: page.Core.PARAM.FILTER_DECAY_MS,
+      value: 2400,
+    });
+    commitEntry(page, "filterSustain", "55");
+    assert.equal(valueTextOf(page, "filterSustain"), "55%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_SUSTAIN), {
+      param: page.Core.PARAM.FILTER_SUSTAIN,
+      value: Math.round((55 * 32767) / 100),
+    });
+    commitEntry(page, "filterRelease", "3000");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_RELEASE_MS), {
+      param: page.Core.PARAM.FILTER_RELEASE_MS,
+      value: 3000,
+    });
+    emitState(page, { filterDecayMs: 1600, filterSustain: 12000 });
+    assert.equal(valueTextOf(page, "filterDecay"), "1600 ms");
+    assert.equal(valueTextOf(page, "filterSustain"), "37%");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Filter mode, cutoff, resonance and bipolar env amount keep their behaviour", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { filterCutoffHz: 10000, filterResonance: 9000 });
+    openSoundWorkspace(page);
+    setValue(page, page.document.getElementById("filterMode"), "2");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_MODE), {
+      param: page.Core.PARAM.FILTER_MODE,
+      value: 2,
+    });
+    const cutoff = surfaceOf(page, "filterCutoff");
+    assert.equal(cutoff.getAttribute("aria-valuemin"), "20");
+    assert.equal(cutoff.getAttribute("aria-valuemax"), "18000");
+    assert.equal(cutoff.getAttribute("aria-valuenow"), "10000");
+    assert.equal(valueTextOf(page, "filterCutoff"), "10000 Hz");
+    cutoff.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 121 }));
+    cutoff.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 360, pointerId: 121 }));
+    cutoff.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 360, pointerId: 121 }));
+    assert.equal(valueTextOf(page, "filterCutoff"), "658 Hz",
+      "the knob sweep must keep the logarithmic hertz mapping");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_CUTOFF_HZ), {
+      param: page.Core.PARAM.FILTER_CUTOFF_HZ,
+      value: 658,
+    });
+    commitEntry(page, "filterCutoff", "250");
+    assert.equal(valueTextOf(page, "filterCutoff"), "250 Hz");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_CUTOFF_HZ), {
+      param: page.Core.PARAM.FILTER_CUTOFF_HZ,
+      value: 250,
+    });
+    for (const invalid of ["10", "20000"]) {
+      commitEntry(page, "filterCutoff", invalid);
+      assert.equal(valueTextOf(page, "filterCutoff"), "250 Hz",
+        `invalid entry ${invalid} must be rejected against the 20-18000 Hz range`);
+      await sleep(130);
+      assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_CUTOFF_HZ), {
+        param: page.Core.PARAM.FILTER_CUTOFF_HZ,
+        value: 250,
+      }, `invalid entry ${invalid} must not send a command`);
+    }
+    assert.equal(valueTextOf(page, "filterResonance"), "27%");
+    commitEntry(page, "filterResonance", "40");
+    assert.equal(valueTextOf(page, "filterResonance"), "40%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_RESONANCE), {
+      param: page.Core.PARAM.FILTER_RESONANCE,
+      value: Math.round((40 * 32767) / 100),
+    });
+    const envAmount = surfaceOf(page, "filterEnvAmount");
+    assert.ok(envAmount.querySelector(".ctl-neutral-mark"),
+      "the filter envelope amount must mark its centre");
+    emitState(page, { filterEnvAmount: -13107 });
+    assert.equal(valueTextOf(page, "filterEnvAmount"), "-40%");
+    commitEntry(page, "filterEnvAmount", "25");
+    assert.equal(valueTextOf(page, "filterEnvAmount"), "+25%",
+      "the envelope amount must use signed formatting");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_ENV_AMOUNT), {
+      param: page.Core.PARAM.FILTER_ENV_AMOUNT,
+      value: Math.round((25 / 100) * 32767),
+    });
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Character toggles, amounts and drift controls keep their semantics", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const drive = page.document.getElementById("driveEnable");
+    drive.checked = true;
+    drive.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DRIVE_ENABLE), {
+      param: page.Core.PARAM.DRIVE_ENABLE,
+      value: 1,
+    });
+    assert.equal(page.document.getElementById("characterOut").textContent,
+      "Drive");
+    const sync = page.document.getElementById("syncEnable");
+    sync.checked = true;
+    sync.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.SYNC_ENABLE), {
+      param: page.Core.PARAM.SYNC_ENABLE,
+      value: 1,
+    });
+    assert.equal(page.document.getElementById("characterOut").textContent,
+      "Drive + Sync");
+    assert.equal(valueTextOf(page, "driveAmount"), "0%");
+    commitEntry(page, "driveAmount", "30");
+    assert.equal(valueTextOf(page, "driveAmount"), "30%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DRIVE_AMOUNT), {
+      param: page.Core.PARAM.DRIVE_AMOUNT,
+      value: Math.round((30 * 32767) / 100),
+    });
+    commitEntry(page, "foldAmount", "15");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FOLD_AMOUNT), {
+      param: page.Core.PARAM.FOLD_AMOUNT,
+      value: Math.round((15 * 32767) / 100),
+    });
+    assert.equal(valueTextOf(page, "pitchDrift"), "5 ct");
+    commitEntry(page, "pitchDrift", "30");
+    assert.equal(valueTextOf(page, "pitchDrift"), "30 ct");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.PITCH_DRIFT_CENTS), {
+      param: page.Core.PARAM.PITCH_DRIFT_CENTS,
+      value: 30,
+    });
+    assert.equal(valueTextOf(page, "filterDrift"), "180 ct");
+    commitEntry(page, "filterDrift", "600");
+    assert.equal(valueTextOf(page, "filterDrift"), "600 ct");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.FILTER_DRIFT_CENTS), {
+      param: page.Core.PARAM.FILTER_DRIFT_CENTS,
+      value: 600,
+    });
+    commitEntry(page, "filterDrift", "605");
+    assert.equal(valueTextOf(page, "filterDrift"), "600 ct",
+      "the ten-cent step must reject misaligned exact entry");
+    assert.equal(valueTextOf(page, "driftRate"), "0.080 Hz");
+    commitEntry(page, "driftRate", "150");
+    assert.equal(valueTextOf(page, "driftRate"), "0.150 Hz");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DRIFT_RATE_MILLIHZ), {
+      param: page.Core.PARAM.DRIFT_RATE_MILLIHZ,
+      value: 150,
+    });
+    surfaceOf(page, "driftRate").blur();
+    emitState(page, { driveAmount: 22938, foldAmount: 16384,
+      pitchDriftCents: 12, filterDriftCents: 2400, driftRateMillihz: 400,
+      driveEnabled: 0, foldEnabled: 1, syncEnabled: 0 });
+    assert.equal(valueTextOf(page, "driveAmount"), "70%");
+    assert.equal(valueTextOf(page, "foldAmount"), "50%");
+    assert.equal(valueTextOf(page, "pitchDrift"), "12 ct");
+    assert.equal(valueTextOf(page, "filterDrift"), "2400 ct");
+    assert.equal(valueTextOf(page, "driftRate"), "0.400 Hz");
+    assert.equal(page.document.getElementById("characterOut").textContent,
+      "Fold");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Harmonic level fader and pan knob stay independent of Master volume", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { harmonicLevel: 13107 });
+    openSoundWorkspace(page);
+    const level = surfaceOf(page, "harmonicLevel");
+    assert.equal(valueTextOf(page, "harmonicLevel"), "40%");
+    assert.equal(page.document.querySelectorAll("[id='masterVolume']").length, 1,
+      "Master volume keeps exactly one editor");
+    assert.equal(controlRoot(page, "harmonicLevel")
+      .closest("#transport-bar"), null,
+      "the layer level must not live in the transport bar");
+    level.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 400, pointerId: 131 }));
+    level.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 370, pointerId: 131 }));
+    level.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 370, pointerId: 131 }));
+    assert.equal(valueTextOf(page, "harmonicLevel"), "60%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_LEVEL), {
+      param: page.Core.PARAM.HARMONIC_LEVEL,
+      value: Math.round((60 * 32767) / 100),
+    });
+    const pan = surfaceOf(page, "pan");
+    assert.ok(pan.querySelector(".ctl-neutral-mark"),
+      "the bipolar pan control must mark its centre");
+    assert.equal(valueTextOf(page, "pan"), "Center");
+    commitEntry(page, "pan", "-40");
+    assert.equal(valueTextOf(page, "pan"), "L 40%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_PAN), {
+      param: page.Core.PARAM.HARMONIC_PAN,
+      value: Math.round((-40 / 100) * 32767),
+    });
+    surfaceOf(page, "pan").blur();
+    emitState(page, { harmonicPan: 13107 });
+    assert.equal(valueTextOf(page, "pan"), "R 40%");
+    pan.dispatchEvent(new page.window.MouseEvent("dblclick",
+      { bubbles: true, cancelable: true }));
+    assert.equal(valueTextOf(page, "pan"), "Center",
+      "reset must restore the neutral pan centre");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_PAN), {
+      param: page.Core.PARAM.HARMONIC_PAN,
+      value: 0,
+    });
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("STATE updates respect focused, dragging and exact-entry Harmonic sessions", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const cutoff = surfaceOf(page, "filterCutoff");
+    cutoff.focus();
+    emitState(page, { filterCutoffHz: 250 });
+    assert.equal(valueTextOf(page, "filterCutoff"), "10000 Hz",
+      "a focused knob must keep its session value");
+    cutoff.blur();
+    emitState(page, { filterCutoffHz: 250 });
+    assert.equal(valueTextOf(page, "filterCutoff"), "250 Hz",
+      "external updates must render once the session ends");
+    valueButtonOf(page, "attack").click();
+    const attackEntry = entryOf(page, "attack");
+    emitState(page, { attackMs: 200 });
+    assert.equal(attackEntry.value, "1200",
+      "an open exact entry must not be overwritten");
+    assert.equal(valueTextOf(page, "attack"), "1200 ms");
+    attackEntry.value = "900";
+    attackEntry.dispatchEvent(keyEvent(page, "Enter"));
+    assert.equal(valueTextOf(page, "attack"), "900 ms");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_ATTACK_MS), {
+      param: page.Core.PARAM.HARMONIC_ATTACK_MS,
+      value: 900,
+    });
+    const resonance = surfaceOf(page, "filterResonance");
+    resonance.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 141 }));
+    emitState(page, { filterResonance: 22938 });
+    assert.equal(valueTextOf(page, "filterResonance"), "27%",
+      "a dragging knob must keep its session value");
+    resonance.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 300, pointerId: 141 }));
+    emitState(page, { filterResonance: 22938 });
+    assert.equal(valueTextOf(page, "filterResonance"), "70%",
+      "external updates must render after the drag ends");
+    setValue(page, page.document.getElementById("scale"), "6");
+    let pads = [...page.document.getElementById("userScale")
+      .querySelectorAll("button")];
+    pads[1].click();
+    emitState(page, { harmonicUserScale: 0x07fe });
+    pads = [...page.document.getElementById("userScale")
+      .querySelectorAll("button")];
+    assert.equal(pads[1].classList.contains("active"), true,
+      "a fresh user-scale edit must not be overwritten by STATE");
+    await sleep(800);
+    emitState(page, { harmonicUserScale: 0x07fe });
+    pads = [...page.document.getElementById("userScale")
+      .querySelectorAll("button")];
+    assert.equal(pads[11].classList.contains("active"), false,
+      "the external mask must apply once the edit session settles");
+    assert.equal(pads[1].classList.contains("active"), true);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test("Transport and metronome operate from the persistent bar without duplicates", async () => {
   const page = await loadPage();
   try {
