@@ -3449,32 +3449,12 @@ test("Variation changes reload lane data and edits never target a stale lane", a
   }
 });
 
-test("Texture and Percussion editors follow the selected lane", async () => {
+test("Percussion step editor follows the selected lane", async () => {
   const page = await loadPage();
   try {
     await connect(page);
     emitState(page, {});
     openSequencer(page);
-    selectLane(page, 2);
-    assert.equal(page.document.getElementById("texStepLane").value, "1");
-    assert.equal(page.document.getElementById("texStepLabel").textContent,
-      "Lane 2 / step 1");
-    stepButton(page, "#texLane2Steps", 3).click();
-    page.document.getElementById("texStepGate").checked = true;
-    page.document.getElementById("texStepGate")
-      .dispatchEvent(new page.window.Event("change", { bubbles: true }));
-    let frame = lastFrameOf(page, page.Core.OP.SET_TEXTURE_STEPS);
-    assert.equal(frame.payload[0], 1,
-      "T2 step edits must target texture lane 1");
-    assert.equal(frame.payload[1], 3);
-    selectLane(page, 1);
-    assert.equal(page.document.getElementById("texStepIndex").value, "0",
-      "T1 must retain its own selected step");
-    stepButton(page, "#texLane1Steps", 5).click();
-    assert.equal(page.document.getElementById("texStepIndex").value, "5");
-    selectLane(page, 2);
-    assert.equal(page.document.getElementById("texStepIndex").value, "3",
-      "T2 must retain its own selected step");
     selectLane(page, 3);
     assert.equal(page.document.getElementById("percStepLane").value, "0");
     assert.equal(page.document.getElementById("percStepLabel").textContent,
@@ -3483,7 +3463,7 @@ test("Texture and Percussion editors follow the selected lane", async () => {
     page.document.getElementById("percStepGate").checked = true;
     page.document.getElementById("percStepGate")
       .dispatchEvent(new page.window.Event("change", { bubbles: true }));
-    frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
+    const frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
     assert.equal(frame.payload[0], 0,
       "P1 step edits must target percussion lane 0");
     assert.equal(frame.payload[1], 2);
@@ -3492,9 +3472,206 @@ test("Texture and Percussion editors follow the selected lane", async () => {
       "the Percussion lane select must drive the unified selection");
     assert.equal(page.document.getElementById("rhythmLaneLabel").textContent,
       "P4");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("T1 and T2 share one Texture step inspector bound to the unified selection", async () => {
+  const page = await loadPage();
+  try {
+    assert.equal(page.document.getElementById("texStepLane") === null, true,
+      "the duplicate Texture lane selector must be removed");
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    selectLane(page, 2);
+    assert.equal(page.document.getElementById("texStepLabel").textContent,
+      "T2 / step 1");
+    assert.equal(page.document.getElementById("textureLaneName").textContent,
+      "T2");
+    stepButton(page, "#texLane2Steps", 3).click();
+    assert.equal(page.document.getElementById("texStepIndex").value, "3");
+    page.document.getElementById("texStepGate").checked = true;
+    page.document.getElementById("texStepGate")
+      .dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    let frame = lastFrameOf(page, page.Core.OP.SET_TEXTURE_STEPS);
+    assert.equal(frame.payload[0], 1,
+      "T2 step edits must target texture lane 1");
+    assert.equal(frame.payload[1], 3,
+      "T2 step edits must target the selected step");
+    const framesBefore = page.bluetooth.frames.length;
     selectLane(page, 1);
-    assert.equal(page.document.getElementById("texStepLane").value, "0",
-      "the Texture lane select must follow the unified selection");
+    assert.equal(page.bluetooth.frames.length, framesBefore,
+      "Texture lane switching must stay protocol silent");
+    assert.equal(page.document.getElementById("texStepLabel").textContent,
+      "T1 / step 1");
+    assert.equal(page.document.getElementById("texStepIndex").value, "0",
+      "T1 must retain its own selected step");
+    stepButton(page, "#texLane1Steps", 5).click();
+    page.document.getElementById("texStepBurstFlag").checked = true;
+    page.document.getElementById("texStepBurstFlag")
+      .dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    frame = lastFrameOf(page, page.Core.OP.SET_TEXTURE_STEPS);
+    assert.equal(frame.payload[0], 0,
+      "T1 step edits must target texture lane 0");
+    assert.equal(frame.payload[1], 5);
+    selectLane(page, 2);
+    assert.equal(page.document.getElementById("texStepIndex").value, "3",
+      "T2 must retain its own selected step");
+    assert.equal(page.document.getElementById("rhythmLaneLabel").textContent,
+      "T2", "the Rhythm editor must follow the selected Texture lane");
+    emitState(page, { textureLaneLength: [64, 64] });
+    selectLane(page, 1);
+    setValue(page, page.document.getElementById("texStepIndex"), "60");
+    assert.equal([...page.document.getElementById("texLane1Steps")
+      .querySelectorAll("button")][0].dataset.step, "48",
+      "selecting a step beyond the current page must reveal its page");
+    assert.ok(stepButton(page, "#texLane1Steps", 60)
+      .classList.contains("current"));
+    assert.equal(page.document.getElementById("texStepLabel").textContent,
+      "T1 / step 61");
+    assert.equal(page.document.getElementById("texStepIndex")
+      .querySelectorAll("option").length, 64,
+      "every step must stay reachable from the step select");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+function texStepToggle(page, id, on) {
+  const box = page.document.getElementById(id);
+  box.checked = on;
+  box.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+}
+
+function texStepEntryCommit(page, id, value) {
+  valueButtonOf(page, id).click();
+  const entry = entryOf(page, id);
+  entry.value = String(value);
+  entry.dispatchEvent(keyEvent(page, "Enter"));
+}
+
+function texStepBytesOf(page) {
+  const frame = lastFrameOf(page, page.Core.OP.SET_TEXTURE_STEPS);
+  return [...frame.payload.slice(3)];
+}
+
+test("Texture step inspector exposes every flag and value with existing ranges", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    selectLane(page, 1);
+    const specs = [
+      ["texStepVelocity", "Velocity", 1, 127],
+      ["texStepCutoff", "Cutoff", 0, 127],
+      ["texStepResonance", "Resonance", 0, 127],
+      ["texStepBurst", "Burst", 0, 127],
+      ["texStepHoldValue", "Hold", 0, 127],
+    ];
+    for (const [id, label, min, max] of specs) {
+      const surface = surfaceOf(page, id);
+      assert.equal(surface.getAttribute("aria-label"), label,
+        `${id} must keep its existing name`);
+      assert.equal(surface.getAttribute("aria-valuemin"), String(min),
+        `${id} must keep its existing minimum`);
+      assert.equal(surface.getAttribute("aria-valuemax"), String(max),
+        `${id} must keep its existing maximum`);
+    }
+    stepButton(page, "#texLane1Steps", 2).click();
+    for (const [id] of [["texStepCutoff"], ["texStepResonance"],
+      ["texStepBurst"], ["texStepHoldValue"]]) {
+      assert.equal(controlRoot(page, id).classList.contains("ctl-inactive"),
+        true, `${id} must be dimmed while its flag is off`);
+    }
+    texStepEntryCommit(page, "texStepCutoff", 12);
+    await sleep(160);
+    assert.deepEqual(texStepBytesOf(page),
+      [0, 100, 12, 48, 14, 64],
+      "a dimmed value must stay operable and reach the wire");
+    texStepToggle(page, "texStepFilter", true);
+    assert.equal(texStepBytesOf(page)[0], page.Core.TEXTURE_STEP.FILTER,
+      "a filter step must encode the Filter flag");
+    assert.equal(controlRoot(page, "texStepCutoff")
+      .classList.contains("ctl-inactive"), false,
+      "the cutoff value must be active while the Filter flag is on");
+    assert.equal(controlRoot(page, "texStepHoldValue")
+      .classList.contains("ctl-inactive"), true,
+      "the hold value must stay dimmed until S&H is on");
+    texStepToggle(page, "texStepGate", true);
+    texStepToggle(page, "texStepBurstFlag", true);
+    texStepToggle(page, "texStepHold", true);
+    assert.equal(texStepBytesOf(page)[0],
+      page.Core.TEXTURE_STEP.GATE | page.Core.TEXTURE_STEP.BURST |
+      page.Core.TEXTURE_STEP.FILTER | page.Core.TEXTURE_STEP.HOLD,
+      "every flag must be encodable together on one step");
+    assert.ok(stepButton(page, "#texLane1Steps", 2).textContent.includes(
+      "GBFH"), "the grid must summarize all four flags");
+    texStepEntryCommit(page, "texStepVelocity", 88);
+    texStepEntryCommit(page, "texStepResonance", 34);
+    texStepEntryCommit(page, "texStepBurst", 21);
+    texStepEntryCommit(page, "texStepHoldValue", 90);
+    await sleep(160);
+    assert.deepEqual(texStepBytesOf(page),
+      [page.Core.TEXTURE_STEP.GATE | page.Core.TEXTURE_STEP.BURST |
+        page.Core.TEXTURE_STEP.FILTER | page.Core.TEXTURE_STEP.HOLD,
+        88, 12, 34, 21, 90],
+      "every step value must reach the wire through the compact controls");
+    const framesBefore = framesOf(page, page.Core.OP.SET_TEXTURE_STEPS).length;
+    texStepEntryCommit(page, "texStepVelocity", 999);
+    assert.equal(valueTextOf(page, "texStepVelocity"), "88",
+      "exact entry must be validated against the existing range");
+    await sleep(160);
+    assert.equal(framesOf(page, page.Core.OP.SET_TEXTURE_STEPS).length,
+      framesBefore, "an out-of-range value must not reach the wire");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Texture clear step clears only the selected step and keeps its values", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    selectLane(page, 1);
+    stepButton(page, "#texLane1Steps", 2).click();
+    texStepToggle(page, "texStepGate", true);
+    texStepEntryCommit(page, "texStepVelocity", 88);
+    await sleep(160);
+    assert.deepEqual(texStepBytesOf(page),
+      [page.Core.TEXTURE_STEP.GATE, 88, 64, 48, 14, 64]);
+    stepButton(page, "#texLane1Steps", 4).click();
+    texStepToggle(page, "texStepHold", true);
+    assert.equal(texStepBytesOf(page)[0], page.Core.TEXTURE_STEP.HOLD,
+      "an S&H step must encode the S&H flag");
+    page.document.getElementById("texStepClear").click();
+    assert.deepEqual(texStepBytesOf(page), [0, 100, 64, 48, 14, 64],
+      "clearing a step must drop its flags while keeping the stored values");
+    assert.equal(stepButton(page, "#texLane1Steps", 4)
+      .classList.contains("has-notes"), false,
+      "a cleared step must read as empty");
+    assert.equal(page.document.getElementById("texStepGate").checked, false);
+    assert.equal(page.document.getElementById("texStepHold").checked, false,
+      "clearing must reset the inspector flags");
+    assert.equal(stepButton(page, "#texLane1Steps", 2)
+      .classList.contains("has-notes"), true,
+      "clear step must not touch other steps of the lane");
+    selectLane(page, 2);
+    assert.equal(stepButton(page, "#texLane2Steps", 4)
+      .classList.contains("has-notes"), false,
+      "clear step must not touch the other Texture lane");
+    const clearStepRow = page.document.getElementById("texStepClear")
+      .closest(".inline");
+    assert.notEqual(clearStepRow,
+      page.document.getElementById("texStepIndex").closest(".inline"),
+      "Clear step must be separated from routine step edits");
     assert.deepEqual(readConsoleErrors(page), []);
   } finally {
     await page.close();

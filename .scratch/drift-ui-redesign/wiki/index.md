@@ -11,3 +11,4 @@ Durable decisions for the Perform-first browser UI redesign
 - [2026-11-20 — Texture Sound editor](2026-11-20-texture-sound-editor.md)
 - [2026-11-20 — Percussion Sound editor](2026-11-20-percussion-sound-editor.md)
 - [2026-11-20 — Unified Sequencer shell and Harmonic lanes](2026-11-20-unified-sequencer.md)
+- [2026-11-20 — Texture Step Inspector](2026-11-20-texture-step-inspector.md)

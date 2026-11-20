@@ -133,6 +133,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 .ctl.is-dragging .ctl-surface { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ctl.is-disabled .ctl-surface { cursor: not-allowed; }
 .ctl.is-disabled .ctl-surface, .ctl.is-disabled .ctl-value { opacity: 0.45; }
+.ctl.ctl-inactive .ctl-surface, .ctl.ctl-inactive .ctl-value { opacity: 0.6; }
 .ctl-name { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: #aeb8c0; text-align: center; }
 .ctl-value {
   background: #0d1114; border: 1px solid var(--line); color: var(--accent);
@@ -609,16 +610,10 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
 
       <div class="control" id="textureStepControl">
         <div class="control-head">
-          <label>Texture step</label>
-          <output id="texStepLabel">Lane 1 / step 1</output>
+          <label>Texture step inspector</label>
+          <output id="texStepLabel">T1 / step 1</output>
         </div>
         <div class="inline">
-          <label class="toggle">Lane
-            <select id="texStepLane" disabled>
-              <option value="0" selected>1</option>
-              <option value="1">2</option>
-            </select>
-          </label>
           <label class="toggle">Step
             <select id="texStepIndex" disabled></select>
           </label>
@@ -627,17 +622,17 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
           <label class="toggle"><input id="texStepFilter" type="checkbox" disabled> Filter</label>
           <label class="toggle"><input id="texStepHold" type="checkbox" disabled> S&amp;H</label>
         </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Velocity <input id="texStepVelocity" type="number" min="1" max="127" step="1" value="100" disabled></label>
-          <label class="toggle">Cutoff <input id="texStepCutoff" type="number" min="0" max="127" step="1" value="64" disabled></label>
-          <label class="toggle">Resonance <input id="texStepResonance" type="number" min="0" max="127" step="1" value="48" disabled></label>
-          <label class="toggle">Burst <input id="texStepBurst" type="number" min="0" max="127" step="1" value="14" disabled></label>
-          <label class="toggle">Hold <input id="texStepHoldValue" type="number" min="0" max="127" step="1" value="64" disabled></label>
+        <div class="knob-row" style="margin-top:8px">
+          <div id="texStepVelocityHost"></div>
+          <div id="texStepCutoffHost"></div>
+          <div id="texStepResonanceHost"></div>
+          <div id="texStepBurstHost"></div>
+          <div id="texStepHoldValueHost"></div>
         </div>
         <div class="inline" style="margin-top:8px">
           <button id="texStepClear" disabled>Clear step</button>
         </div>
-        <p class="hint">Gate steps open the layer until the next step; empty steps close it. Filter steps set cutoff and resonance, and S&amp;H steps jump immediately to their hold value.</p>
+        <p class="hint">Gate steps open the layer until the next step; empty steps close it. Filter steps set cutoff and resonance, and S&amp;H steps jump immediately to their hold value. Values whose flag is off are dimmed but stay editable, and Clear step drops the flags while keeping the values.</p>
       </div>
 
       <div class="control sound-subview" id="sound-percussion">
@@ -5305,6 +5300,14 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       render();
     }
 
+    function setValueRebind(next) {
+      if (dragging || entryOpen) {
+        return;
+      }
+      value = snapToStep(next, min, max, step);
+      render();
+    }
+
     render();
     setDisabled(disabled);
     const control = {
@@ -5320,6 +5323,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       },
       setDisabled,
       setValueExternal,
+      setValueRebind,
       focus() {
         surface.focus();
       },
@@ -5424,6 +5428,13 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     texPageNext: document.getElementById("texPageNext"),
     texPageOut: document.getElementById("texPageOut"),
     textureStepControl: document.getElementById("textureStepControl"),
+    texStepLabel: document.getElementById("texStepLabel"),
+    texStepIndex: document.getElementById("texStepIndex"),
+    texStepGate: document.getElementById("texStepGate"),
+    texStepBurstFlag: document.getElementById("texStepBurstFlag"),
+    texStepFilter: document.getElementById("texStepFilter"),
+    texStepHold: document.getElementById("texStepHold"),
+    texStepClear: document.getElementById("texStepClear"),
     percussionLanesControl:
       document.getElementById("percussionLanesControl"),
     percussionLaneName: document.getElementById("percussionLaneName"),
@@ -5478,19 +5489,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     modActivity: document.getElementById("modActivity"),
     modSourcesHost: document.getElementById("modSources"),
     modMatrixHost: document.getElementById("modMatrix"),
-    texStepLabel: document.getElementById("texStepLabel"),
-    texStepLane: document.getElementById("texStepLane"),
-    texStepIndex: document.getElementById("texStepIndex"),
-    texStepGate: document.getElementById("texStepGate"),
-    texStepBurstFlag: document.getElementById("texStepBurstFlag"),
-    texStepFilter: document.getElementById("texStepFilter"),
-    texStepHold: document.getElementById("texStepHold"),
-    texStepVelocity: document.getElementById("texStepVelocity"),
-    texStepCutoff: document.getElementById("texStepCutoff"),
-    texStepResonance: document.getElementById("texStepResonance"),
-    texStepBurst: document.getElementById("texStepBurst"),
-    texStepHoldValue: document.getElementById("texStepHoldValue"),
-    texStepClear: document.getElementById("texStepClear"),
     percActivity: document.getElementById("percActivity"),
     percVoicesHost: document.getElementById("percVoices"),
     percVoiceSelector: document.getElementById("percVoiceSelector"),
@@ -6071,6 +6069,39 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     const widget = create({ disabled: true, ...spec });
     document.getElementById(`${spec.id}Host`).append(widget.root);
     textureControls[spec.id] = widget;
+  }
+
+  const textureStepControls = {};
+  const textureStepValueSpecs = [
+    {
+      id: "texStepVelocity", label: "Velocity", field: "velocity",
+      min: 1, max: 127, step: 1, value: 100, size: "compact", resetValue: 100,
+    },
+    {
+      id: "texStepCutoff", label: "Cutoff", field: "cutoff",
+      min: 0, max: 127, step: 1, value: 64, size: "compact", resetValue: 64,
+    },
+    {
+      id: "texStepResonance", label: "Resonance", field: "resonance",
+      min: 0, max: 127, step: 1, value: 48, size: "compact", resetValue: 48,
+    },
+    {
+      id: "texStepBurst", label: "Burst", field: "burst",
+      min: 0, max: 127, step: 1, value: 14, size: "compact", resetValue: 14,
+    },
+    {
+      id: "texStepHoldValue", label: "Hold", field: "hold",
+      min: 0, max: 127, step: 1, value: 64, size: "compact", resetValue: 64,
+    },
+  ];
+  for (const spec of textureStepValueSpecs) {
+    const widget = window.DriftControls.createKnob({
+      disabled: true,
+      ...spec,
+      onInput: (value) => updateTextureStepValue(spec.field, value),
+    });
+    document.getElementById(`${spec.id}Host`).append(widget.root);
+    textureStepControls[spec.id] = widget;
   }
 
   function signedText(value) {
@@ -6791,10 +6822,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.reverbHarmonicSend, ui.reverbTextureSend, ui.reverbPercussionSend,
       ui.reverbSize, ui.reverbDamping, ui.reverbModDepth, ui.reverbModRate,
       ui.reverbWet,
-      ui.texStepLane, ui.texStepIndex, ui.texStepGate,
+      ui.texStepIndex, ui.texStepGate,
       ui.texStepBurstFlag, ui.texStepFilter, ui.texStepHold,
-      ui.texStepVelocity, ui.texStepCutoff, ui.texStepResonance,
-      ui.texStepBurst, ui.texStepHoldValue, ui.texStepClear,
+      ui.texStepClear,
       ...percussionVoiceButtons.map((entry) => entry.button),
       ...(percussionEditorElements
         ? [percussionEditorElements.model, percussionEditorElements.audition]
@@ -6811,6 +6841,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     for (const widget of [...macroKnobWidgets, masterFader, velocityKnob,
       glideKnob, bendKnob, ...Object.values(harmonicControls),
       ...Object.values(textureControls),
+      ...Object.values(textureStepControls),
       ...(percussionEditorWidgets
         ? Object.values(percussionEditorWidgets) : [])]) {
       widget.setDisabled(!enabled);
@@ -7432,7 +7463,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     const length = laneLengthCache[slot];
     laneSelectedSteps[slot] = Math.max(0, Math.min(length - 1,
       laneSelectedSteps[slot]));
-    ui.texStepLane.value = String(lane);
     ui.texStepIndex.replaceChildren();
     for (let index = 0; index < length; index += 1) {
       const option = document.createElement("option");
@@ -7441,18 +7471,35 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.texStepIndex.append(option);
     }
     ui.texStepIndex.value = String(laneSelectedSteps[slot]);
+    renderTextureStepInspector(lane);
+  }
+
+  function renderTextureStepInspector(lane) {
+    const def = LANE_DEFS[selectedLane];
+    const slot = def.slot;
     const step = textureCurrentStep(lane);
     ui.texStepGate.checked = Boolean(step.flags & Core.TEXTURE_STEP.GATE);
     ui.texStepBurstFlag.checked = Boolean(step.flags & Core.TEXTURE_STEP.BURST);
     ui.texStepFilter.checked = Boolean(step.flags & Core.TEXTURE_STEP.FILTER);
     ui.texStepHold.checked = Boolean(step.flags & Core.TEXTURE_STEP.HOLD);
-    ui.texStepVelocity.value = String(step.velocity);
-    ui.texStepCutoff.value = String(step.cutoff);
-    ui.texStepResonance.value = String(step.resonance);
-    ui.texStepBurst.value = String(step.burst);
-    ui.texStepHoldValue.value = String(step.hold);
+    textureStepControls.texStepVelocity.setValueRebind(step.velocity);
+    textureStepControls.texStepCutoff.setValueRebind(step.cutoff);
+    textureStepControls.texStepResonance.setValueRebind(step.resonance);
+    textureStepControls.texStepBurst.setValueRebind(step.burst);
+    textureStepControls.texStepHoldValue.setValueRebind(step.hold);
+    const filterOn = Boolean(step.flags & Core.TEXTURE_STEP.FILTER);
+    const burstOn = Boolean(step.flags & Core.TEXTURE_STEP.BURST);
+    const holdOn = Boolean(step.flags & Core.TEXTURE_STEP.HOLD);
+    for (const [id, active] of [
+      ["texStepCutoff", filterOn],
+      ["texStepResonance", filterOn],
+      ["texStepBurst", burstOn],
+      ["texStepHoldValue", holdOn],
+    ]) {
+      textureStepControls[id].root.classList.toggle("ctl-inactive", !active);
+    }
     ui.texStepLabel.textContent =
-      `Lane ${lane + 1} / step ${laneSelectedSteps[slot] + 1}`;
+      `${def.name} / step ${laneSelectedSteps[slot] + 1}`;
   }
 
   function selectTextureStep(lane, index) {
@@ -7473,6 +7520,19 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     sendAction(() => client.setTextureSteps(lane, index, [step]));
   }
 
+  const textureStepSendTimers = new Map();
+
+  function scheduleTextureStepSend(lane, index) {
+    const step = normalizeTextureStep(textureLanes[lane][index]);
+    textureLanes[lane][index] = step;
+    const key = `${lane}:${index}`;
+    clearTimeout(textureStepSendTimers.get(key));
+    textureStepSendTimers.set(key, setTimeout(() => {
+      textureStepSendTimers.delete(key);
+      sendAction(() => client.setTextureSteps(lane, index, [step]));
+    }, 100));
+  }
+
   function updateTextureStep(mutate) {
     const lane = LANE_DEFS[selectedLane].lane;
     const slot = selectedLane;
@@ -7483,6 +7543,16 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     sendTextureStep(lane, laneSelectedSteps[slot]);
     buildTextureGrid(lane);
     buildTextureEditor();
+  }
+
+  function updateTextureStepValue(field, value) {
+    const lane = LANE_DEFS[selectedLane].lane;
+    const slot = selectedLane;
+    const index = laneSelectedSteps[slot];
+    const step = textureCurrentStep(lane);
+    step[field] = value;
+    textureLanes[lane][index] = normalizeTextureStep(step);
+    scheduleTextureStepSend(lane, index);
   }
 
   function requestTextureLanes() {
@@ -8995,9 +9065,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       Core.PARAM.GENERATIVE_FILL, 0, 100);
   });
 
-  ui.texStepLane.addEventListener("change", () => {
-    selectLane(textureSlotOf(Number(ui.texStepLane.value)));
-  });
   ui.texStepIndex.addEventListener("change", () => {
     selectTextureStep(LANE_DEFS[selectedLane].lane,
       Number(ui.texStepIndex.value));
@@ -9039,25 +9106,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         : step.flags & ~Core.TEXTURE_STEP.HOLD;
     });
   });
-  ui.texStepVelocity.addEventListener("change", () => {
-    updateTextureStep((step) => {
-      step.velocity = Math.max(1, Math.min(127,
-        Math.round(Number(ui.texStepVelocity.value) || 100)));
-    });
-  });
-  for (const [element, field] of [
-    [ui.texStepCutoff, "cutoff"],
-    [ui.texStepResonance, "resonance"],
-    [ui.texStepBurst, "burst"],
-    [ui.texStepHoldValue, "hold"],
-  ]) {
-    element.addEventListener("change", () => {
-      updateTextureStep((step) => {
-        step[field] = Math.max(0, Math.min(127,
-          Math.round(Number(element.value) || 0)));
-      });
-    });
-  }
   ui.texStepClear.addEventListener("click", () => {
     updateTextureStep((step) => {
       step.flags = 0;
