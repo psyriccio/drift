@@ -184,6 +184,30 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   left: 2px; right: 2px; bottom: auto; width: auto; height: 2px;
   margin-top: -1px; transform: none;
 }
+.note-pads.keyboard { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.note-pads.keyboard button { min-height: 58px; font-size: 13px; }
+#variationButtons button[data-state="active"] {
+  border-color: var(--accent); background: #14262a; color: #d8fff3;
+}
+#variationButtons button[data-state="queued"] {
+  border-style: dashed; border-color: var(--accent-2); color: #e9dcff;
+}
+details.advanced {
+  margin-top: 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: #0e1216;
+}
+details.advanced > summary {
+  cursor: pointer; padding: 8px 12px; color: var(--muted); font-size: 13px;
+}
+details.advanced[open] > summary {
+  border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0;
+}
+details.advanced > *:not(summary) { margin: 10px 12px; }
+.expressive-row {
+  display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap;
+  margin-top: 12px;
+}
+.expressive-row .ctl { margin-top: 0; }
 @media (max-width: 860px) {
   .grid { grid-template-columns: 1fr; }
   .brand h1 { font-size: 34px; }
@@ -283,7 +307,33 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <output id="macroStatus">Neutral</output>
         </div>
         <div id="macroKnobs" class="knob-grid"></div>
-        <p class="hint">Density gates events and adds ratchets without changing the voice limit. Motion scales modulation depth and delay/reverb movement. Tension adds dissonance, drift, resonance and inharmonicity. Space opens sends, tail size, feedback and stereo width. Dirt adds drive, folding and percussion roughness. Chaos scales probabilistic deviation; at zero playback is deterministic. MIDI CC20-25 match these controls, CC1 aliases Motion and CC26 is Master Volume. Drag a knob vertically, hold Shift for fine adjustment, double-click to reset to neutral, or click the value to type an exact number.</p>
+        <p class="hint">Drag a knob vertically; hold Shift for fine adjustment, double-click to reset to neutral, or click the value to type an exact number.</p>
+        <details class="advanced">
+          <summary>Macro details</summary>
+          <p class="hint">Density gates events and adds ratchets without changing the voice limit. Motion scales modulation depth and delay/reverb movement. Tension adds dissonance, drift, resonance and inharmonicity. Space opens sends, tail size, feedback and stereo width. Dirt adds drive, folding and percussion roughness. Chaos scales probabilistic deviation; at zero playback is deterministic. MIDI CC20-25 match these controls, CC1 aliases Motion and CC26 is Master Volume.</p>
+        </details>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Scene audition</label>
+          <output id="performSceneStatus">No scene loaded in this session</output>
+        </div>
+        <div class="inline">
+          <label class="toggle">Source
+            <select id="performSceneSource" disabled>
+              <option value="factory" selected>Factory</option>
+              <option value="user">User slot</option>
+            </select>
+          </label>
+          <label class="toggle">Scene <select id="performScenePick" disabled></select></label>
+          <button id="performSceneLoad" type="button" disabled>Load scene</button>
+        </div>
+        <p class="hint">Selecting a scene never recalls it. Load applies the chosen factory scene or user slot.</p>
+        <details class="advanced">
+          <summary>Scene safety</summary>
+          <p class="hint">Factory scenes are read-only auditions. User slots hold complete scenes in flash. Every load validates the whole scene before the sound changes, and interrupted or rejected transfers leave the live scene untouched. The status above reports the last confirmed operation, not an authoritative device-side scene identity.</p>
+        </details>
       </div>
 
       <div class="control">
@@ -292,18 +342,22 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <output id="variationStatus">A active</output>
         </div>
         <div id="variationButtons" class="inline"></div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Mode
-            <select id="variationMode" disabled>
-              <option value="0" selected>Manual</option>
-              <option value="1">Probability</option>
-            </select>
-          </label>
-          <label class="toggle">Switch chance <input id="variationProbability" type="number" min="0" max="100" step="1" value="25" disabled></label>
-          <label class="toggle">Seed <input id="variationSeed" type="number" min="0" max="4294967295" step="1" value="0" disabled></label>
-          <button id="variationSeedRandomize" disabled>Randomize seed</button>
-        </div>
-        <p class="hint">A/B/C/D store independent copies of all eight sequencer lanes, both Texture lanes and all four Percussion lanes. While playing, a manual selection waits for the next bar; while stopped it applies immediately. Probability mode chooses bounded, seeded A/B/C/D changes at bar downbeats. Lane edits always affect the active variation.</p>
+        <p class="hint">While playing, a manual selection waits for the next bar; while stopped it applies immediately.</p>
+        <details id="variationAdvanced" class="advanced">
+          <summary>Advanced variation setup</summary>
+          <div class="inline">
+            <label class="toggle">Mode
+              <select id="variationMode" disabled>
+                <option value="0" selected>Manual</option>
+                <option value="1">Probability</option>
+              </select>
+            </label>
+            <label class="toggle">Switch chance <input id="variationProbability" type="number" min="0" max="100" step="1" value="25" disabled></label>
+            <label class="toggle">Seed <input id="variationSeed" type="number" min="0" max="4294967295" step="1" value="0" disabled></label>
+            <button id="variationSeedRandomize" disabled>Randomize seed</button>
+          </div>
+          <p class="hint">A/B/C/D store independent copies of all eight sequencer lanes, both Texture lanes and all four Percussion lanes. Probability mode chooses bounded, seeded A/B/C/D changes at bar downbeats. Lane edits always affect the active variation.</p>
+        </details>
       </div>
 
       <div class="control">
@@ -312,22 +366,28 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <output id="generativeStatus">Seed locked</output>
         </div>
         <div class="inline">
-          <label class="toggle">Base seed <input id="generativeSeed" type="number" min="0" max="4294967295" step="1" value="0" disabled></label>
-          <button id="generativeSeedRandomize" disabled>Randomize seed</button>
-          <label class="toggle"><input id="generativeLockSeed" type="checkbox" disabled> Lock seed</label>
           <button id="generativeRegenerate" disabled>Regenerate</button>
         </div>
-        <div class="inline">
-          <label class="toggle">Note low <input id="generativeNoteLow" type="number" min="0" max="127" step="1" value="36" disabled></label>
-          <label class="toggle">Note high <input id="generativeNoteHigh" type="number" min="0" max="127" step="1" value="96" disabled></label>
-          <label class="toggle">Density <input id="generativeDensity" type="number" min="0" max="100" step="1" value="35" disabled></label>
-          <label class="toggle">Max change <input id="generativeMaxChange" type="number" min="1" max="8" step="1" value="2" disabled></label>
-          <label class="toggle">Phrase bars <input id="generativePhraseBars" type="number" min="1" max="16" step="1" value="4" disabled></label>
-          <label class="toggle">Fill <input id="generativeFill" type="number" min="0" max="100" step="1" value="30" disabled></label>
-        </div>
-        <div id="generativeLocks" class="inline"></div>
-        <div id="generativeDegrees" class="inline"></div>
-        <p class="hint">The overlay never edits the stored A/B/C/D pattern. A locked seed freezes the generated result; evolving mode advances it only on phrase boundaries. Locks preserve selected lanes or everything. Every generated note is constrained by the note range and allowed degree mask, and each lane changes at most the configured number of steps per phrase. Regenerate is always explicit.</p>
+        <p class="hint">Regeneration happens only when you request it. A locked seed freezes the generated result; unlocked seeds evolve on phrase boundaries.</p>
+        <details id="generativeAdvanced" class="advanced">
+          <summary>Advanced generation</summary>
+          <div class="inline">
+            <label class="toggle">Base seed <input id="generativeSeed" type="number" min="0" max="4294967295" step="1" value="0" disabled></label>
+            <button id="generativeSeedRandomize" disabled>Randomize seed</button>
+            <label class="toggle"><input id="generativeLockSeed" type="checkbox" disabled> Lock seed</label>
+          </div>
+          <div class="inline">
+            <label class="toggle">Note low <input id="generativeNoteLow" type="number" min="0" max="127" step="1" value="36" disabled></label>
+            <label class="toggle">Note high <input id="generativeNoteHigh" type="number" min="0" max="127" step="1" value="96" disabled></label>
+            <label class="toggle">Density <input id="generativeDensity" type="number" min="0" max="100" step="1" value="35" disabled></label>
+            <label class="toggle">Max change <input id="generativeMaxChange" type="number" min="1" max="8" step="1" value="2" disabled></label>
+            <label class="toggle">Phrase bars <input id="generativePhraseBars" type="number" min="1" max="16" step="1" value="4" disabled></label>
+            <label class="toggle">Fill <input id="generativeFill" type="number" min="0" max="100" step="1" value="30" disabled></label>
+          </div>
+          <div id="generativeLocks" class="inline"></div>
+          <div id="generativeDegrees" class="inline"></div>
+          <p class="hint">The overlay never edits the stored A/B/C/D pattern. A locked seed freezes the generated result; evolving mode advances it only on phrase boundaries. Locks preserve selected lanes or everything. Every generated note is constrained by the note range and allowed degree mask, and each lane changes at most the configured number of steps per phrase. Regenerate is always explicit.</p>
+        </details>
       </div>
 
       <div class="control">
@@ -747,7 +807,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
 
       <div class="control">
         <div class="control-head">
-          <label>Harmonic</label>
+          <label>Harmonic keyboard</label>
           <output id="noteOut">—</output>
         </div>
         <div class="inline" style="margin-bottom:8px">
@@ -756,18 +816,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
               <option value="0" selected>Poly</option>
               <option value="1">Mono</option>
               <option value="2">Drone</option>
-            </select>
-          </label>
-          <label class="toggle">Quality
-            <select id="qualityProfile" disabled>
-              <option value="0" selected>Balanced Space</option>
-              <option value="1">Wide Harmony</option>
-            </select>
-          </label>
-          <label class="toggle">Voices
-            <select id="harmonicVoices" disabled>
-              <option value="2" selected>2</option>
-              <option value="3">3</option>
             </select>
           </label>
           <label class="toggle">Octave
@@ -781,7 +829,32 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           <button id="allNotes" class="danger" disabled>All notes off</button>
           <button id="panic" class="danger" disabled>Panic</button>
         </div>
-        <div class="inline" style="margin-bottom:8px">
+        <div id="notePads" class="note-pads keyboard"></div>
+        <div class="expressive-row">
+          <div id="velocityHost"></div>
+          <div id="glideHost"></div>
+          <div id="bendHost"></div>
+        </div>
+        <p class="hint">Pointer-down plays and pointer-up releases in Poly and Mono; Drone latches a note until you re-press it or clear all voices. All notes off releases held voices normally; Panic is the stronger recovery action in the transport bar.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Harmonic field</label>
+        </div>
+        <div class="inline">
+          <label class="toggle">Quality
+            <select id="qualityProfile" disabled>
+              <option value="0" selected>Balanced Space</option>
+              <option value="1">Wide Harmony</option>
+            </select>
+          </label>
+          <label class="toggle">Voices
+            <select id="harmonicVoices" disabled>
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+            </select>
+          </label>
           <label class="toggle">Root
             <select id="root" disabled>
               <option value="0">C</option>
@@ -811,22 +884,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
           </label>
           <label class="toggle"><input id="quantize" type="checkbox" disabled> Quantize</label>
         </div>
-        <div class="inline" style="margin-bottom:8px">
+        <div class="inline" style="margin-top:8px">
           <label class="toggle">Low <input id="rangeLow" type="number" min="0" max="116" step="1" value="36" disabled></label>
           <label class="toggle">High <input id="rangeHigh" type="number" min="11" max="127" step="1" value="96" disabled></label>
         </div>
-        <div id="userScale" class="note-pads" style="margin-bottom:10px"></div>
-        <div id="notePads" class="note-pads"></div>
-        <div class="control-head" style="margin-top:10px">
-          <label for="velocity">Velocity</label>
-          <output id="velocityOut">100</output>
-        </div>
-        <input id="velocity" type="range" min="1" max="127" step="1" value="100" disabled>
-        <div class="control-head" style="margin-top:10px">
-          <label for="glide">Glide</label>
-          <output id="glideOut">0 ms</output>
-        </div>
-        <input id="glide" type="range" min="0" max="5000" step="10" value="0" disabled>
+        <div id="userScale" class="note-pads" style="margin-top:8px"></div>
+        <p class="hint">Quality, voices and the harmonic field shape how the keyboard sounds. Playback follows the global transport and the current field.</p>
       </div>
 
       <div class="control">
@@ -1012,14 +1075,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         </div>
         <input id="dissonance" type="range" min="0" max="100" step="1" value="0" disabled>
         <p class="hint">Spreads oscillator A and B apart for beating and clusters.</p>
-      </div>
-
-      <div class="control">
-        <div class="control-head">
-          <label for="bend">Pitch bend</label>
-          <output id="bendOut">0</output>
-        </div>
-        <input id="bend" type="range" min="-100" max="100" step="1" value="0" disabled>
       </div>
 
       <div class="control">
@@ -5378,6 +5433,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     generativeFill: document.getElementById("generativeFill"),
     generativeLocks: document.getElementById("generativeLocks"),
     generativeDegrees: document.getElementById("generativeDegrees"),
+    performSceneStatus: document.getElementById("performSceneStatus"),
+    performSceneSource: document.getElementById("performSceneSource"),
+    performScenePick: document.getElementById("performScenePick"),
+    performSceneLoad: document.getElementById("performSceneLoad"),
     lanePosition: document.getElementById("lanePosition"),
     laneEnabled: document.getElementById("laneEnabled"),
     laneLength: document.getElementById("laneLength"),
@@ -5514,10 +5573,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     rangeHigh: document.getElementById("rangeHigh"),
     userScale: document.getElementById("userScale"),
     octave: document.getElementById("octave"),
-    velocity: document.getElementById("velocity"),
-    velocityOut: document.getElementById("velocityOut"),
-    glide: document.getElementById("glide"),
-    glideOut: document.getElementById("glideOut"),
     allNotes: document.getElementById("allNotes"),
     panic: document.getElementById("panic"),
     harmonicLevel: document.getElementById("harmonicLevel"),
@@ -5569,8 +5624,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     dissonance: document.getElementById("dissonance"),
     dissonanceOut: document.getElementById("dissonanceOut"),
     characterOut: document.getElementById("characterOut"),
-    bend: document.getElementById("bend"),
-    bendOut: document.getElementById("bendOut"),
     tempo: document.getElementById("tempo"),
     tempoNumber: document.getElementById("tempoNumber"),
     tempoOut: document.getElementById("tempoOut"),
@@ -5630,7 +5683,10 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       sections.set(spec.key, workspace);
     }
     const moves = {
-      perform: ["macroStatus", "generativeStatus", "noteOut"],
+      perform: [
+        "macroStatus", "generativeStatus", "noteOut", "root",
+        "performSceneStatus",
+      ],
       sequencer: [
         "laneEnabled", "lane2Enabled", "texLane1Enabled", "texLane2Enabled",
         "texStepLabel", "percLanes", "percStepLabel", "rhythmLaneLabel",
@@ -5638,7 +5694,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       sound: [
         "textureActivity", "percActivity", "harmonicLevel", "pan", "attack",
         "osc1Wave", "pwm", "filterMode", "filterEnvAmount", "characterOut",
-        "driftOut", "dissonance", "bend",
+        "driftOut", "dissonance",
       ],
       fx: ["delayActivity", "reverbActivity", "modActivity"],
       scenes: ["sceneStatus"],
@@ -5723,6 +5779,59 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   });
   document.getElementById("masterFaderHost").append(masterFader.root);
 
+  const velocityKnob = window.DriftControls.createKnob({
+    id: "velocity",
+    label: "Velocity",
+    min: 1,
+    max: 127,
+    step: 1,
+    value: 100,
+    size: "medium",
+    resetValue: 100,
+    disabled: true,
+    format: (value) => String(value),
+  });
+  document.getElementById("velocityHost").append(velocityKnob.root);
+
+  const glideKnob = window.DriftControls.createKnob({
+    id: "glide",
+    label: "Glide",
+    min: 0,
+    max: 5000,
+    step: 10,
+    value: 0,
+    size: "medium",
+    resetValue: 0,
+    disabled: true,
+    format: (value) => `${value} ms`,
+    onInput: (ms) => {
+      sendParam(Core.PARAM.HARMONIC_GLIDE_MS, ms, "glide");
+    },
+  });
+  document.getElementById("glideHost").append(glideKnob.root);
+
+  const bendKnob = window.DriftControls.createKnob({
+    id: "bend",
+    label: "Pitch bend",
+    min: -100,
+    max: 100,
+    step: 1,
+    value: 0,
+    size: "medium",
+    neutral: 0,
+    resetValue: 0,
+    disabled: true,
+    format: (value) => `${((value / 100) * 2).toFixed(2)} st`,
+    onInput: (percent) => {
+      const bend = Math.round((percent / 100) * 8192);
+      clearTimeout(bendTimer);
+      bendTimer = setTimeout(() => {
+        sendAction(() => client.pitchBend(bend));
+      }, 60);
+    },
+  });
+  document.getElementById("bendHost").append(bendKnob.root);
+
   function buildFactorySceneOptions() {
     ui.factoryScene.replaceChildren();
     for (const { label, first, last } of Core.FACTORY_SCENE_GROUPS) {
@@ -5738,6 +5847,85 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
   }
   buildFactorySceneOptions();
+
+  let sceneSlotMask = 0;
+
+  function buildPerformScenePicker() {
+    const source = ui.performSceneSource.value;
+    const previous = ui.performScenePick.value;
+    ui.performScenePick.replaceChildren();
+    if (source === "user") {
+      for (let slot = 0; slot < Core.SCENE_SLOT_COUNT; slot += 1) {
+        const option = document.createElement("option");
+        option.value = String(slot);
+        option.textContent = `Slot ${slot + 1}` +
+          ((sceneSlotMask & (1 << slot)) !== 0 ? " (saved)" : " (empty)");
+        ui.performScenePick.append(option);
+      }
+    } else {
+      for (const { label, first, last } of Core.FACTORY_SCENE_GROUPS) {
+        const group = document.createElement("optgroup");
+        group.label = label;
+        for (let index = first; index <= last; index += 1) {
+          const option = document.createElement("option");
+          option.value = String(index);
+          option.textContent = Core.FACTORY_SCENES[index];
+          group.append(option);
+        }
+        ui.performScenePick.append(group);
+      }
+    }
+    if ([...ui.performScenePick.options].some((option) =>
+      option.value === previous)) {
+      ui.performScenePick.value = previous;
+    }
+  }
+
+  ui.performSceneSource.addEventListener("change", buildPerformScenePicker);
+  ui.performSceneLoad.addEventListener("click", async () => {
+    if (!client || !transport) {
+      ui.performSceneStatus.textContent = "Connect DRIFT before loading a scene";
+      return;
+    }
+    if (ui.performSceneSource.value === "user") {
+      const slot = Math.max(0, Math.min(Core.SCENE_SLOT_COUNT - 1,
+        Math.round(Number(ui.performScenePick.value) || 0)));
+      ui.performSceneStatus.textContent = `Loading slot ${slot + 1}`;
+      try {
+        const ack = await client.loadSceneSlot(slot);
+        if (ack.result !== 0) {
+          throw Core.sceneSlotAckError(ack);
+        }
+        ui.performSceneStatus.textContent = `Slot ${slot + 1} loaded`;
+        log(`Scene loaded from slot ${slot + 1}`, "good");
+        client.requestState().catch(() => {});
+        refreshSceneSlots();
+      } catch (error) {
+        ui.performSceneStatus.textContent =
+          `Slot load failed: ${error.message}`;
+        log(`Scene slot load failed: ${error.message}`, "bad");
+      }
+    } else {
+      const factory = Math.max(0,
+        Math.min(Core.FACTORY_SCENES.length - 1,
+          Math.round(Number(ui.performScenePick.value) || 0)));
+      const name = Core.FACTORY_SCENES[factory] || "Factory scene";
+      ui.performSceneStatus.textContent = `Loading ${name}`;
+      try {
+        const ack = await client.loadFactoryScene(factory);
+        if (ack.result !== 0) {
+          throw Core.sceneSlotAckError(ack);
+        }
+        ui.performSceneStatus.textContent = `${name} loaded`;
+        log(`Factory scene loaded: ${name}`, "good");
+        client.requestState().catch(() => {});
+      } catch (error) {
+        ui.performSceneStatus.textContent = `Load failed: ${error.message}`;
+        log(`Factory scene load failed: ${error.message}`, "bad");
+      }
+    }
+  });
+  buildPerformScenePicker();
 
   const percussionVoiceControls = [];
   const percussionLaneControls = [];
@@ -6005,7 +6193,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
         let mask = 0;
         for (const item of generativeLockInputs) {
           if (item.checked) {
-            mask |= 1 << Number(item.dataset.bit);
+            const bit = Number(item.dataset.bit);
+            mask |= bit >= 32 ? bit : (1 << bit);
           }
         }
         sendAction(() => client.setParam(
@@ -6056,7 +6245,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     const mask = state.generativeLockMask ?? 0;
     for (const input of generativeLockInputs) {
       const bit = Number(input.dataset.bit);
-      input.checked = (mask & (1 << bit)) !== 0;
+      input.checked = (mask & (bit >= 32 ? bit : (1 << bit))) !== 0;
     }
     const degrees = state.generativeDegrees ?? 0x0fff;
     for (const input of generativeDegreeInputs) {
@@ -6064,8 +6253,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       input.checked = (degrees & (1 << degree)) !== 0;
     }
     ui.generativeStatus.textContent =
-      `${locked ? "Seed locked" : "Evolving"} - generation ` +
-      `${state.generativeGeneration ?? 0}`;
+      `${locked ? "Seed locked" : "Evolving"} · seed ${state.generativeSeed ?? 0} · generation ${state.generativeGeneration ?? 0}`;
   }
 
   function renderVariations(state) {
@@ -6073,8 +6261,16 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       state.variationActive ?? 0));
     const requested = state.variationRequested ?? Core.VARIATION_NONE;
     for (let index = 0; index < variationButtons.length; index += 1) {
-      variationButtons[index].classList.toggle("active", index === active);
-      variationButtons[index].classList.toggle("pending", index === requested);
+      const button = variationButtons[index];
+      const isActive = index === active;
+      const isQueued = index === requested;
+      button.classList.toggle("active", isActive);
+      button.classList.toggle("pending", isQueued);
+      button.classList.toggle("queued", !isActive && isQueued);
+      button.dataset.state = isActive
+        ? "active"
+        : isQueued ? "queued" : "idle";
+      button.setAttribute("aria-pressed", isActive ? "true" : "false");
     }
     ui.variationStatus.textContent = requested < Core.VARIATION_COUNT
       ? `${String.fromCharCode(65 + active)} active, ${String.fromCharCode(65 + requested)} at bar`
@@ -6085,6 +6281,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
   }
 
   function renderSlotMask(mask) {
+    sceneSlotMask = mask >>> 0;
     const saved = [];
     const options = ui.sceneSlot.options;
     for (let index = 0; index < Core.SCENE_SLOT_COUNT; index += 1) {
@@ -6099,6 +6296,9 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.slotStatus.textContent = saved.length
       ? `Saved: ${saved.join(", ")}`
       : "No user scenes saved";
+    if (ui.performSceneSource.value === "user") {
+      buildPerformScenePicker();
+    }
   }
 
   async function refreshSceneSlots() {
@@ -6144,13 +6344,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       ui.generativeMaxChange, ui.generativePhraseBars, ui.generativeFill,
       ui.harmonicMode, ui.qualityProfile, ui.harmonicVoices,
       ui.root, ui.scale, ui.quantize, ui.rangeLow, ui.rangeHigh,
-      ui.octave, ui.velocity, ui.glide, ui.allNotes, ui.panic, ui.harmonicLevel, ui.pan,
+      ui.octave, ui.allNotes, ui.panic, ui.harmonicLevel, ui.pan,
+      ui.performSceneSource, ui.performScenePick, ui.performSceneLoad,
       ui.attack, ui.release, ui.osc1Wave, ui.osc1Level, ui.osc2Wave, ui.osc2Ratio, ui.osc2Level,
       ui.osc2Coarse, ui.osc2Fine, ui.pwm, ui.filterMode, ui.filterCutoff,
       ui.filterResonance, ui.filterEnvAmount, ui.filterAttack, ui.filterDecay,
       ui.filterSustain, ui.filterRelease, ui.driveEnable, ui.foldEnable,
       ui.syncEnable, ui.driveAmount, ui.foldAmount, ui.pitchDrift,
-      ui.filterDrift, ui.driftRate, ui.dissonance, ui.bend,
+      ui.filterDrift, ui.driftRate, ui.dissonance,
       ui.laneEnabled, ui.laneLength, ui.laneDivision, ui.laneDirection,
       ui.stepIndex, ui.stepOctave, ui.stepVelocity, ui.stepClear,
       ui.stepAudition, ui.laneClear,
@@ -6197,7 +6398,8 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
      ]) {
       element.disabled = !enabled;
     }
-    for (const widget of [...macroKnobWidgets, masterFader]) {
+    for (const widget of [...macroKnobWidgets, masterFader, velocityKnob,
+      glideKnob, bendKnob]) {
       widget.setDisabled(!enabled);
     }
     for (const button of variationButtons) {
@@ -7253,14 +7455,14 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
     if (isDroneMode() && soundingNotes.has(note)) {
       soundingNotes.delete(note);
-      sendAction(() => client.noteOn(note, Number(ui.velocity.value)));
+      sendAction(() => client.noteOn(note, velocityKnob.value));
       refreshNotePads();
       return;
     }
     pressedNotes.add(note);
     if (!soundingNotes.has(note)) {
       soundingNotes.add(note);
-      sendAction(() => client.noteOn(note, Number(ui.velocity.value)));
+      sendAction(() => client.noteOn(note, velocityKnob.value));
     }
     button.classList.add("active");
   }
@@ -7438,8 +7640,7 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
       userScaleIndex = nextScale;
       buildUserScale();
     }
-    setIfIdle(ui.glide, state.harmonicGlideMs ?? 0);
-    ui.glideOut.textContent = `${state.harmonicGlideMs ?? 0} ms`;
+    glideKnob.setValueExternal(state.harmonicGlideMs ?? 0);
     setIfIdle(ui.harmonicLevel, Core.levelPercent(state.harmonicLevel));
     ui.harmonicLevelOut.textContent = `${Core.levelPercent(state.harmonicLevel)}%`;
     setIfIdle(ui.pan, Math.round((state.harmonicPan / 32768) * 100));
@@ -7460,7 +7661,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     setIfIdle(ui.osc2Fine, state.osc2FineCents);
     ui.osc1Out.textContent = `${Core.waveName(state.osc1Wave)} · ${Core.levelPercent(state.osc1Level)}%`;
     ui.osc2Out.textContent = `${Core.waveName(state.osc2Wave)} · ${Core.levelPercent(state.osc2Level)}% · ${Core.ratioName(state.osc2Ratio)} · ${state.osc2Coarse >= 0 ? "+" : ""}${state.osc2Coarse} st ${state.osc2FineCents >= 0 ? "+" : ""}${state.osc2FineCents} ct`;
-    setIfIdle(ui.bend, Math.round((state.pitchBend / 8192) * 100));
     setIfIdle(ui.pwm, Math.round((state.pwmWidth / 32767) * 100));
     ui.pwmOut.textContent = `${Math.round((state.pwmWidth / 32767) * 100)}%`;
     setIfIdle(ui.filterMode, state.filterMode);
@@ -7492,12 +7692,12 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     ui.driftRateOut.textContent = `${(state.driftRateMillihz / 1000).toFixed(3)} Hz`;
     setIfIdle(ui.dissonance, state.harmonicDissonanceCents ?? 0);
     ui.dissonanceOut.textContent = `${state.harmonicDissonanceCents ?? 0} ct`;
+    bendKnob.setValueExternal(Math.round((state.pitchBend / 8192) * 100));
     ui.characterOut.textContent = [
       state.driveEnabled ? "Drive" : "",
       state.foldEnabled ? "Fold" : "",
       state.syncEnabled ? "Sync" : "",
     ].filter(Boolean).join(" + ") || "Clean";
-    ui.bendOut.textContent = `${((state.pitchBend / 8192) * 2).toFixed(2)} st`;
     refreshNotePads();
 
     const previousLength = stepLength();
@@ -8921,14 +9121,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     }
     buildNotePads();
   });
-  ui.velocity.addEventListener("input", () => {
-    ui.velocityOut.textContent = ui.velocity.value;
-  });
-  ui.glide.addEventListener("input", () => {
-    const ms = Number(ui.glide.value);
-    ui.glideOut.textContent = `${ms} ms`;
-    sendParam(Core.PARAM.HARMONIC_GLIDE_MS, ms, "glide");
-  });
   ui.harmonicLevel.addEventListener("input", () => {
     const percent = Number(ui.harmonicLevel.value);
     ui.harmonicLevelOut.textContent = `${percent}%`;
@@ -9071,14 +9263,6 @@ select { padding: 8px; background: #0d1114; border: 1px solid var(--line); borde
     const cents = Number(ui.dissonance.value);
     ui.dissonanceOut.textContent = `${cents} ct`;
     sendParam(Core.PARAM.HARMONIC_DISSONANCE_CENTS, cents, "dissonance");
-  });
-  ui.bend.addEventListener("input", () => {
-    const bend = Math.round((Number(ui.bend.value) / 100) * 8192);
-    ui.bendOut.textContent = `${((bend / 8192) * 2).toFixed(2)} st`;
-    clearTimeout(bendTimer);
-    bendTimer = setTimeout(() => {
-      sendAction(() => client.pitchBend(bend));
-    }, 60);
   });
 
   function updateTempo(value) {

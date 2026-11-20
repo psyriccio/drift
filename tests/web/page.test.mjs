@@ -44,6 +44,12 @@ function createFakeBluetooth() {
         queueMicrotask(() => {
           fake.emit(fake.Core.encodeFrame(fake.Core.OP.ACK, decoded.seq, payload));
         });
+      } else if (decoded.opcode === fake.Core.OP.SCENE_FACTORY_LOAD ||
+                 decoded.opcode === fake.Core.OP.SCENE_SLOT_LOAD) {
+        const payload = Uint8Array.of(decoded.opcode, 0);
+        queueMicrotask(() => {
+          fake.emit(fake.Core.encodeFrame(fake.Core.OP.ACK, decoded.seq, payload));
+        });
       }
     },
   };
@@ -824,6 +830,441 @@ test("Disabled controls reject interaction and expose disabled state", async () 
       "disabled controls must not produce device commands");
     assert.equal(surfaceOf(page, "masterVolume").getAttribute("aria-disabled"),
       "true");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+function setValue(page, element, value, eventType = "change") {
+  element.value = String(value);
+  element.dispatchEvent(new page.window.Event(eventType, { bubbles: true }));
+}
+
+function framesOf(page, opcode) {
+  return page.bluetooth.frames.filter((frame) => frame.opcode === opcode);
+}
+
+function lastFrameOf(page, opcode) {
+  const frames = framesOf(page, opcode);
+  assert.ok(frames.length > 0, `expected a frame with opcode ${opcode}`);
+  return frames[frames.length - 1];
+}
+
+function lastParam(page, param) {
+  const frames = paramFrames(page).filter((frame) => frame.param === param);
+  assert.ok(frames.length > 0, `expected a SET_PARAM frame for ${param}`);
+  return frames[frames.length - 1];
+}
+
+function variationButton(page, index) {
+  const button = page.document.querySelector(
+    `#variationButtons button[data-variation="${index}"]`);
+  assert.ok(button, `variation button ${index} must exist`);
+  return button;
+}
+
+test("Variation selection sends commands and distinguishes active from queued", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    assert.equal(variationButton(page, 0).dataset.state, "active");
+    assert.equal(variationButton(page, 0).getAttribute("aria-pressed"), "true");
+    assert.equal(variationButton(page, 1).dataset.state, "idle");
+    emitState(page, { variationActive: 1, variationRequested: 2 });
+    assert.equal(variationButton(page, 1).dataset.state, "active");
+    assert.equal(variationButton(page, 2).dataset.state, "queued");
+    assert.equal(variationButton(page, 2).classList.contains("queued"), true);
+    assert.equal(variationButton(page, 0).dataset.state, "idle");
+    assert.equal(page.document.getElementById("variationStatus").textContent,
+      "B active, C at bar");
+    emitState(page, { variationActive: 3 });
+    assert.equal(page.document.getElementById("variationStatus").textContent,
+      "D active");
+    variationButton(page, 0).click();
+    assert.deepEqual(lastParam(page, page.Core.PARAM.VARIATION_SELECT), {
+      param: page.Core.PARAM.VARIATION_SELECT,
+      value: 0,
+    });
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Probability variation setup stays complete inside the advanced disclosure", async () => {
+  const page = await loadPage();
+  try {
+    const details = page.document.getElementById("variationAdvanced");
+    assert.equal(details.tagName, "DETAILS",
+      "advanced variation setup must be a disclosure");
+    for (const id of ["variationMode", "variationProbability", "variationSeed",
+      "variationSeedRandomize"]) {
+      const element = page.document.getElementById(id);
+      assert.ok(element, `${id} must remain present`);
+      assert.equal(element.closest("#variationAdvanced") !== null, true,
+        `${id} must live in the advanced variation disclosure`);
+    }
+    await connect(page);
+    emitState(page, { variationMode: 1, variationProbability: 40,
+      variationSeed: 1234 });
+    assert.equal(page.document.getElementById("variationMode").value, "1");
+    assert.equal(page.document.getElementById("variationProbability").value,
+      "40");
+    assert.equal(page.document.getElementById("variationSeed").value, "1234");
+    details.open = true;
+    setValue(page, page.document.getElementById("variationMode"), "1");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.VARIATION_MODE), {
+      param: page.Core.PARAM.VARIATION_MODE,
+      value: page.Core.VARIATION_MODE.PROBABILITY,
+    });
+    setValue(page, page.document.getElementById("variationProbability"), "60");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.VARIATION_PROBABILITY), {
+      param: page.Core.PARAM.VARIATION_PROBABILITY,
+      value: 60,
+    });
+    setValue(page, page.document.getElementById("variationSeed"), "999");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.VARIATION_SEED), {
+      param: page.Core.PARAM.VARIATION_SEED,
+      value: 999,
+    });
+    page.document.getElementById("variationSeedRandomize").click();
+    const seedFrame = lastParam(page, page.Core.PARAM.VARIATION_SEED);
+    const seedWire = seedFrame.value >>> 0;
+    assert.ok(seedWire >= 0 && seedWire <= 0xffffffff,
+      "a randomized variation seed must stay inside the 32-bit range");
+    assert.equal(page.document.getElementById("variationSeed").value,
+      String(seedWire));
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Generative summary, explicit Regenerate and advanced editor stay complete", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { generativeSeed: 4242, generativeGeneration: 3 });
+    assert.equal(page.document.getElementById("generativeStatus").textContent,
+      "Seed locked · seed 4242 · generation 3");
+    emitState(page, { generativeSeed: 4242, generativeGeneration: 4,
+      generativePolicy: page.Core.GENERATIVE_POLICY.EVOLVE });
+    assert.equal(page.document.getElementById("generativeStatus").textContent,
+      "Evolving · seed 4242 · generation 4");
+    const regenerate = page.document.getElementById("generativeRegenerate");
+    assert.equal(regenerate.closest("#generativeAdvanced"), null,
+      "Regenerate must stay explicit outside the advanced editor");
+    regenerate.click();
+    assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_REGENERATE), {
+      param: page.Core.PARAM.GENERATIVE_REGENERATE,
+      value: 1,
+    });
+    const details = page.document.getElementById("generativeAdvanced");
+    assert.equal(details.tagName, "DETAILS");
+    for (const id of ["generativeSeed", "generativeSeedRandomize",
+      "generativeLockSeed", "generativeNoteLow", "generativeNoteHigh",
+      "generativeDensity", "generativeMaxChange", "generativePhraseBars",
+      "generativeFill", "generativeLocks", "generativeDegrees"]) {
+      const element = page.document.getElementById(id);
+      assert.ok(element, `${id} must remain present`);
+      assert.equal(element.closest("#generativeAdvanced") !== null, true,
+        `${id} must live in the advanced Generative editor`);
+    }
+    details.open = true;
+    emitState(page, { generativeLockMask: 0x8000, generativeDegrees: 0x0fff,
+      generativePolicy: page.Core.GENERATIVE_POLICY.EVOLVE });
+    const lockAll = page.document.querySelector(
+      "#generativeLocks input[data-bit='32768']");
+    assert.equal(lockAll.checked, true,
+      "the global lock must reflect the 0x8000 mask bit");
+    setValue(page, page.document.getElementById("generativeSeed"), "777");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_SEED), {
+      param: page.Core.PARAM.GENERATIVE_SEED,
+      value: 777,
+    });
+    page.document.getElementById("generativeSeedRandomize").click();
+    const seedFrame = lastParam(page, page.Core.PARAM.GENERATIVE_SEED);
+    assert.ok((seedFrame.value >>> 0) <= 0xffffffff);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_REGENERATE), {
+      param: page.Core.PARAM.GENERATIVE_REGENERATE,
+      value: 1,
+    }, "randomizing the seed regenerates on request");
+    const lockSeed = page.document.getElementById("generativeLockSeed");
+    assert.equal(lockSeed.checked, false,
+      "an evolving policy must show the lock toggle unchecked");
+    lockSeed.checked = true;
+    lockSeed.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_POLICY), {
+      param: page.Core.PARAM.GENERATIVE_POLICY,
+      value: page.Core.GENERATIVE_POLICY.REPEAT,
+    });
+    for (const [id, param, value] of [
+      ["generativeNoteLow", page.Core.PARAM.GENERATIVE_NOTE_LOW, 40],
+      ["generativeNoteHigh", page.Core.PARAM.GENERATIVE_NOTE_HIGH, 100],
+      ["generativeDensity", page.Core.PARAM.GENERATIVE_DENSITY, 55],
+      ["generativeMaxChange", page.Core.PARAM.GENERATIVE_MAX_CHANGE, 4],
+      ["generativePhraseBars", page.Core.PARAM.GENERATIVE_PHRASE_BARS, 8],
+      ["generativeFill", page.Core.PARAM.GENERATIVE_FILL, 45],
+    ]) {
+      setValue(page, page.document.getElementById(id), String(value));
+      assert.deepEqual(lastParam(page, param), { param, value },
+        `${id} must send its parameter`);
+    }
+    const harmonicOne = page.document.querySelector(
+      "#generativeLocks input[data-bit='0']");
+    harmonicOne.checked = true;
+    harmonicOne.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_LOCK_MASK), {
+      param: page.Core.PARAM.GENERATIVE_LOCK_MASK,
+      value: 0x8001,
+    }, "the global lock must occupy bit 0x8000, not alias a lane bit");
+    const flatSecond = page.document.querySelector(
+      "#generativeDegrees input[data-degree='1']");
+    flatSecond.checked = false;
+    flatSecond.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_DEGREES), {
+      param: page.Core.PARAM.GENERATIVE_DEGREES,
+      value: 0x0ffd,
+    });
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Harmonic keyboard is the wide Perform playing area with expressive knobs", async () => {
+  const page = await loadPage();
+  try {
+    const pads = page.document.getElementById("notePads");
+    assert.equal(pads.classList.contains("keyboard"), true,
+      "the note keyboard must use the wide keyboard presentation");
+    assert.equal(pads.querySelectorAll("button").length, 12);
+    assert.ok(html.includes(".note-pads.keyboard"),
+      "the stylesheet must widen the keyboard");
+    const playing = pads.closest(".control");
+    assert.equal(playing.closest("#workspace-perform") !== null, true);
+    for (const id of ["harmonicMode", "octave", "allNotes", "velocity", "glide",
+      "bend"]) {
+      const element = page.document.getElementById(id);
+      assert.ok(element, `${id} must exist`);
+      assert.equal(element.closest(".control") === playing, true,
+        `${id} must be colocated with the keyboard`);
+    }
+    assert.equal(page.document.getElementById("allNotes").closest(
+      "#transport-bar"), null, "All notes off stays in the playing area");
+    assert.equal(page.document.getElementById("panic").closest(
+      "#transport-bar") !== null, true, "Panic stays in the transport bar");
+    const velocity = surfaceOf(page, "velocity");
+    assert.equal(velocity.getAttribute("aria-valuemin"), "1");
+    assert.equal(velocity.getAttribute("aria-valuemax"), "127");
+    assert.equal(valueTextOf(page, "velocity"), "100");
+    const glide = surfaceOf(page, "glide");
+    assert.equal(glide.getAttribute("aria-valuemin"), "0");
+    assert.equal(glide.getAttribute("aria-valuemax"), "5000");
+    assert.equal(valueTextOf(page, "glide"), "0 ms");
+    const bend = surfaceOf(page, "bend");
+    assert.equal(bend.getAttribute("aria-valuemin"), "-100");
+    assert.equal(bend.getAttribute("aria-valuemax"), "100");
+    assert.ok(bend.querySelector(".ctl-neutral-mark"),
+      "the bipolar bend control must mark its centre");
+    assert.equal(valueTextOf(page, "bend"), "0.00 st");
+  } finally {
+    await page.close();
+  }
+});
+
+test("Poly release, Drone latch and All Notes Off keep their note semantics", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    const pads = page.document.getElementById("notePads");
+    const pad = pads.querySelector("button");
+    const note = Number(pad.dataset.note);
+    pad.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 81 }));
+    assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_ON).payload],
+      [note, 100]);
+    pad.dispatchEvent(pointerEvent(page, "pointerup", { pointerId: 81 }));
+    assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_OFF).payload],
+      [note]);
+    setValue(page, page.document.getElementById("harmonicMode"), "2");
+    const dronePad = pads.querySelectorAll("button")[5];
+    const droneNote = Number(dronePad.dataset.note);
+    dronePad.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 82 }));
+    assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_ON).payload],
+      [droneNote, 100]);
+    dronePad.dispatchEvent(pointerEvent(page, "pointerup", { pointerId: 82 }));
+    assert.equal(framesOf(page, page.Core.OP.NOTE_OFF).length, 1,
+      "a drone note must latch across pointerup");
+    dronePad.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 83 }));
+    assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_ON).payload],
+      [droneNote, 100], "re-pressing a drone note retriggers it");
+    page.document.getElementById("allNotes").click();
+    assert.equal(framesOf(page, page.Core.OP.ALL_NOTES_OFF).length, 1);
+    page.document.getElementById("panic").click();
+    assert.equal(framesOf(page, page.Core.OP.PANIC).length, 1);
+    assert.notEqual(page.Core.OP.ALL_NOTES_OFF, page.Core.OP.PANIC,
+      "All notes off and Panic must remain distinct opcodes");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Velocity, Glide and Pitch Bend knobs preserve ranges and mappings", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    const velocity = surfaceOf(page, "velocity");
+    velocity.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 91 }));
+    velocity.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 270, pointerId: 91 }));
+    velocity.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 270, pointerId: 91 }));
+    assert.equal(valueTextOf(page, "velocity"), "125");
+    const pad = page.document.getElementById("notePads")
+      .querySelector("button");
+    pad.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 92 }));
+    assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_ON).payload],
+      [Number(pad.dataset.note), 125],
+      "the velocity knob must drive note-on velocity");
+    pad.dispatchEvent(pointerEvent(page, "pointerup", { pointerId: 92 }));
+    const glide = surfaceOf(page, "glide");
+    glide.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 93 }));
+    glide.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 255, pointerId: 93 }));
+    glide.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 255, pointerId: 93 }));
+    assert.equal(valueTextOf(page, "glide"), "1500 ms");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_GLIDE_MS), {
+      param: page.Core.PARAM.HARMONIC_GLIDE_MS,
+      value: 1500,
+    });
+    const bend = surfaceOf(page, "bend");
+    bend.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 94 }));
+    bend.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 360, pointerId: 94 }));
+    bend.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 360, pointerId: 94 }));
+    assert.equal(valueTextOf(page, "bend"), "-1.60 st");
+    await sleep(90);
+    const bendFrame = lastFrameOf(page, page.Core.OP.PITCH_BEND);
+    const bendView = new DataView(bendFrame.payload.buffer,
+      bendFrame.payload.byteOffset);
+    assert.equal(bendView.getInt16(0, true), Math.round((-80 / 100) * 8192),
+      "the bend knob must keep the existing ±8192 wire mapping");
+    emitState(page, { pitchBend: 4096 });
+    assert.equal(valueTextOf(page, "bend"), "1.00 st");
+    await sleep(150);
+    assert.equal(valueTextOf(page, "bend"), "1.00 st",
+      "pitch bend must not automatically return");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Perform scene audition selects explicitly and confirms loads", async () => {
+  const page = await loadPage();
+  try {
+    const source = page.document.getElementById("performSceneSource");
+    const pick = page.document.getElementById("performScenePick");
+    const load = page.document.getElementById("performSceneLoad");
+    const status = page.document.getElementById("performSceneStatus");
+    for (const element of [source, pick, load, status]) {
+      assert.ok(element, "the Perform scene audition controls must exist");
+      assert.equal(element.closest("#workspace-perform") !== null, true,
+        "scene audition must live in Perform");
+    }
+    for (const element of [source, pick, load]) {
+      assert.equal(element.disabled, true,
+        "scene audition must start disabled");
+    }
+    assert.equal(/current scene/i.test(status.textContent), false,
+      "the UI must not claim an authoritative current scene");
+    await connect(page);
+    assert.equal(load.disabled, false);
+    assert.equal(pick.querySelectorAll("option").length,
+      page.Core.FACTORY_SCENES.length,
+      "the factory picker must offer every factory scene");
+    assert.equal([...pick.querySelectorAll("optgroup")].map((group) =>
+      group.label).join("|"),
+      page.Core.FACTORY_SCENE_GROUPS.map((group) => group.label).join("|"));
+    const framesBefore = page.bluetooth.frames.length;
+    setValue(page, pick, "3");
+    assert.equal(page.bluetooth.frames.length, framesBefore,
+      "selecting a scene alone must not recall anything");
+    setValue(page, source, "user");
+    assert.equal(pick.querySelectorAll("option").length,
+      page.Core.SCENE_SLOT_COUNT);
+    setValue(page, pick, "1");
+    load.click();
+    await flushPageTasks();
+    assert.equal(lastFrameOf(page, page.Core.OP.SCENE_SLOT_LOAD).payload[0], 1);
+    assert.equal(status.textContent, "Slot 2 loaded",
+      "the operation status must confirm the completed load");
+    setValue(page, source, "factory");
+    setValue(page, pick, "7");
+    load.click();
+    await flushPageTasks();
+    assert.equal(lastFrameOf(page, page.Core.OP.SCENE_FACTORY_LOAD).payload[0],
+      7);
+    assert.equal(status.textContent,
+      `${page.Core.FACTORY_SCENES[7]} loaded`);
+    assert.equal(/current scene/i.test(status.textContent), false,
+      "a confirmed operation is not an authoritative scene identity");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Transport and metronome operate from the persistent bar without duplicates", async () => {
+  const page = await loadPage();
+  try {
+    assert.equal(page.document.querySelectorAll("[id='tempo']").length, 1,
+      "only one tempo slider may exist");
+    assert.equal(page.document.querySelectorAll("[id='tempoNumber']").length,
+      1, "only one tempo number editor may exist");
+    const tempoControl = page.document.getElementById("tempo")
+      .closest(".control");
+    assert.equal(tempoControl.closest("#transport-bar") !== null, true,
+      "the tempo editor must live in the transport bar");
+    assert.equal(page.document.getElementById("tempoNumber")
+      .closest(".control") === tempoControl, true,
+      "the tempo widgets must form one editor");
+    const levelControl = page.document.getElementById("level")
+      .closest(".control");
+    assert.equal(levelControl.closest("#transport-bar") !== null, true,
+      "the metronome level editor must live in the transport bar");
+    assert.equal(levelControl.querySelector("label").textContent,
+      "Metronome level");
+    await connect(page);
+    setValue(page, page.document.getElementById("tempoNumber"), "137");
+    assert.equal(page.document.getElementById("tempoOut").textContent,
+      "137 BPM");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEMPO), {
+      param: page.Core.PARAM.TEMPO,
+      value: 137,
+    });
+    setValue(page, page.document.getElementById("level"), "40", "input");
+    assert.equal(page.document.getElementById("levelOut").textContent, "40%");
+    await sleep(160);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.METRONOME_LEVEL), {
+      param: page.Core.PARAM.METRONOME_LEVEL,
+      value: Math.round((40 * 32767) / 100),
+    });
+    page.document.getElementById("play").click();
+    assert.equal(lastFrameOf(page, page.Core.OP.SET_TRANSPORT).payload[0], 1);
+    page.document.getElementById("stop").click();
+    assert.equal(lastFrameOf(page, page.Core.OP.SET_TRANSPORT).payload[0], 0);
     assert.deepEqual(readConsoleErrors(page), []);
   } finally {
     await page.close();
