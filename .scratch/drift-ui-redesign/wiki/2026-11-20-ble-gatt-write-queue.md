@@ -95,7 +95,9 @@ Chrome's real GATT rule.
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tests\host\run.ps1`
   — **25/25 host ctest tests pass**, plus the same 122 web tests in its
   trailing run.
-- Physical Web Bluetooth retest on real DRIFT hardware remains open for the
-  user (ticket 15 stays `ready-for-human`): connect, STATE, Play/Stop,
-  macro/Master edits, note play/release, each lane inspector, Factory load,
-  User save/load, disconnect/reconnect, listening for the desync.
+- Physical Web Bluetooth retest on real DRIFT hardware was completed by the
+  user after the fix (`6a4dc08`): no `GATT operation already in progress`, no
+  `Command failed:` or `Scene slot list failed:` GATT errors, lane and STATE
+  data load, and the layer/UI step desync is gone, so ticket 15 is `done`. The
+  Web Serial browser smoke remains deferred (ticket 14). See
+  [2026-11-20-final-closeout.md](2026-11-20-final-closeout.md).

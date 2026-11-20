@@ -36,11 +36,11 @@ calls and that split 64+64-frame calls preserve the remainder across quanta.
 The 39/39 browser figure is the state of the suite at the 0.25.0 gate. The
 subsequent Perform-first browser UI redesign (no firmware, protocol, STATE
 schema, Scene schema, opcode, parameter-id or range changes) extended the
-browser suite with a full-page UI seam; as of 2026-11-20 the suite is
-**121/121 browser tests passing** alongside the unchanged **25/25 host tests**,
-and the redesigned page boots in a real browser with no console or startup
-errors. The release-candidate listening, long-soak and subjective audio gates
-below are unchanged and remain open.
+browser suite with a full-page UI seam and a BLE GATT write-queue regression;
+as of 2026-11-20 the suite is **122/122 browser tests passing** alongside the
+unchanged **25/25 host tests**, and the redesigned page boots in a real browser
+with no console or startup errors. The release-candidate listening, long-soak
+and subjective audio gates below are unchanged and remain open.
 
 Firmware 0.25.0 builds passed with the pinned PlatformIO/ESP-IDF toolchain:
 

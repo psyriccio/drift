@@ -83,7 +83,7 @@ step-chunk changes; the literal DriftCore block is untouched.
 ## Deliberate 16-step paging
 
 - Grids longer than sixteen steps render one 16-step page at a time
-  (`PAGE_STEPS = 16`): a pager (Prev/„Page N / M"/Next) appears for the
+  (`PAGE_STEPS = 16`): a pager (Prev/"Page N / M"/Next) appears for the
   Harmonic, Texture and Percussion grids, so a 64-step pattern never
   widens the page. Step selects still list every step, and selecting a
   step (from a grid button or a select) reveals the page containing it.

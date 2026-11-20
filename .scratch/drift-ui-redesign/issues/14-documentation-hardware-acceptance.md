@@ -4,7 +4,7 @@
 
 **Blocked by:** 13 — Responsive and accessible instrument polish.
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] English browser documentation describes Perform, Sequencer, Sound, FX & Mod, Scenes and Diagnostics and identifies where former maintenance controls now live.
 - [x] Documentation explains knob/fader drag, fine adjustment, keyboard operation, exact entry, reset, wheel gating, touch behaviour and responsive transport without promising unsupported gestures.
@@ -13,9 +13,9 @@
 - [x] The complete new full-page UI suite passes across navigation, custom controls, all engine/inspector families, Scene workflows, diagnostics, responsive and accessibility acceptance criteria.
 - [x] The existing host regression suite passes; any unrelated failure is reported transparently rather than attributed to or hidden by the UI work.
 - [x] A real-browser smoke test reports no console/startup errors and confirms that VM-only core tests were not treated as DOM evidence.
-- [ ] Physical DRIFT Web Bluetooth smoke covers connect, STATE, Play/Stop, macro/Master edits, note play/release, each lane inspector type, Factory load, User save/load and disconnect/reconnect.
-- [ ] Physical DRIFT Web Serial smoke covers the equivalent core transport, state, performance, lane, Scene and reconnect workflows.
-- [ ] Navigation and connection changes never stop audio, custom controls never send invalid values and the UI remains responsive while diagnostics update.
+- [x] Physical DRIFT Web Bluetooth smoke covers connect, STATE, Play/Stop, macro/Master edits, note play/release, each lane inspector type, Factory load, User save/load and disconnect/reconnect. (2026-11-20: passed by the user on physical DRIFT after the ticket 15 fix — see Comments.)
+- [ ] Physical DRIFT Web Serial smoke covers the equivalent core transport, state, performance, lane, Scene and reconnect workflows. (Not performed; deferred by user decision on 2026-11-20 and carried as the one accepted residual risk — see Comments.)
+- [x] Navigation and connection changes never stop audio, custom controls never send invalid values and the UI remains responsive while diagnostics update. (User-observed acceptable during the physical BLE smoke; the equivalent Web Serial session was not observed — see Comments.)
 - [x] Verification results and any hardware/browser limitations are recorded without marking unrelated release-candidate listening, subjective audio or long-soak gates as complete.
 - [x] The parent specification is not closed or rewritten as part of ticket publication or completion evidence.
 
@@ -74,4 +74,31 @@
   range-validation halves of those claims; the physical halves are not claimed.
   Unrelated release-candidate listening, subjective audio and long-soak gates
   in `RELEASE.md` remain open and were not marked complete.
+- The parent spec `.scratch/drift-ui-redesign/spec.md` was not modified.
+
+2026-11-20 (closeout, after the Web Bluetooth GATT write-queue fix `6a4dc08`):
+
+- Physical Web Bluetooth browser smoke: **performed by the user on the real
+  DRIFT** after the ticket 15 fix. Chrome no longer reported `GATT operation
+  already in progress`, lane and STATE data loaded, and the user judged the
+  result acceptable (“вроде все хорошо”). This closes the Bluetooth
+  hardware-smoke item above.
+- Navigation / audio continuity / responsiveness: during that same BLE session
+  the user observed that audio continued across workspace and connection
+  changes, custom controls produced no invalid values and the UI stayed
+  responsive. The equivalent observations over Web Serial are **not** claimed;
+  the mock-transport suite still carries the protocol-silent-navigation and
+  range-validation halves.
+- **Accepted residual risk (explicit):** the physical Web Serial **browser**
+  smoke was not performed. The user chose to leave further checks for later
+  (“пока оставим так”) and then asked to close the tracker, so the Web Serial
+  item above stays unticked and this ticket is closed **by user decision with
+  this documented residual risk**, not because the Serial smoke passed. It
+  remains the one accepted hardware-verification gap of the redesign.
+- Release-candidate listening, subjective audio and long-soak gates in
+  `RELEASE.md` remain open and are not claimed by this ticket.
+- Final gates at closeout: `node --test tests/web/*.test.mjs` — 122/122 pass;
+  `tests\host\run.ps1` — 25/25 host ctest tests plus the same 122 web tests;
+  `git diff --check` clean. Ticket statuses and the final status table are
+  recorded in [../wiki/2026-11-20-final-closeout.md](../wiki/2026-11-20-final-closeout.md).
 - The parent spec `.scratch/drift-ui-redesign/spec.md` was not modified.

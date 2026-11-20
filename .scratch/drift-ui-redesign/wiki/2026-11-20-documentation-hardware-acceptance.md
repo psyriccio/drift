@@ -68,7 +68,7 @@ DriftCore block is untouched.
 
 ## Hardware gap (explicit, not claimed)
 
-- The physical **Web Bluetooth** and **Web Serial browser** smokes (connect,
+- Physical **Web Bluetooth** and **Web Serial browser** smokes (connect,
   STATE, Play/Stop, macro/Master edits, note play/release, each lane
   inspector type, Factory load, User save/load, disconnect/reconnect) remain
   **for the user**. Web Bluetooth pairing and the Web Serial port chooser
@@ -80,3 +80,14 @@ DriftCore block is untouched.
 - Unrelated release-candidate gates in `RELEASE.md` — physical listening,
   subjective stereo/audio review and the long current-catalog soak — remain
   open and were not marked complete by this ticket.
+
+## Closeout (2026-11-20, after `6a4dc08`)
+
+- Superseding the gap above: the user performed the physical **Web Bluetooth**
+  browser smoke on the real DRIFT after the GATT write-queue fix. Chrome no
+  longer reported `GATT operation already in progress`, lane and STATE data
+  loaded, and the user accepted the behaviour. The **Web Serial** browser smoke
+  was still not performed; ticket 14 is closed by user decision with that one
+  accepted residual risk recorded, not because the Serial smoke passed.
+  Release-candidate listening, subjective audio and soak gates remain open.
+  See [2026-11-20-final-closeout.md](2026-11-20-final-closeout.md).

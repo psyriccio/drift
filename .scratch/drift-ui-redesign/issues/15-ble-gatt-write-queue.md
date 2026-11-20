@@ -8,7 +8,7 @@ and the user heard layer/UI step desync during playback. The symptom appeared
 only over Web Bluetooth (ticket 14 smoke); the mock-transport suite and the
 Web Serial link did not show it.
 
-**Status:** ready-for-human
+**Status:** done
 
 **Blocked by:** 14 — Documentation and DRIFT hardware acceptance.
 
@@ -91,3 +91,18 @@ not part of the fault: they complete before `requestState()` and the burst in
   121 green tests. The affected tests now await queue settlement
   (`settleSends`) before asserting on frames; every existing assertion's
   intent is unchanged.
+
+2026-11-20 (closeout, physical retest after `6a4dc08`):
+
+- The user retested on the real DRIFT over Web Bluetooth after the fix. The
+  connect and variation-change command bursts no longer produce
+  `GATT operation already in progress`; neither `Command failed:` nor
+  `Scene slot list failed:` GATT errors appear in the page log, lane and STATE
+  data load, and the layer/UI step desync the user heard before is gone. The
+  user reported the behaviour as acceptable, which closes the "remaining human
+  step" listed under Evidence.
+- Final gates at closeout: `node --test tests/web/*.test.mjs` — 122/122 pass;
+  `tests\host\run.ps1` — 25/25 host ctest tests plus the same 122 web tests;
+  `git diff --check` clean.
+- The Web Serial browser smoke was not part of this retest (the link was not
+  changed by the fix); it remains the deferred item recorded in ticket 14.

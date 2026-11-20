@@ -19,3 +19,4 @@ Durable decisions for the Perform-first browser UI redesign
 - [2026-11-20 — Responsive and accessible instrument polish](2026-11-20-responsive-accessibility-polish.md)
 - [2026-11-20 — Documentation and hardware acceptance](2026-11-20-documentation-hardware-acceptance.md)
 - [2026-11-20 — BLE GATT write queue](2026-11-20-ble-gatt-write-queue.md)
+- [2026-11-20 — Final closeout and tracker status](2026-11-20-final-closeout.md)
