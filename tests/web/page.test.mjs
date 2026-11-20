@@ -1886,6 +1886,452 @@ test("STATE updates respect focused, dragging and exact-entry Harmonic sessions"
   }
 });
 
+function textureGroups(page) {
+  const subview = page.document.getElementById("sound-texture");
+  assert.ok(subview, "the Texture subview must exist");
+  const groups = new Map();
+  for (const group of subview.querySelectorAll(".sound-group")) {
+    const heading = group.querySelector("h4");
+    assert.ok(heading, "every Texture group must have a heading");
+    groups.set(heading.textContent.trim(), group);
+  }
+  return { subview, groups };
+}
+
+test("Sound provides a Texture subview organized along the source path", async () => {
+  const page = await loadPage();
+  try {
+    openSoundWorkspace(page);
+    const { subview, groups } = textureGroups(page);
+    assert.equal(subview.closest("#workspace-sound") !== null, true,
+      "the Texture subview must live in the Sound workspace");
+    assert.ok(page.document.getElementById("textureActivity"),
+      "Texture activity must remain reachable");
+    assert.equal(page.document.getElementById("textureActivity")
+      .closest("#sound-texture") !== null, true,
+      "Texture activity must live in the Texture subview");
+    assert.deepEqual([...groups.keys()],
+      ["Source", "Filter / routing", "Dust", "Slow AM", "Output"],
+      "the Texture groups must follow the source path");
+    for (const id of ["texColor", "texDecorrelation", "texGate", "texBurst",
+      "texAllOff"]) {
+      groupMember(page, groups, "Source", id);
+    }
+    for (const id of ["texFilterMode", "texRouting", "texCutoff",
+      "texResonance"]) {
+      groupMember(page, groups, "Filter / routing", id);
+    }
+    for (const id of ["texDustDensity", "texDustLevel", "texBurstMs"]) {
+      groupMember(page, groups, "Dust", id);
+    }
+    for (const id of ["texAmDepth", "texAmRate"]) {
+      groupMember(page, groups, "Slow AM", id);
+    }
+    for (const id of ["texLevel", "texWidth", "texFxSend"]) {
+      groupMember(page, groups, "Output", id);
+    }
+    for (const id of ["texLevel", "texFxSend"]) {
+      assert.equal(controlRoot(page, id).classList.contains("ctl-fader"), true,
+        `${id} must be a fader`);
+    }
+    for (const id of ["texDecorrelation", "texCutoff", "texResonance",
+      "texDustDensity", "texDustLevel", "texBurstMs", "texAmDepth",
+      "texAmRate", "texWidth"]) {
+      assert.equal(controlRoot(page, id).classList.contains("ctl-knob"), true,
+        `${id} must be a knob`);
+    }
+    assert.equal(controlRoot(page, "texCutoff").classList.contains(
+      "ctl-size-medium"), true);
+    assert.ok(surfaceOf(page, "texWidth").querySelector(".ctl-neutral-mark"),
+      "the bipolar width control must mark its neutral 100%");
+    assert.equal(subview.querySelectorAll(".step-grid").length, 0,
+      "no step grids belong in the Texture subview");
+    for (const id of ["texLane1Steps", "texLane2Steps", "texStepIndex"]) {
+      const element = page.document.getElementById(id);
+      assert.ok(element, `${id} must remain present`);
+      assert.equal(element.closest("#sound-texture"), null,
+        `${id} must not be duplicated in the Texture subview`);
+      assert.equal(element.closest("#workspace-sequencer") !== null, true,
+        `${id} must stay with lane editing in the Sequencer`);
+    }
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Texture colour, decorrelation and categorical controls keep their values", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const { groups } = textureGroups(page);
+    const colour = groupMember(page, groups, "Source", "texColor");
+    assert.deepEqual([...colour.options].map((option) => option.textContent),
+      ["White", "Pink", "Brown"],
+      "the colour choices must remain White, Pink and Brown");
+    assert.deepEqual([...colour.options].map((option) => option.value),
+      ["0", "1", "2"]);
+    emitState(page, { textureColor: 2 });
+    assert.equal(colour.value, "2");
+    setValue(page, colour, "0");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_COLOR), {
+      param: page.Core.PARAM.TEXTURE_COLOR,
+      value: 0,
+    });
+    const filterMode = groupMember(page, groups, "Filter / routing",
+      "texFilterMode");
+    assert.deepEqual([...filterMode.options].map((option) => option.textContent),
+      ["LP", "BP", "HP"]);
+    emitState(page, { textureFilterMode: 0 });
+    assert.equal(filterMode.value, "0");
+    setValue(page, filterMode, "2");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_FILTER_MODE), {
+      param: page.Core.PARAM.TEXTURE_FILTER_MODE,
+      value: 2,
+    });
+    const routing = groupMember(page, groups, "Filter / routing",
+      "texRouting");
+    assert.deepEqual([...routing.options].map((option) => option.textContent),
+      ["Serial", "Parallel"]);
+    emitState(page, { textureFilterRouting: 0 });
+    assert.equal(routing.value, "0");
+    setValue(page, routing, "1");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_FILTER_ROUTING), {
+      param: page.Core.PARAM.TEXTURE_FILTER_ROUTING,
+      value: 1,
+    });
+    emitState(page, { textureDecorrelation: 24576 });
+    assert.equal(valueTextOf(page, "texDecorrelation"), "75%");
+    commitEntry(page, "texDecorrelation", "60");
+    assert.equal(valueTextOf(page, "texDecorrelation"), "60%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_DECORRELATION), {
+      param: page.Core.PARAM.TEXTURE_DECORRELATION,
+      value: Math.round((60 * 32767) / 100),
+    });
+    commitEntry(page, "texDecorrelation", "150");
+    assert.equal(valueTextOf(page, "texDecorrelation"), "60%",
+      "out-of-range decorrelation entry must be rejected");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_DECORRELATION), {
+      param: page.Core.PARAM.TEXTURE_DECORRELATION,
+      value: Math.round((60 * 32767) / 100),
+    }, "a rejected entry must not send a command");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Texture cutoff and resonance knobs preserve range and log mapping", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { textureCutoffHz: 10000, textureResonance: 9000 });
+    openSoundWorkspace(page);
+    const cutoff = surfaceOf(page, "texCutoff");
+    assert.equal(cutoff.getAttribute("aria-valuemin"), "20");
+    assert.equal(cutoff.getAttribute("aria-valuemax"), "18000");
+    assert.equal(cutoff.getAttribute("aria-valuenow"), "10000");
+    assert.equal(valueTextOf(page, "texCutoff"), "10000 Hz");
+    assert.equal(valueTextOf(page, "texResonance"), "27%",
+      "the wire-to-percent resonance conversion must be preserved");
+    cutoff.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 211 }));
+    cutoff.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 360, pointerId: 211 }));
+    cutoff.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 360, pointerId: 211 }));
+    assert.equal(valueTextOf(page, "texCutoff"), "660 Hz",
+      "the knob sweep must use the logarithmic hertz mapping");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_CUTOFF_HZ), {
+      param: page.Core.PARAM.TEXTURE_CUTOFF_HZ,
+      value: 660,
+    });
+    commitEntry(page, "texCutoff", "250");
+    assert.equal(valueTextOf(page, "texCutoff"), "250 Hz");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_CUTOFF_HZ), {
+      param: page.Core.PARAM.TEXTURE_CUTOFF_HZ,
+      value: 250,
+    }, "exact entry must accept a known hertz value directly");
+    for (const invalid of ["15", "20000", "255"]) {
+      commitEntry(page, "texCutoff", invalid);
+      assert.equal(valueTextOf(page, "texCutoff"), "250 Hz",
+        `invalid entry ${invalid} must be rejected`);
+      await sleep(130);
+      assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_CUTOFF_HZ), {
+        param: page.Core.PARAM.TEXTURE_CUTOFF_HZ,
+        value: 250,
+      }, `invalid entry ${invalid} must not send a command`);
+    }
+    assert.equal(surfaceOf(page, "texResonance").getAttribute("aria-valuemin"),
+      "0");
+    assert.equal(surfaceOf(page, "texResonance").getAttribute("aria-valuemax"),
+      "100");
+    commitEntry(page, "texResonance", "40");
+    assert.equal(valueTextOf(page, "texResonance"), "40%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_RESONANCE), {
+      param: page.Core.PARAM.TEXTURE_RESONANCE,
+      value: Math.round((40 * 32767) / 100),
+    });
+    commitEntry(page, "texResonance", "101");
+    assert.equal(valueTextOf(page, "texResonance"), "40%",
+      "resonance must be rejected above 100%");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Dust, burst length and slow AM knobs keep their conversions", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { textureDustDensity: 16384, textureDustLevel: 22938,
+      textureAmDepth: 6553, textureAmRateMillihz: 2500 });
+    openSoundWorkspace(page);
+    assert.equal(valueTextOf(page, "texDustDensity"), "50%");
+    assert.equal(valueTextOf(page, "texDustLevel"), "70%");
+    assert.equal(valueTextOf(page, "texAmDepth"), "20%");
+    assert.equal(valueTextOf(page, "texAmRate"), "2.500 Hz",
+      "the AM rate must display hertz units");
+    assert.equal(surfaceOf(page, "texAmRate").getAttribute("aria-valuemin"),
+      "10");
+    assert.equal(surfaceOf(page, "texAmRate").getAttribute("aria-valuemax"),
+      "5000");
+    assert.equal(surfaceOf(page, "texBurstMs").getAttribute("aria-valuemin"),
+      "10");
+    assert.equal(surfaceOf(page, "texBurstMs").getAttribute("aria-valuemax"),
+      "2000");
+    commitEntry(page, "texDustDensity", "45");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_DUST_DENSITY), {
+      param: page.Core.PARAM.TEXTURE_DUST_DENSITY,
+      value: Math.round((45 * 32767) / 100),
+    });
+    commitEntry(page, "texDustLevel", "30");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_DUST_LEVEL), {
+      param: page.Core.PARAM.TEXTURE_DUST_LEVEL,
+      value: Math.round((30 * 32767) / 100),
+    });
+    commitEntry(page, "texDustLevel", "101");
+    assert.equal(valueTextOf(page, "texDustLevel"), "30%",
+      "dust level must be rejected above 100%");
+    commitEntry(page, "texAmDepth", "25");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_AM_DEPTH), {
+      param: page.Core.PARAM.TEXTURE_AM_DEPTH,
+      value: Math.round((25 * 32767) / 100),
+    });
+    commitEntry(page, "texAmRate", "500");
+    assert.equal(valueTextOf(page, "texAmRate"), "0.500 Hz");
+    await sleep(130);
+    assert.deepEqual(lastParam(page,
+      page.Core.PARAM.TEXTURE_AM_RATE_MILLIHZ), {
+      param: page.Core.PARAM.TEXTURE_AM_RATE_MILLIHZ,
+      value: 500,
+    });
+    for (const invalid of ["5", "5010", "55"]) {
+      commitEntry(page, "texAmRate", invalid);
+      assert.equal(valueTextOf(page, "texAmRate"), "0.500 Hz",
+        `invalid AM rate ${invalid} must be rejected`);
+      await sleep(130);
+      assert.deepEqual(lastParam(page,
+        page.Core.PARAM.TEXTURE_AM_RATE_MILLIHZ), {
+        param: page.Core.PARAM.TEXTURE_AM_RATE_MILLIHZ,
+        value: 500,
+      }, `invalid AM rate ${invalid} must not send a command`);
+    }
+    commitEntry(page, "texBurstMs", "480");
+    assert.equal(valueTextOf(page, "texBurstMs"), "480 ms");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_BURST_MS), {
+      param: page.Core.PARAM.TEXTURE_BURST_MS,
+      value: 480,
+    });
+    for (const invalid of ["5", "2005", "125"]) {
+      commitEntry(page, "texBurstMs", invalid);
+      assert.equal(valueTextOf(page, "texBurstMs"), "480 ms",
+        `invalid burst length ${invalid} must be rejected`);
+      await sleep(130);
+      assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_BURST_MS), {
+        param: page.Core.PARAM.TEXTURE_BURST_MS,
+        value: 480,
+      }, `invalid burst length ${invalid} must not send a command`);
+    }
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Texture level, width and FX send stay independent with correct wires", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, { textureLevel: 13107, textureWidth: 32767,
+      textureFxSend: 0 });
+    openSoundWorkspace(page);
+    assert.equal(valueTextOf(page, "texLevel"), "40%");
+    assert.equal(valueTextOf(page, "texWidth"), "200%");
+    assert.equal(valueTextOf(page, "texFxSend"), "0%");
+    assert.equal(page.document.querySelectorAll("[id='masterVolume']").length,
+      1, "Master volume keeps exactly one editor");
+    assert.equal(controlRoot(page, "texLevel").closest("#transport-bar"),
+      null, "the Texture level must not live in the transport bar");
+    const level = surfaceOf(page, "texLevel");
+    level.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 400, pointerId: 221 }));
+    level.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 370, pointerId: 221 }));
+    level.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 370, pointerId: 221 }));
+    assert.equal(valueTextOf(page, "texLevel"), "60%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_LEVEL), {
+      param: page.Core.PARAM.TEXTURE_LEVEL,
+      value: Math.round((60 * 32767) / 100),
+    });
+    commitEntry(page, "texWidth", "50");
+    assert.equal(valueTextOf(page, "texWidth"), "50%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_WIDTH), {
+      param: page.Core.PARAM.TEXTURE_WIDTH,
+      value: Math.round((50 * 32767) / 200),
+    }, "the width knob must keep the 0-200 percent wire mapping");
+    surfaceOf(page, "texWidth").dispatchEvent(new page.window.MouseEvent(
+      "dblclick", { bubbles: true, cancelable: true }));
+    assert.equal(valueTextOf(page, "texWidth"), "100%",
+      "reset must restore the neutral width");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_WIDTH), {
+      param: page.Core.PARAM.TEXTURE_WIDTH,
+      value: Math.round((100 * 32767) / 200),
+    });
+    commitEntry(page, "texFxSend", "35");
+    assert.equal(valueTextOf(page, "texFxSend"), "35%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_FX_SEND), {
+      param: page.Core.PARAM.TEXTURE_FX_SEND,
+      value: Math.round((35 * 32767) / 100),
+    });
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Gate, Burst and Texture off keep immediate behaviour and state", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const gate = page.document.getElementById("texGate");
+    gate.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 231 }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_GATE), {
+      param: page.Core.PARAM.TEXTURE_GATE,
+      value: 127,
+    }, "pressing Gate must immediately open the texture");
+    gate.dispatchEvent(pointerEvent(page, "pointerup", { pointerId: 231 }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_GATE), {
+      param: page.Core.PARAM.TEXTURE_GATE,
+      value: 0,
+    }, "releasing Gate must immediately close the texture");
+    gate.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 232 }));
+    gate.dispatchEvent(pointerEvent(page, "pointercancel",
+      { pointerId: 232 }));
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_GATE), {
+      param: page.Core.PARAM.TEXTURE_GATE,
+      value: 0,
+    }, "a cancelled gate press must release the texture");
+    page.document.getElementById("texBurst").click();
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_BURST), {
+      param: page.Core.PARAM.TEXTURE_BURST,
+      value: 110,
+    });
+    page.document.getElementById("texAllOff").click();
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_GATE), {
+      param: page.Core.PARAM.TEXTURE_GATE,
+      value: 0,
+    }, "Texture off must retain its gate-clearing operation");
+    emitState(page, { textureFlags: page.Core.TEXTURE_FLAGS.GATE });
+    assert.equal(page.document.getElementById("textureActivity").textContent,
+      "gate");
+    assert.equal(gate.classList.contains("active"), true,
+      "an engaged gate must be visibly active");
+    emitState(page, { textureFlags: page.Core.TEXTURE_FLAGS.BURST });
+    assert.equal(page.document.getElementById("textureActivity").textContent,
+      "burst");
+    assert.equal(gate.classList.contains("active"), false);
+    emitState(page, { textureFlags: page.Core.TEXTURE_FLAGS.ACTIVE });
+    assert.equal(page.document.getElementById("textureActivity").textContent,
+      "active");
+    emitState(page, { textureFlags: 0 });
+    assert.equal(page.document.getElementById("textureActivity").textContent,
+      "idle");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("STATE updates respect focused, dragging and exact-entry Texture sessions", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const cutoff = surfaceOf(page, "texCutoff");
+    cutoff.focus();
+    emitState(page, { textureCutoffHz: 250 });
+    assert.equal(valueTextOf(page, "texCutoff"), "1200 Hz",
+      "a focused knob must keep its session value");
+    cutoff.blur();
+    emitState(page, { textureCutoffHz: 250 });
+    assert.equal(valueTextOf(page, "texCutoff"), "250 Hz",
+      "external updates must render once the session ends");
+    valueButtonOf(page, "texLevel").click();
+    const levelEntry = entryOf(page, "texLevel");
+    assert.equal(levelEntry.hidden, false);
+    emitState(page, { textureLevel: 9830 });
+    assert.equal(valueTextOf(page, "texLevel"), "75%",
+      "an open exact entry must not be overwritten");
+    levelEntry.value = "80";
+    levelEntry.dispatchEvent(keyEvent(page, "Enter"));
+    assert.equal(valueTextOf(page, "texLevel"), "80%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_LEVEL), {
+      param: page.Core.PARAM.TEXTURE_LEVEL,
+      value: Math.round((80 * 32767) / 100),
+    });
+    surfaceOf(page, "texLevel").blur();
+    emitState(page, { textureLevel: 9830 });
+    assert.equal(valueTextOf(page, "texLevel"), "30%",
+      "external updates must render after the entry session ends");
+    const resonance = surfaceOf(page, "texResonance");
+    resonance.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 241 }));
+    emitState(page, { textureResonance: 22938 });
+    assert.equal(valueTextOf(page, "texResonance"), "37%",
+      "a dragging knob must keep its session value");
+    resonance.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 300, pointerId: 241 }));
+    emitState(page, { textureResonance: 22938 });
+    assert.equal(valueTextOf(page, "texResonance"), "70%",
+      "external updates must render after the drag ends");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test("Transport and metronome operate from the persistent bar without duplicates", async () => {
   const page = await loadPage();
   try {

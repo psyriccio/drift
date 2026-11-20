@@ -8,3 +8,4 @@ Durable decisions for the Perform-first browser UI redesign
 - [2026-11-20 — Workspace shell and control primitives](2026-11-20-shell-and-control-primitives.md)
 - [2026-11-20 — Perform completion](2026-11-20-perform-completion.md)
 - [2026-11-20 — Harmonic Sound editor](2026-11-20-harmonic-sound-editor.md)
+- [2026-11-20 — Texture Sound editor](2026-11-20-texture-sound-editor.md)

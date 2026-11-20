@@ -518,54 +518,80 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         <p class="hint">The second Harmonic lane uses global lane slot 7 and shares the Harmonic voice allocator with lane 1. Its base steps remain independent of lane 1.</p>
       </div>
 
-      <div class="control">
+      <div class="control sound-subview" id="sound-texture">
         <div class="control-head">
-          <label>Texture</label>
+          <h3 class="sound-subview-title">Texture</h3>
           <output id="textureActivity">idle</output>
         </div>
-        <div class="inline">
-          <label class="toggle">Level <input id="texLevel" type="number" min="0" max="100" step="1" value="75" disabled></label>
-          <label class="toggle">Width <input id="texWidth" type="number" min="0" max="200" step="1" value="100" disabled></label>
-          <label class="toggle">FX send <input id="texFxSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">Colour
-            <select id="texColor" disabled>
-              <option value="0">White</option>
-              <option value="1" selected>Pink</option>
-              <option value="2">Brown</option>
-            </select>
-          </label>
+
+        <div class="sound-group">
+          <h4>Source</h4>
+          <div class="inline">
+            <label class="toggle">Colour
+              <select id="texColor" disabled>
+                <option value="0">White</option>
+                <option value="1" selected>Pink</option>
+                <option value="2">Brown</option>
+              </select>
+            </label>
+            <div id="texDecorrelationHost"></div>
+          </div>
+          <div class="inline" style="margin-top:8px">
+            <button id="texGate" disabled>Gate</button>
+            <button id="texBurst" disabled>Burst</button>
+            <button id="texAllOff" class="danger" disabled>Texture off</button>
+          </div>
+          <p class="hint">Texture is a synthesized stereo noise layer. Gate holds the layer open; bursts and dust add short events; filter events and sample-and-hold steps move the resonant cutoff.</p>
         </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Filter
-            <select id="texFilterMode" disabled>
-              <option value="0">LP</option>
-              <option value="1" selected>BP</option>
-              <option value="2">HP</option>
-            </select>
-          </label>
-          <label class="toggle">Routing
-            <select id="texRouting" disabled>
-              <option value="0">Serial</option>
-              <option value="1" selected>Parallel</option>
-            </select>
-          </label>
-          <label class="toggle">Cutoff <input id="texCutoff" type="number" min="20" max="18000" step="10" value="1200" disabled></label>
-          <label class="toggle">Resonance <input id="texResonance" type="number" min="0" max="100" step="1" value="37" disabled></label>
-          <label class="toggle">Decorrelate <input id="texDecorrelation" type="number" min="0" max="100" step="1" value="75" disabled></label>
+
+        <div class="sound-group">
+          <h4>Filter / routing</h4>
+          <div class="inline">
+            <label class="toggle">Filter
+              <select id="texFilterMode" disabled>
+                <option value="0">LP</option>
+                <option value="1" selected>BP</option>
+                <option value="2">HP</option>
+              </select>
+            </label>
+            <label class="toggle">Routing
+              <select id="texRouting" disabled>
+                <option value="0">Serial</option>
+                <option value="1" selected>Parallel</option>
+              </select>
+            </label>
+          </div>
+          <div class="knob-row">
+            <div id="texCutoffHost"></div>
+            <div id="texResonanceHost"></div>
+          </div>
         </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Dust density <input id="texDustDensity" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">Dust level <input id="texDustLevel" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">AM depth <input id="texAmDepth" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">AM rate <input id="texAmRate" type="number" min="10" max="5000" step="10" value="100" disabled></label>
-          <label class="toggle">Burst <input id="texBurstMs" type="number" min="10" max="2000" step="10" value="120" disabled></label>
+
+        <div class="sound-group">
+          <h4>Dust</h4>
+          <div class="knob-row">
+            <div id="texDustDensityHost"></div>
+            <div id="texDustLevelHost"></div>
+            <div id="texBurstMsHost"></div>
+          </div>
         </div>
-        <div class="inline" style="margin-top:8px">
-          <button id="texGate" disabled>Gate</button>
-          <button id="texBurst" disabled>Burst</button>
-          <button id="texAllOff" class="danger" disabled>Texture off</button>
+
+        <div class="sound-group">
+          <h4>Slow AM</h4>
+          <div class="knob-row">
+            <div id="texAmDepthHost"></div>
+            <div id="texAmRateHost"></div>
+          </div>
         </div>
-        <p class="hint">Texture is a synthesized stereo noise layer. Gate holds the layer open; bursts and dust add short events; filter events and sample-and-hold steps move the resonant cutoff.</p>
+
+        <div class="sound-group">
+          <h4>Output</h4>
+          <div class="knob-row">
+            <div id="texLevelHost"></div>
+            <div id="texWidthHost"></div>
+            <div id="texFxSendHost"></div>
+          </div>
+        </div>
       </div>
 
       <div class="control">
@@ -5445,20 +5471,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     rhythmEuclidApply: document.getElementById("rhythmEuclidApply"),
     rhythmSeedRandomize: document.getElementById("rhythmSeedRandomize"),
     textureActivity: document.getElementById("textureActivity"),
-    texLevel: document.getElementById("texLevel"),
-    texWidth: document.getElementById("texWidth"),
-    texFxSend: document.getElementById("texFxSend"),
     texColor: document.getElementById("texColor"),
     texFilterMode: document.getElementById("texFilterMode"),
     texRouting: document.getElementById("texRouting"),
-    texCutoff: document.getElementById("texCutoff"),
-    texResonance: document.getElementById("texResonance"),
-    texDecorrelation: document.getElementById("texDecorrelation"),
-    texDustDensity: document.getElementById("texDustDensity"),
-    texDustLevel: document.getElementById("texDustLevel"),
-    texAmDepth: document.getElementById("texAmDepth"),
-    texAmRate: document.getElementById("texAmRate"),
-    texBurstMs: document.getElementById("texBurstMs"),
     texGate: document.getElementById("texGate"),
     texBurst: document.getElementById("texBurst"),
     texAllOff: document.getElementById("texAllOff"),
@@ -5621,7 +5636,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         "texStepLabel", "percLanes", "percStepLabel", "rhythmLaneLabel",
       ],
       sound: [
-        "sound-harmonic", "textureActivity", "percActivity",
+        "sound-harmonic", "sound-texture", "percActivity",
       ],
       fx: ["delayActivity", "reverbActivity", "modActivity"],
       scenes: ["sceneStatus"],
@@ -5978,6 +5993,119 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     const widget = create({ disabled: true, ...spec });
     document.getElementById(`${spec.id}Host`).append(widget.root);
     harmonicControls[spec.id] = widget;
+  }
+
+  const textureControls = {};
+  const textureControlSpecs = [
+    {
+      kind: "knob", id: "texDecorrelation", label: "Decorrelation",
+      min: 0, max: 100, step: 1, value: 75, size: "medium", resetValue: 75,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.TEXTURE_DECORRELATION,
+          texturePercentQ15(percent), "texDecorrelation");
+      },
+    },
+    {
+      kind: "knob", id: "texCutoff", label: "Cutoff",
+      min: 20, max: 18000, step: 10, value: 1200, size: "medium",
+      resetValue: 1200,
+      toFraction: cutoffHzToFraction, fromFraction: cutoffHzFromFraction,
+      format: (hz) => `${hz} Hz`,
+      onInput: (hz) => {
+        sendParam(Core.PARAM.TEXTURE_CUTOFF_HZ, hz, "texCutoff");
+      },
+    },
+    {
+      kind: "knob", id: "texResonance", label: "Resonance",
+      min: 0, max: 100, step: 1, value: 37, size: "medium", resetValue: 37,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.TEXTURE_RESONANCE, texturePercentQ15(percent),
+          "texResonance");
+      },
+    },
+    {
+      kind: "knob", id: "texDustDensity", label: "Dust density",
+      min: 0, max: 100, step: 1, value: 0, size: "medium", resetValue: 0,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.TEXTURE_DUST_DENSITY,
+          texturePercentQ15(percent), "texDustDensity");
+      },
+    },
+    {
+      kind: "knob", id: "texDustLevel", label: "Dust level",
+      min: 0, max: 100, step: 1, value: 0, size: "medium", resetValue: 0,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.TEXTURE_DUST_LEVEL, texturePercentQ15(percent),
+          "texDustLevel");
+      },
+    },
+    {
+      kind: "knob", id: "texBurstMs", label: "Burst length",
+      min: 10, max: 2000, step: 10, value: 120, size: "medium",
+      resetValue: 120,
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.TEXTURE_BURST_MS, ms, "texBurstMs");
+      },
+    },
+    {
+      kind: "knob", id: "texAmDepth", label: "AM depth",
+      min: 0, max: 100, step: 1, value: 0, size: "medium", resetValue: 0,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.TEXTURE_AM_DEPTH, texturePercentQ15(percent),
+          "texAmDepth");
+      },
+    },
+    {
+      kind: "knob", id: "texAmRate", label: "AM rate",
+      min: 10, max: 5000, step: 10, value: 100, size: "medium",
+      resetValue: 100,
+      format: (millihz) => `${(millihz / 1000).toFixed(3)} Hz`,
+      onInput: (millihz) => {
+        sendParam(Core.PARAM.TEXTURE_AM_RATE_MILLIHZ, millihz, "texAmRate");
+      },
+    },
+    {
+      kind: "fader", id: "texLevel", label: "Texture level",
+      min: 0, max: 100, step: 1, value: 75, size: "medium", resetValue: 75,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.TEXTURE_LEVEL, texturePercentQ15(percent),
+          "texLevel");
+      },
+    },
+    {
+      kind: "knob", id: "texWidth", label: "Width",
+      min: 0, max: 200, step: 1, value: 100, neutral: 100, resetValue: 100,
+      size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.TEXTURE_WIDTH, textureWidthQ15(percent),
+          "texWidth");
+      },
+    },
+    {
+      kind: "fader", id: "texFxSend", label: "FX send",
+      min: 0, max: 100, step: 1, value: 0, size: "medium", resetValue: 0,
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.TEXTURE_FX_SEND, texturePercentQ15(percent),
+          "texFxSend");
+      },
+    },
+  ];
+  for (const spec of textureControlSpecs) {
+    const create = spec.kind === "fader"
+      ? window.DriftControls.createFader
+      : window.DriftControls.createKnob;
+    const widget = create({ disabled: true, ...spec });
+    document.getElementById(`${spec.id}Host`).append(widget.root);
+    textureControls[spec.id] = widget;
   }
 
   function signedText(value) {
@@ -6525,10 +6653,8 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.rhythmMicrotiming, ui.rhythmSeed, ui.rhythmEuclidSteps,
       ui.rhythmEuclidPulses, ui.rhythmEuclidRotation,
       ui.rhythmEuclidApply, ui.rhythmSeedRandomize,
-      ui.texLevel, ui.texWidth, ui.texFxSend, ui.texColor, ui.texFilterMode,
-      ui.texRouting, ui.texCutoff, ui.texResonance, ui.texDecorrelation,
-      ui.texDustDensity, ui.texDustLevel, ui.texAmDepth, ui.texAmRate,
-      ui.texBurstMs, ui.texGate, ui.texBurst, ui.texAllOff,
+      ui.texColor, ui.texFilterMode, ui.texRouting,
+      ui.texGate, ui.texBurst, ui.texAllOff,
       ui.delayHarmonicSend, ui.delayTextureSend, ui.delayPercussionSend,
       ui.delayTime, ui.delayTaps, ui.delayMode, ui.delayFeedback,
       ui.delayDamping, ui.delayWet, ui.delayModDepth, ui.delayModRate,
@@ -6561,7 +6687,8 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       element.disabled = !enabled;
     }
     for (const widget of [...macroKnobWidgets, masterFader, velocityKnob,
-      glideKnob, bendKnob, ...Object.values(harmonicControls)]) {
+      glideKnob, bendKnob, ...Object.values(harmonicControls),
+      ...Object.values(textureControls)]) {
       widget.setDisabled(!enabled);
     }
     for (const button of variationButtons) {
@@ -7853,24 +7980,28 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       button.classList.toggle("current", index === selectedStep);
     }
 
-    setIfIdle(ui.texLevel, Core.levelPercent(state.textureLevel ?? 24576));
-    setIfIdle(ui.texWidth, Math.round(((state.textureWidth ?? 16384) / 32767) * 200));
-    setIfIdle(ui.texFxSend, Core.levelPercent(state.textureFxSend ?? 0));
+    textureControls.texLevel.setValueExternal(
+      Core.levelPercent(state.textureLevel ?? 24576));
+    textureControls.texWidth.setValueExternal(
+      Math.round(((state.textureWidth ?? 16384) / 32767) * 200));
+    textureControls.texFxSend.setValueExternal(
+      Core.levelPercent(state.textureFxSend ?? 0));
     setIfIdle(ui.texColor, state.textureColor ?? 1);
     setIfIdle(ui.texFilterMode, state.textureFilterMode ?? 1);
     setIfIdle(ui.texRouting, state.textureFilterRouting ?? 1);
-    setIfIdle(ui.texCutoff, state.textureCutoffHz ?? 1200);
-    setIfIdle(ui.texResonance,
+    textureControls.texCutoff.setValueExternal(state.textureCutoffHz ?? 1200);
+    textureControls.texResonance.setValueExternal(
       Math.round(((state.textureResonance ?? 12000) / 32767) * 100));
-    setIfIdle(ui.texDecorrelation,
+    textureControls.texDecorrelation.setValueExternal(
       Math.round(((state.textureDecorrelation ?? 24576) / 32767) * 100));
-    setIfIdle(ui.texDustDensity,
+    textureControls.texDustDensity.setValueExternal(
       Math.round(((state.textureDustDensity ?? 0) / 32767) * 100));
-    setIfIdle(ui.texDustLevel,
+    textureControls.texDustLevel.setValueExternal(
       Math.round(((state.textureDustLevel ?? 0) / 32767) * 100));
-    setIfIdle(ui.texAmDepth,
+    textureControls.texAmDepth.setValueExternal(
       Math.round(((state.textureAmDepth ?? 0) / 32767) * 100));
-    setIfIdle(ui.texAmRate, state.textureAmRateMillihz ?? 100);
+    textureControls.texAmRate.setValueExternal(
+      state.textureAmRateMillihz ?? 100);
     const textureFlags = state.textureFlags ?? 0;
     ui.textureActivity.textContent = textureFlags & Core.TEXTURE_FLAGS.GATE
       ? "gate"
@@ -8542,20 +8673,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       Math.round((Math.max(0, Math.min(200, Number(value) || 0)) * 32767) / 200)));
   }
 
-  function sendTexturePercent(param, value) {
-    sendAction(() => client.setParam(param, texturePercentQ15(value)));
-  }
-
-  ui.texLevel.addEventListener("change", () => {
-    sendTexturePercent(Core.PARAM.TEXTURE_LEVEL, ui.texLevel.value);
-  });
-  ui.texWidth.addEventListener("change", () => {
-    sendAction(() => client.setParam(Core.PARAM.TEXTURE_WIDTH,
-      textureWidthQ15(ui.texWidth.value)));
-  });
-  ui.texFxSend.addEventListener("change", () => {
-    sendTexturePercent(Core.PARAM.TEXTURE_FX_SEND, ui.texFxSend.value);
-  });
   ui.texColor.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.TEXTURE_COLOR,
       Number(ui.texColor.value)));
@@ -8567,35 +8684,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   ui.texRouting.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.TEXTURE_FILTER_ROUTING,
       Number(ui.texRouting.value)));
-  });
-  ui.texCutoff.addEventListener("change", () => {
-    sendAction(() => client.setParam(Core.PARAM.TEXTURE_CUTOFF_HZ,
-      Number(ui.texCutoff.value)));
-  });
-  ui.texResonance.addEventListener("change", () => {
-    sendTexturePercent(Core.PARAM.TEXTURE_RESONANCE, ui.texResonance.value);
-  });
-  ui.texDecorrelation.addEventListener("change", () => {
-    sendTexturePercent(Core.PARAM.TEXTURE_DECORRELATION,
-      ui.texDecorrelation.value);
-  });
-  ui.texDustDensity.addEventListener("change", () => {
-    sendTexturePercent(Core.PARAM.TEXTURE_DUST_DENSITY,
-      ui.texDustDensity.value);
-  });
-  ui.texDustLevel.addEventListener("change", () => {
-    sendTexturePercent(Core.PARAM.TEXTURE_DUST_LEVEL, ui.texDustLevel.value);
-  });
-  ui.texAmDepth.addEventListener("change", () => {
-    sendTexturePercent(Core.PARAM.TEXTURE_AM_DEPTH, ui.texAmDepth.value);
-  });
-  ui.texAmRate.addEventListener("change", () => {
-    sendAction(() => client.setParam(Core.PARAM.TEXTURE_AM_RATE_MILLIHZ,
-      Number(ui.texAmRate.value)));
-  });
-  ui.texBurstMs.addEventListener("change", () => {
-    sendAction(() => client.setParam(Core.PARAM.TEXTURE_BURST_MS,
-      Number(ui.texBurstMs.value)));
   });
   ui.texGate.addEventListener("pointerdown", (event) => {
     event.preventDefault();
