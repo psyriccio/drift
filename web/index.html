@@ -9012,6 +9012,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
       this.state = null;
       this.receiver = null;
       this.onDisconnect = null;
+      this.writeQueue = null;
     }
 
     setReceiver(receiver) {
@@ -9058,15 +9059,34 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
       this.deliver(new Uint8Array(hello.buffer, hello.byteOffset, hello.byteLength));
     }
 
-    async send(frame) {
+    writeFrame(frame) {
       if (!this.command) {
-        throw new Error("Bluetooth characteristic is not ready");
+        return Promise.reject(
+          new Error("Bluetooth characteristic is not ready"));
       }
-      if (this.command.writeValueWithResponse) {
-        await this.command.writeValueWithResponse(frame);
-      } else {
-        await this.command.writeValue(frame);
-      }
+      return this.command.writeValueWithResponse
+        ? this.command.writeValueWithResponse(frame)
+        : this.command.writeValue(frame);
+    }
+
+    send(frame) {
+      const previous = this.writeQueue;
+      const write = previous
+        ? previous.then(() => this.writeFrame(frame))
+        : this.writeFrame(frame);
+      let releaseQueue;
+      const gate = new Promise((resolve) => {
+        releaseQueue = resolve;
+      });
+      this.writeQueue = gate;
+      const settle = () => {
+        releaseQueue();
+        if (this.writeQueue === gate) {
+          this.writeQueue = null;
+        }
+      };
+      write.then(settle, settle);
+      return write;
     }
 
     async disconnect() {
@@ -9083,6 +9103,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
       this.server = null;
       this.command = null;
       this.state = null;
+      this.writeQueue = null;
     }
   }
 

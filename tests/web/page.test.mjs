@@ -9,7 +9,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 const html = await readFile(path.join(root, "web", "index.html"), "utf8");
 
-function createFakeBluetooth() {
+function createFakeBluetooth(options = {}) {
   const fake = {
     Core: null,
     frames: [],
@@ -21,6 +21,10 @@ function createFakeBluetooth() {
     slotMask: 0,
     ackResults: {},
     ackDetails: {},
+    gattStrict: Boolean(options.strictGatt),
+    gattWrites: 0,
+    gattCollisions: 0,
+    gattWriteInFlight: false,
     emit(bytes) {
       const value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       for (const listener of fake.stateListeners) {
@@ -38,7 +42,7 @@ function createFakeBluetooth() {
     async readValue() {
       return fake.helloValue;
     },
-    async writeValueWithResponse(frame) {
+    async handleWrite(frame) {
       const decoded = fake.Core.decodeFrame(frame);
       assert.ok(decoded, "page must send valid protocol frames");
       fake.frames.push(decoded);
@@ -63,6 +67,24 @@ function createFakeBluetooth() {
           fake.emit(fake.Core.encodeFrame(fake.Core.OP.ACK, decoded.seq, payload));
         });
       }
+    },
+    writeValueWithResponse(frame) {
+      if (!fake.gattStrict) {
+        return command.handleWrite(frame);
+      }
+      if (fake.gattWriteInFlight) {
+        fake.gattCollisions += 1;
+        return Promise.reject(
+          new Error("GATT operation already in progress"));
+      }
+      fake.gattWriteInFlight = true;
+      fake.gattWrites += 1;
+      return new Promise((resolve, reject) => {
+        setTimeout(() => {
+          fake.gattWriteInFlight = false;
+          command.handleWrite(frame).then(resolve, reject);
+        }, 0);
+      });
     },
   };
   const state = {
@@ -133,7 +155,7 @@ async function loadPage(options = {}) {
       }),
     });
   }
-  const bluetooth = createFakeBluetooth();
+  const bluetooth = createFakeBluetooth(options);
   Object.defineProperty(page.mainFrame.window.navigator, "bluetooth", {
     value: bluetooth,
     configurable: true,
@@ -181,6 +203,26 @@ async function flushPageTasks() {
   }
 }
 
+async function settleSends() {
+  for (let index = 0; index < 3; index += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+async function drainGattQueue(page, rounds = 400) {
+  let stable = 0;
+  let last = -1;
+  for (let round = 0; round < rounds && stable < 8; round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (page.bluetooth.frames.length === last) {
+      stable += 1;
+    } else {
+      stable = 0;
+      last = page.bluetooth.frames.length;
+    }
+  }
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -219,6 +261,10 @@ function paramFrames(page) {
       const view = new DataView(frame.payload.buffer, frame.payload.byteOffset);
       return { param: view.getUint16(0, true), value: view.getInt32(2, true) };
     });
+}
+
+function opcodesAfter(page, index) {
+  return page.bluetooth.frames.slice(index).map((frame) => frame.opcode);
 }
 
 const MACRO_IDS = [
@@ -370,6 +416,138 @@ test("mock transport records frames and drives state and connection lifecycle", 
     assert.match(page.document.getElementById("statusText").textContent,
       /Bluetooth connected/);
     assert.equal(page.document.getElementById("play").disabled, false);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Web Bluetooth bursts stay serialized under Chrome's one-GATT-operation rule", async () => {
+  const page = await loadPage({ strictGatt: true });
+  const logLines = () => [...page.document.getElementById("log")
+    .querySelectorAll("div")].map((line) => line.textContent);
+  try {
+    page.bluetooth.slotMask = 0x00a5;
+    page.document.getElementById("bleConnect").click();
+    await drainGattQueue(page);
+
+    assert.equal(page.bluetooth.gattCollisions, 0,
+      "no write may be rejected with GATT operation already in progress");
+    assert.equal(logLines().some((line) =>
+      line.includes("GATT operation already in progress")), false,
+      "the page log must not surface GATT overlap failures");
+    assert.equal(logLines().some((line) =>
+      line.includes("Scene slot list failed")), false,
+      "the slot list request must complete instead of failing");
+
+    const opcodes = page.bluetooth.frames.map((frame) => frame.opcode);
+    const expectedBurst = [
+      page.Core.OP.GET_STATE,
+      ...Array(4).fill(page.Core.OP.GET_LANE),
+      ...Array(4).fill(page.Core.OP.GET_LANE),
+      ...Array(8).fill(page.Core.OP.GET_TEXTURE_LANE),
+      ...Array(16).fill(page.Core.OP.GET_PERCUSSION_LANE),
+      page.Core.OP.SCENE_SLOT_INFO,
+    ];
+    assert.deepEqual(opcodes, expectedBurst,
+      "the full connect command burst must reach the transport in order");
+
+    const laneFrames = opcodes.map((opcode, index) => ({
+      opcode, frame: page.bluetooth.frames[index],
+    })).filter((entry) => entry.opcode === page.Core.OP.GET_LANE);
+    const lanePayloads = laneFrames.map((entry) =>
+      [...entry.frame.payload]);
+    assert.deepEqual(lanePayloads, [
+      [0, 0, 16], [0, 16, 16], [0, 32, 16], [0, 48, 16],
+      [page.Core.LANE_HARMONIC_SECOND, 0, 16],
+      [page.Core.LANE_HARMONIC_SECOND, 16, 16],
+      [page.Core.LANE_HARMONIC_SECOND, 32, 16],
+      [page.Core.LANE_HARMONIC_SECOND, 48, 16],
+    ], "both harmonic lane requests must cover all 64 steps chunk by chunk");
+
+    const texturePayloads = page.bluetooth.frames
+      .filter((frame) => frame.opcode === page.Core.OP.GET_TEXTURE_LANE)
+      .map((frame) => [...frame.payload]);
+    assert.deepEqual(texturePayloads, [
+      [0, 0, 16], [0, 16, 16], [0, 32, 16], [0, 48, 16],
+      [1, 0, 16], [1, 16, 16], [1, 32, 16], [1, 48, 16],
+    ], "both texture lane requests must cover all 64 steps chunk by chunk");
+
+    const percussionPayloads = page.bluetooth.frames
+      .filter((frame) => frame.opcode === page.Core.OP.GET_PERCUSSION_LANE)
+      .map((frame) => [...frame.payload]);
+    assert.equal(percussionPayloads.length, 16,
+      "all four percussion lanes must be requested");
+    assert.deepEqual(percussionPayloads.slice(0, 4), [
+      [0, 0, 16], [0, 16, 16], [0, 32, 16], [0, 48, 16],
+    ], "each percussion lane must be requested in 16-step chunks");
+
+    const cells = [...page.document.querySelectorAll("#slotGrid .slot-cell")];
+    assert.equal(cells.length, page.Core.SCENE_SLOT_COUNT);
+    for (let slot = 0; slot < page.Core.SCENE_SLOT_COUNT; slot += 1) {
+      const occupied = (0x00a5 & (1 << slot)) !== 0;
+      assert.equal(cells[slot].dataset.occupied, String(occupied),
+        `slot ${slot + 1} occupancy must come from the completed slot request`);
+      assert.equal(cells[slot].textContent.includes(occupied ? "saved" : "empty"),
+        true, `slot ${slot + 1} must state its occupancy in words`);
+    }
+    assert.equal(page.document.getElementById("sceneSlot").options[0].textContent,
+      "1 *", "the slot picker must keep its occupied marker");
+
+    emitState(page, {
+      flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
+      bpm: 126,
+      macros: neutralMacros(),
+    });
+    assert.equal(page.document.getElementById("play").classList.contains("active"),
+      true, "the transport must reflect the playing STATE");
+    assert.equal(page.document.getElementById("tempoOut").textContent, "126 BPM",
+      "the tempo readout must reflect the playing STATE");
+
+    page.document.getElementById("play").click();
+    await drainGattQueue(page);
+    const density = surfaceOf(page, "macroDensity");
+    density.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 21 }));
+    density.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 270, pointerId: 21 }));
+    density.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 270, pointerId: 21 }));
+    assert.equal(valueTextOf(page, "macroDensity"), "70%");
+    const pad = page.document.getElementById("notePads").querySelector("button");
+    const note = Number(pad.dataset.note);
+    pad.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 81 }));
+    pad.dispatchEvent(pointerEvent(page, "pointerup", { pointerId: 81 }));
+    await sleep(150);
+    await drainGattQueue(page);
+
+    assert.equal(page.bluetooth.gattCollisions, 0,
+      "play and edit flows must never overlap GATT writes");
+    assert.deepEqual(opcodesAfter(page, expectedBurst.length), [
+      page.Core.OP.SET_TRANSPORT,
+      page.Core.OP.NOTE_ON,
+      page.Core.OP.NOTE_OFF,
+      page.Core.OP.SET_PARAM,
+    ], "play, note and macro commands must reach the transport without overlap");
+    assert.deepEqual([...page.bluetooth.frames[expectedBurst.length].payload],
+      [1], "play must send SET_TRANSPORT with value 1");
+    const burstTail = page.bluetooth.frames.slice(expectedBurst.length);
+    assert.deepEqual([...burstTail[1].payload], [note, 100],
+      "the note press must send NOTE_ON with the pad velocity");
+    assert.deepEqual([...burstTail[2].payload], [note],
+      "the note release must send NOTE_OFF");
+    const macroSends = burstTail
+      .filter((frame) => frame.opcode === page.Core.OP.SET_PARAM)
+      .map((frame) => {
+        const view = new DataView(frame.payload.buffer, frame.payload.byteOffset);
+        return { param: view.getUint16(0, true), value: view.getInt32(2, true) };
+      });
+    assert.deepEqual(macroSends, [{
+      param: page.Core.macroParam(0),
+      value: page.Core.macroToWire(70),
+    }], "the debounced macro drag must send exactly its parameter operation");
+    assert.equal(valueTextOf(page, "macroDensity"), "70%",
+      "the UI must remain synchronized after the edit flows");
+    assert.deepEqual(readConsoleErrors(page), []);
   } finally {
     await page.close();
   }
@@ -907,6 +1085,7 @@ test("Variation selection sends commands and distinguishes active from queued", 
     assert.equal(page.document.getElementById("variationStatus").textContent,
       "D active");
     variationButton(page, 0).click();
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.VARIATION_SELECT), {
       param: page.Core.PARAM.VARIATION_SELECT,
       value: 0,
@@ -939,21 +1118,25 @@ test("Probability variation setup stays complete inside the advanced disclosure"
     assert.equal(page.document.getElementById("variationSeed").value, "1234");
     details.open = true;
     setValue(page, page.document.getElementById("variationMode"), "1");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.VARIATION_MODE), {
       param: page.Core.PARAM.VARIATION_MODE,
       value: page.Core.VARIATION_MODE.PROBABILITY,
     });
     setValue(page, page.document.getElementById("variationProbability"), "60");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.VARIATION_PROBABILITY), {
       param: page.Core.PARAM.VARIATION_PROBABILITY,
       value: 60,
     });
     setValue(page, page.document.getElementById("variationSeed"), "999");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.VARIATION_SEED), {
       param: page.Core.PARAM.VARIATION_SEED,
       value: 999,
     });
     page.document.getElementById("variationSeedRandomize").click();
+    await settleSends();
     const seedFrame = lastParam(page, page.Core.PARAM.VARIATION_SEED);
     const seedWire = seedFrame.value >>> 0;
     assert.ok(seedWire >= 0 && seedWire <= 0xffffffff,
@@ -981,6 +1164,7 @@ test("Generative summary, explicit Regenerate and advanced editor stay complete"
     assert.equal(regenerate.closest("#generativeAdvanced"), null,
       "Regenerate must stay explicit outside the advanced editor");
     regenerate.click();
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_REGENERATE), {
       param: page.Core.PARAM.GENERATIVE_REGENERATE,
       value: 1,
@@ -1004,11 +1188,13 @@ test("Generative summary, explicit Regenerate and advanced editor stay complete"
     assert.equal(lockAll.checked, true,
       "the global lock must reflect the 0x8000 mask bit");
     setValue(page, page.document.getElementById("generativeSeed"), "777");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_SEED), {
       param: page.Core.PARAM.GENERATIVE_SEED,
       value: 777,
     });
     page.document.getElementById("generativeSeedRandomize").click();
+    await settleSends();
     const seedFrame = lastParam(page, page.Core.PARAM.GENERATIVE_SEED);
     assert.ok((seedFrame.value >>> 0) <= 0xffffffff);
     assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_REGENERATE), {
@@ -1020,6 +1206,7 @@ test("Generative summary, explicit Regenerate and advanced editor stay complete"
       "an evolving policy must show the lock toggle unchecked");
     lockSeed.checked = true;
     lockSeed.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_POLICY), {
       param: page.Core.PARAM.GENERATIVE_POLICY,
       value: page.Core.GENERATIVE_POLICY.REPEAT,
@@ -1033,6 +1220,7 @@ test("Generative summary, explicit Regenerate and advanced editor stay complete"
       ["generativeFill", page.Core.PARAM.GENERATIVE_FILL, 45],
     ]) {
       setValue(page, page.document.getElementById(id), String(value));
+      await settleSends();
       assert.deepEqual(lastParam(page, param), { param, value },
         `${id} must send its parameter`);
     }
@@ -1040,6 +1228,7 @@ test("Generative summary, explicit Regenerate and advanced editor stay complete"
       "#generativeLocks input[data-bit='0']");
     harmonicOne.checked = true;
     harmonicOne.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_LOCK_MASK), {
       param: page.Core.PARAM.GENERATIVE_LOCK_MASK,
       value: 0x8001,
@@ -1048,6 +1237,7 @@ test("Generative summary, explicit Regenerate and advanced editor stay complete"
       "#generativeDegrees input[data-degree='1']");
     flatSecond.checked = false;
     flatSecond.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.GENERATIVE_DEGREES), {
       param: page.Core.PARAM.GENERATIVE_DEGREES,
       value: 0x0ffd,
@@ -1111,23 +1301,29 @@ test("Poly release, Drone latch and All Notes Off keep their note semantics", as
     assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_ON).payload],
       [note, 100]);
     pad.dispatchEvent(pointerEvent(page, "pointerup", { pointerId: 81 }));
+    await settleSends();
     assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_OFF).payload],
       [note]);
     setValue(page, page.document.getElementById("harmonicMode"), "2");
+    await settleSends();
     const dronePad = pads.querySelectorAll("button")[5];
     const droneNote = Number(dronePad.dataset.note);
     dronePad.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 82 }));
+    await settleSends();
     assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_ON).payload],
       [droneNote, 100]);
     dronePad.dispatchEvent(pointerEvent(page, "pointerup", { pointerId: 82 }));
     assert.equal(framesOf(page, page.Core.OP.NOTE_OFF).length, 1,
       "a drone note must latch across pointerup");
     dronePad.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 83 }));
+    await settleSends();
     assert.deepEqual([...lastFrameOf(page, page.Core.OP.NOTE_ON).payload],
       [droneNote, 100], "re-pressing a drone note retriggers it");
     page.document.getElementById("allNotes").click();
+    await settleSends();
     assert.equal(framesOf(page, page.Core.OP.ALL_NOTES_OFF).length, 1);
     page.document.getElementById("panic").click();
+    await settleSends();
     assert.equal(framesOf(page, page.Core.OP.PANIC).length, 1);
     assert.notEqual(page.Core.OP.ALL_NOTES_OFF, page.Core.OP.PANIC,
       "All notes off and Panic must remain distinct opcodes");
@@ -1416,21 +1612,25 @@ test("Harmonic field and quality controls remain complete in Sound", async () =>
     assert.equal([...voices.options].find((option) => option.value === "3")
       .disabled, true, "Balanced Space must cap the voice limit at two");
     setValue(page, quality, "1");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.QUALITY_PROFILE), {
       param: page.Core.PARAM.QUALITY_PROFILE,
       value: 1,
     });
     setValue(page, voices, "3");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_VOICE_LIMIT), {
       param: page.Core.PARAM.HARMONIC_VOICE_LIMIT,
       value: 3,
     });
     setValue(page, page.document.getElementById("root"), "9");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_ROOT), {
       param: page.Core.PARAM.HARMONIC_ROOT,
       value: 9,
     });
     setValue(page, page.document.getElementById("scale"), "6");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_SCALE), {
       param: page.Core.PARAM.HARMONIC_SCALE,
       value: 6,
@@ -1438,6 +1638,7 @@ test("Harmonic field and quality controls remain complete in Sound", async () =>
     const quantize = page.document.getElementById("quantize");
     quantize.checked = true;
     quantize.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_QUANTIZE), {
       param: page.Core.PARAM.HARMONIC_QUANTIZE,
       value: 1,
@@ -1445,6 +1646,7 @@ test("Harmonic field and quality controls remain complete in Sound", async () =>
     const low = page.document.getElementById("rangeLow");
     const high = page.document.getElementById("rangeHigh");
     setValue(page, low, "100");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.HARMONIC_RANGE_LOW), {
       param: page.Core.PARAM.HARMONIC_RANGE_LOW,
       value: 100,
@@ -1514,17 +1716,20 @@ test("Oscillator levels, tuning and pulse width use appropriate controls", async
     assert.equal(valueTextOf(page, "osc1Level"), "70%");
     assert.equal(page.document.getElementById("osc1Out").textContent, "Saw · 70%");
     setValue(page, page.document.getElementById("osc1Wave"), "3");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.OSC1_WAVE), {
       param: page.Core.PARAM.OSC1_WAVE,
       value: 3,
     });
     setValue(page, page.document.getElementById("osc2Wave"), "2");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.OSC2_WAVE), {
       param: page.Core.PARAM.OSC2_WAVE,
       value: 2,
     });
     const coarse = page.document.getElementById("osc2Coarse");
     setValue(page, page.document.getElementById("osc2Ratio"), "1");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.OSC2_RATIO), {
       param: page.Core.PARAM.OSC2_RATIO,
       value: 1,
@@ -1532,8 +1737,10 @@ test("Oscillator levels, tuning and pulse width use appropriate controls", async
     assert.equal(coarse.disabled, true,
       "coarse semitones must step aside for ratio intervals");
     setValue(page, page.document.getElementById("osc2Ratio"), "0");
+    await settleSends();
     assert.equal(coarse.disabled, false);
     setValue(page, coarse, "7");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.OSC2_COARSE), {
       param: page.Core.PARAM.OSC2_COARSE,
       value: 7,
@@ -1774,6 +1981,7 @@ test("Character toggles, amounts and drift controls keep their semantics", async
     const sync = page.document.getElementById("syncEnable");
     sync.checked = true;
     sync.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.SYNC_ENABLE), {
       param: page.Core.PARAM.SYNC_ENABLE,
       value: 1,
@@ -2044,6 +2252,7 @@ test("Texture colour, decorrelation and categorical controls keep their values",
     emitState(page, { textureColor: 2 });
     assert.equal(colour.value, "2");
     setValue(page, colour, "0");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_COLOR), {
       param: page.Core.PARAM.TEXTURE_COLOR,
       value: 0,
@@ -2055,6 +2264,7 @@ test("Texture colour, decorrelation and categorical controls keep their values",
     emitState(page, { textureFilterMode: 0 });
     assert.equal(filterMode.value, "0");
     setValue(page, filterMode, "2");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_FILTER_MODE), {
       param: page.Core.PARAM.TEXTURE_FILTER_MODE,
       value: 2,
@@ -2066,6 +2276,7 @@ test("Texture colour, decorrelation and categorical controls keep their values",
     emitState(page, { textureFilterRouting: 0 });
     assert.equal(routing.value, "0");
     setValue(page, routing, "1");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_FILTER_ROUTING), {
       param: page.Core.PARAM.TEXTURE_FILTER_ROUTING,
       value: 1,
@@ -2308,6 +2519,7 @@ test("Gate, Burst and Texture off keep immediate behaviour and state", async () 
       value: 127,
     }, "pressing Gate must immediately open the texture");
     gate.dispatchEvent(pointerEvent(page, "pointerup", { pointerId: 231 }));
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_GATE), {
       param: page.Core.PARAM.TEXTURE_GATE,
       value: 0,
@@ -2315,16 +2527,19 @@ test("Gate, Burst and Texture off keep immediate behaviour and state", async () 
     gate.dispatchEvent(pointerEvent(page, "pointerdown", { pointerId: 232 }));
     gate.dispatchEvent(pointerEvent(page, "pointercancel",
       { pointerId: 232 }));
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_GATE), {
       param: page.Core.PARAM.TEXTURE_GATE,
       value: 0,
     }, "a cancelled gate press must release the texture");
     page.document.getElementById("texBurst").click();
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_BURST), {
       param: page.Core.PARAM.TEXTURE_BURST,
       value: 110,
     });
     page.document.getElementById("texAllOff").click();
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.TEXTURE_GATE), {
       param: page.Core.PARAM.TEXTURE_GATE,
       value: 0,
@@ -2697,12 +2912,14 @@ test("The compact overview edits every voice note and choke assignment", async (
       assert.equal(note.closest("#sound-percussion") !== null, true);
     }
     setValue(page, page.document.getElementById("percNote2"), "46");
+    await settleSends();
     assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
       page.Core.PERCUSSION_PARAM.NOTE)), {
       param: percussionVoiceParam(page, 2, page.Core.PERCUSSION_PARAM.NOTE),
       value: 46,
     }, "editing a note must send the voice note parameter");
     setValue(page, page.document.getElementById("percChoke2"), "2");
+    await settleSends();
     assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
       page.Core.PERCUSSION_PARAM.CHOKE_GROUP)), {
       param: percussionVoiceParam(page, 2,
@@ -2710,6 +2927,7 @@ test("The compact overview edits every voice note and choke assignment", async (
       value: 2,
     }, "editing a choke group must send the voice choke parameter");
     setValue(page, page.document.getElementById("percNote0"), "24");
+    await settleSends();
     assert.deepEqual(lastParam(page, percussionVoiceParam(page, 0,
       page.Core.PERCUSSION_PARAM.NOTE)), {
       param: percussionVoiceParam(page, 0, page.Core.PERCUSSION_PARAM.NOTE),
@@ -2749,6 +2967,7 @@ test("Audition targets the selected voice note and selector activity stays visib
       "audition must keep the existing note-on velocity");
     selectPercussionVoice(page, 3);
     page.document.getElementById("percAudition").click();
+    await settleSends();
     frames = framesOf(page, page.Core.OP.PERCUSSION_NOTE_ON);
     assert.equal(frames.length, 2,
       "audition must stay a one-shot operation per click");
@@ -2756,6 +2975,7 @@ test("Audition targets the selected voice note and selector activity stays visib
       "audition must follow the selected voice's own note");
     setValue(page, page.document.getElementById("percNote3"), "49");
     page.document.getElementById("percAudition").click();
+    await settleSends();
     frames = framesOf(page, page.Core.OP.PERCUSSION_NOTE_ON);
     assert.equal(frames.length, 3);
     assert.equal(frames[2].payload[0], 49,
@@ -2921,6 +3141,7 @@ test("Transport and metronome operate from the persistent bar without duplicates
       "Metronome level");
     await connect(page);
     setValue(page, page.document.getElementById("tempoNumber"), "137");
+    await settleSends();
     assert.equal(page.document.getElementById("tempoOut").textContent,
       "137 BPM");
     assert.deepEqual(lastParam(page, page.Core.PARAM.TEMPO), {
@@ -2935,8 +3156,10 @@ test("Transport and metronome operate from the persistent bar without duplicates
       value: Math.round((40 * 32767) / 100),
     });
     page.document.getElementById("play").click();
+    await settleSends();
     assert.equal(lastFrameOf(page, page.Core.OP.SET_TRANSPORT).payload[0], 1);
     page.document.getElementById("stop").click();
+    await settleSends();
     assert.equal(lastFrameOf(page, page.Core.OP.SET_TRANSPORT).payload[0], 0);
     assert.deepEqual(readConsoleErrors(page), []);
   } finally {
@@ -3036,43 +3259,52 @@ test("Common lane shell edits the selected lane through existing wire operations
     assert.deepEqual(lastParam(page, laneParam(0, page.Core.LANE.ENABLED)),
       { param: laneParam(0, page.Core.LANE.ENABLED), value: 1 });
     setValue(page, length, "24");
+    await settleSends();
     assert.deepEqual(lastParam(page, laneParam(0, page.Core.LANE.LENGTH)),
       { param: laneParam(0, page.Core.LANE.LENGTH), value: 24 });
     setValue(page, division, "3");
+    await settleSends();
     assert.deepEqual(lastParam(page, laneParam(0, page.Core.LANE.DIVISION)),
       { param: laneParam(0, page.Core.LANE.DIVISION), value: 3 });
     setValue(page, direction, "2");
+    await settleSends();
     assert.deepEqual(lastParam(page, laneParam(0, page.Core.LANE.DIRECTION)),
       { param: laneParam(0, page.Core.LANE.DIRECTION), value: 2 });
     selectLane(page, 7);
     setValue(page, length, "48");
+    await settleSends();
     assert.deepEqual(lastParam(page, laneParam(7, page.Core.LANE.LENGTH)),
       { param: laneParam(7, page.Core.LANE.LENGTH), value: 48 },
       "the shared shell must edit Harmonic lane 7 for H2");
     enabled.checked = true;
     enabled.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(lastParam(page, laneParam(7, page.Core.LANE.ENABLED)),
       { param: laneParam(7, page.Core.LANE.ENABLED), value: 1 });
     selectLane(page, 1);
     enabled.checked = true;
     enabled.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.textureLaneParam(0, page.Core.LANE.ENABLED)),
       { param: page.Core.textureLaneParam(0, page.Core.LANE.ENABLED), value: 1 },
       "the shell must edit texture lane 0 through its own wire params");
     setValue(page, length, "32");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.textureLaneParam(0, page.Core.LANE.LENGTH)),
       { param: page.Core.textureLaneParam(0, page.Core.LANE.LENGTH), value: 32 });
     selectLane(page, 4);
     enabled.checked = true;
     enabled.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.percussionLaneParam(1, page.Core.LANE.ENABLED)),
       { param: page.Core.percussionLaneParam(1, page.Core.LANE.ENABLED),
         value: 1 },
       "the shell must edit percussion lane 1 through its own wire params");
     setValue(page, division, "2");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.percussionLaneParam(1, page.Core.LANE.DIVISION)),
       { param: page.Core.percussionLaneParam(1, page.Core.LANE.DIVISION),
@@ -3139,10 +3371,12 @@ test("H1 and H2 share one Harmonic grid and chord inspector with wire identity",
         "a fifth chord note must be refused");
     }
     setValue(page, page.document.getElementById("stepVelocity"), "88");
+    await settleSends();
     frame = lastFrameOf(page, page.Core.OP.SET_LANE_STEPS);
     assert.equal(frame.payload[0], 0,
       "velocity edits must keep targeting the selected Harmonic lane");
     page.document.getElementById("stepAudition").click();
+    await settleSends();
     const noteOn = framesOf(page, page.Core.OP.NOTE_ON)
       .slice(-4).map((noteFrame) => [...noteFrame.payload]);
     assert.deepEqual(noteOn, [[48, 88], [50, 88], [52, 88], [53, 88]],
@@ -3162,6 +3396,7 @@ test("H1 and H2 share one Harmonic grid and chord inspector with wire identity",
     stepButton(page, "#laneSteps", 1).click();
     pads = notePadsIn();
     pads[7].click();
+    await settleSends();
     frame = lastFrameOf(page, page.Core.OP.SET_LANE_STEPS);
     assert.equal(frame.payload[0], page.Core.LANE_HARMONIC_SECOND,
       "H2 edits must target wire lane 7");
@@ -3174,6 +3409,7 @@ test("H1 and H2 share one Harmonic grid and chord inspector with wire identity",
       "the octave control must retune the inspector pads");
     pads[0].click();
     page.document.getElementById("stepAudition").click();
+    await settleSends();
     const octaveOn = [...lastFrameOf(page, page.Core.OP.NOTE_ON).payload];
     assert.deepEqual(octaveOn, [60, 100],
       "the octave shift must reach the auditioned note");
@@ -3244,26 +3480,33 @@ test("Rhythm follows the selected lane with no independent selector", async () =
       "-50", "signed microtiming must survive the lane binding");
     const param = (field) => page.Core.laneParam(5, field);
     setValue(page, page.document.getElementById("rhythmProbability"), "37");
+    await settleSends();
     assert.deepEqual(lastParam(page, param(page.Core.LANE.PROBABILITY)),
       { param: param(page.Core.LANE.PROBABILITY), value: 37 });
     setValue(page, page.document.getElementById("rhythmVelocityVariation"),
       "12");
+    await settleSends();
     assert.deepEqual(lastParam(page, param(page.Core.LANE.VELOCITY_VARIATION)),
       { param: param(page.Core.LANE.VELOCITY_VARIATION), value: 12 });
     setValue(page, page.document.getElementById("rhythmRatchet"), "3");
+    await settleSends();
     assert.deepEqual(lastParam(page, param(page.Core.LANE.RATCHET)),
       { param: param(page.Core.LANE.RATCHET), value: 3 });
     setValue(page, page.document.getElementById("rhythmSwing"), "22");
+    await settleSends();
     assert.deepEqual(lastParam(page, param(page.Core.LANE.SWING)),
       { param: param(page.Core.LANE.SWING), value: 22 });
     setValue(page, page.document.getElementById("rhythmMicrotiming"), "-40");
+    await settleSends();
     assert.deepEqual(lastParam(page, param(page.Core.LANE.MICROTIMING)),
       { param: param(page.Core.LANE.MICROTIMING), value: -40 },
       "signed microtiming must keep its sign on the wire");
     setValue(page, page.document.getElementById("rhythmSeed"), "123456");
+    await settleSends();
     assert.deepEqual(lastParam(page, param(page.Core.LANE.SEED)),
       { param: param(page.Core.LANE.SEED), value: 123456 });
     page.document.getElementById("rhythmSeedRandomize").click();
+    await settleSends();
     const seedFrame = lastParam(page, param(page.Core.LANE.SEED));
     assert.ok((seedFrame.value >>> 0) <= 0xffffffff,
       "a randomized rhythm seed must stay inside the 32-bit range");
@@ -3278,6 +3521,7 @@ test("Rhythm follows the selected lane with no independent selector", async () =
     assert.equal(page.document.getElementById("rhythmProbability").value,
       "60");
     setValue(page, page.document.getElementById("rhythmProbability"), "55");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.laneParam(4, page.Core.LANE.PROBABILITY)),
       { param: page.Core.laneParam(4, page.Core.LANE.PROBABILITY),
@@ -3311,6 +3555,7 @@ test("Euclidean controls remain complete inside a progressive-disclosure group",
     setValue(page, page.document.getElementById("rhythmEuclidPulses"), "5");
     setValue(page, page.document.getElementById("rhythmEuclidRotation"), "2");
     page.document.getElementById("rhythmEuclidApply").click();
+    await settleSends();
     const mask = page.Core.euclideanMask(16, 5, 2);
     const low = Number(mask & 0xffffffffn) | 0;
     const high = Number((mask >> 32n) & 0xffffffffn) | 0;
@@ -3422,12 +3667,14 @@ test("Clear lane is separated from routine edits and requires confirmation", asy
     selectLane(page, 2);
     clear.click();
     clear.click();
+    await settleSends();
     assert.equal(lastFrameOf(page, page.Core.OP.CLEAR_TEXTURE_LANE)
       .payload[0], 1,
       "clearing T2 must use the texture lane clear operation");
     selectLane(page, 6);
     clear.click();
     clear.click();
+    await settleSends();
     assert.equal(lastFrameOf(page, page.Core.OP.CLEAR_PERCUSSION_LANE)
       .payload[0], 3,
       "clearing P4 must use the percussion lane clear operation");
@@ -3450,6 +3697,7 @@ test("Variation changes reload lane data and edits never target a stale lane", a
     const percussionRequestsBefore =
       framesOf(page, page.Core.OP.GET_PERCUSSION_LANE).length;
     emitState(page, { variationActive: 1 });
+    await settleSends();
     assert.ok(framesOf(page, page.Core.OP.GET_LANE).length >
       laneRequestsBefore,
       "a variation change must reload the Harmonic lane data");
@@ -3502,6 +3750,7 @@ test("P1 to P4 share one Percussion step inspector bound to the unified selectio
       "P3 must retain its own selected step");
     stepButton(page, "#percLanes [data-lane='2'] .step-grid", 5).click();
     percStepToggle(page, "percStepAccent", true);
+    await settleSends();
     frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
     assert.equal(frame.payload[0], 2,
       "P3 step edits must target percussion lane 2");
@@ -3516,6 +3765,7 @@ test("P1 to P4 share one Percussion step inspector bound to the unified selectio
       stepButton(page, `#percLanes [data-lane='${lane}'] .step-grid`, 1)
         .click();
       percStepToggle(page, "percStepGate", true);
+      await settleSends();
       frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
       assert.equal(frame.payload[0], lane,
         `lane slot ${slot} edits must target wire lane ${lane}`);
@@ -3574,6 +3824,7 @@ test("Percussion step inspector exposes every flag and value with existing range
     stepButton(page, "#percLanes [data-lane='0'] .step-grid", 2).click();
     percStepToggle(page, "percStepGate", true);
     percStepToggle(page, "percStepAccent", true);
+    await settleSends();
     assert.equal(framesOf(page, page.Core.OP.PERCUSSION_NOTE_ON).length,
       noteOnsBefore,
       "Gate and Accent must stay one-shot step flags, never live triggers");
@@ -3642,6 +3893,7 @@ test("Percussion clear step clears only the selected step and lane", async () =>
     stepButton(page, "#percLanes [data-lane='0'] .step-grid", 4).click();
     percStepToggle(page, "percStepGate", true);
     page.document.getElementById("percStepClear").click();
+    await settleSends();
     assert.deepEqual(percStepBytesOf(page), [0, 100, 64, 64, 64, 64],
       "clearing a step must drop its flags while keeping the stored values");
     assert.equal(page.document.getElementById("percStepGate").checked,
@@ -3707,6 +3959,7 @@ test("T1 and T2 share one Texture step inspector bound to the unified selection"
     page.document.getElementById("texStepBurstFlag").checked = true;
     page.document.getElementById("texStepBurstFlag")
       .dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     frame = lastFrameOf(page, page.Core.OP.SET_TEXTURE_STEPS);
     assert.equal(frame.payload[0], 0,
       "T1 step edits must target texture lane 0");
@@ -3817,6 +4070,7 @@ test("Texture step inspector exposes every flag and value with existing ranges",
     texStepToggle(page, "texStepGate", true);
     texStepToggle(page, "texStepBurstFlag", true);
     texStepToggle(page, "texStepHold", true);
+    await settleSends();
     assert.equal(texStepBytesOf(page)[0],
       page.Core.TEXTURE_STEP.GATE | page.Core.TEXTURE_STEP.BURST |
       page.Core.TEXTURE_STEP.FILTER | page.Core.TEXTURE_STEP.HOLD,
@@ -3864,6 +4118,7 @@ test("Texture clear step clears only the selected step and keeps its values", as
     assert.equal(texStepBytesOf(page)[0], page.Core.TEXTURE_STEP.HOLD,
       "an S&H step must encode the S&H flag");
     page.document.getElementById("texStepClear").click();
+    await settleSends();
     assert.deepEqual(texStepBytesOf(page), [0, 100, 64, 48, 14, 64],
       "clearing a step must drop its flags while keeping the stored values");
     assert.equal(stepButton(page, "#texLane1Steps", 4)
@@ -4032,11 +4287,13 @@ test("Delay processor keeps Time, Taps, Mode, Feedback, Damping and Movement", a
       value: 200,
     });
     setValue(page, taps, "2");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_TAPS), {
       param: page.Core.PARAM.DELAY_TAPS,
       value: 2,
     });
     setValue(page, mode, "1");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_MODE), {
       param: page.Core.PARAM.DELAY_MODE,
       value: 1,
@@ -4209,12 +4466,14 @@ test("Eight modulation routes form scannable rows with signed amounts", async ()
         value: Math.round((50 * 32767) / 100),
       }, "positive amounts must keep the signed Q15 conversion");
     setValue(page, page.document.getElementById("modSource0"), "1");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_SOURCE)), {
         param: page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_SOURCE),
         value: 1,
       });
     setValue(page, page.document.getElementById("modDest0"), "7");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_DEST)), {
         param: page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_DEST),
@@ -4223,6 +4482,7 @@ test("Eight modulation routes form scannable rows with signed amounts", async ()
     const bipolar = page.document.getElementById("modBipolar0");
     bipolar.checked = true;
     bipolar.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_BIPOLAR)), {
         param: page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_BIPOLAR),
@@ -4318,41 +4578,48 @@ test("Modulation sources retain every setting inside collapsible groups", async 
     assert.equal(page.document.getElementById("modShSeed0").value, "4242");
     assert.equal(page.document.getElementById("modCcNumber0").value, "21");
     setValue(page, page.document.getElementById("modLfoRate0"), "240");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_RATE)), {
         param: page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_RATE),
         value: 240,
       });
     setValue(page, page.document.getElementById("modLfoShape0"), "4");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_SHAPE)), {
         param: page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_SHAPE),
         value: 4,
       });
     setValue(page, page.document.getElementById("modLfoPhase0"), "90");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_PHASE)), {
         param: page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_PHASE),
         value: 90,
       });
     setValue(page, page.document.getElementById("modWalkRate0"), "60");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.modWalkParam(0, page.Core.PARAM.MOD_WALK_RATE)), {
         param: page.Core.modWalkParam(0, page.Core.PARAM.MOD_WALK_RATE),
         value: 60,
       });
     setValue(page, page.document.getElementById("modWalkSeed0"), "999");
+    await settleSends();
     assert.deepEqual(
       lastParam(page, page.Core.modWalkParam(0, page.Core.PARAM.MOD_WALK_SEED)), {
         param: page.Core.modWalkParam(0, page.Core.PARAM.MOD_WALK_SEED),
         value: 999,
       });
     setValue(page, page.document.getElementById("modShSeed0"), "777");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.modShParam(0)), {
       param: page.Core.modShParam(0),
       value: 777,
     });
     setValue(page, page.document.getElementById("modCcNumber0"), "74");
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.modCcParam(0)), {
       param: page.Core.modCcParam(0),
       value: 74,
@@ -4987,12 +5254,14 @@ test("Diagnostic Tone, Refresh State and the severity-aware log live in Diagnost
       "STATE must remain authoritative for the tone toggle");
     tone.checked = false;
     tone.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await settleSends();
     assert.deepEqual(lastParam(page, page.Core.PARAM.TONE_ENABLE), {
       param: page.Core.PARAM.TONE_ENABLE,
       value: 0,
     });
     const stateRequestsBefore = framesOf(page, page.Core.OP.GET_STATE).length;
     page.document.getElementById("requestState").click();
+    await settleSends();
     assert.equal(framesOf(page, page.Core.OP.GET_STATE).length,
       stateRequestsBefore + 1,
       "Refresh state must send the existing GET_STATE operation");
