@@ -14,3 +14,4 @@ Durable decisions for the Perform-first browser UI redesign
 - [2026-11-20 — Texture Step Inspector](2026-11-20-texture-step-inspector.md)
 - [2026-11-20 — Percussion Step Inspector](2026-11-20-percussion-step-inspector.md)
 - [2026-11-20 — FX and modulation workspace](2026-11-20-fx-and-modulation-workspace.md)
+- [2026-11-20 — Scenes workspace with factory browser and archive](2026-11-20-scenes-workspace.md)

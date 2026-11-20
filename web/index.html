@@ -278,6 +278,27 @@ details.mod-source-group[open] > summary {
 .lane-danger button.armed {
   outline: 2px solid var(--bad); outline-offset: 1px;
 }
+.slot-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px; margin-bottom: 10px;
+}
+.slot-grid .slot-cell {
+  display: flex; justify-content: space-between; gap: 8px;
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; font-size: 12px; background: #0d1114;
+}
+.slot-grid .slot-cell .slot-cell-name { color: #cbd3d9; font-weight: 650; }
+.slot-grid .slot-cell .slot-cell-state { color: var(--muted); }
+.slot-grid .slot-cell[data-occupied="true"] {
+  border-color: #4d7d68; background: #17251f;
+}
+.slot-grid .slot-cell[data-occupied="true"] .slot-cell-state {
+  color: var(--good); font-weight: 650;
+}
+input[type="search"] {
+  padding: 8px; background: #0d1114; border: 1px solid var(--line);
+  border-radius: 8px; color: var(--text);
+}
 @media (max-width: 860px) {
   .grid { grid-template-columns: 1fr; }
   .brand h1 { font-size: 34px; }
@@ -322,24 +343,44 @@ details.mod-source-group[open] > summary {
 
       <div class="control">
         <div class="control-head">
-          <label>Volatile scene</label>
-          <output id="sceneStatus">No scene saved</output>
+          <label>Factory browser</label>
+          <output id="factoryStatus">Read-only</output>
         </div>
         <div class="inline">
-          <button id="sceneSave" type="button" disabled>Save scene</button>
-          <button id="sceneRecall" type="button" disabled>Recall scene</button>
+          <label class="toggle">Search
+            <input id="factorySearch" type="search" placeholder="Search scenes" autocomplete="off">
+          </label>
+          <output id="factorySearchOut">54 scenes</output>
         </div>
         <div class="inline">
-          <button id="sceneDownload" type="button" disabled>Download JSON</button>
-          <button id="sceneImport" type="button" disabled>Import JSON</button>
-          <input id="sceneFile" type="file" accept=".json,application/json" hidden>
+          <label class="toggle">Scene
+            <select id="factoryScene" disabled></select>
+          </label>
+          <button id="factoryLoad" type="button" disabled>Load factory scene</button>
         </div>
+        <p class="hint">54 read-only factory scenes. Selecting never loads; Load applies the selected scene.</p>
+        <details class="advanced">
+          <summary>Factory scene details</summary>
+          <p class="hint">The catalog is grouped as Original, Ambient / Drone, IDM and Dub. Search filters by name without reordering scenes or changing their stable IDs, so a result always loads the scene it names. Factory scenes can be auditioned or copied into a user slot; the original is never modified.</p>
+        </details>
         <div class="control-head" style="margin-top:10px">
-          <label>User scenes</label>
-          <output id="slotStatus">No user scenes saved</output>
+          <label>Copy to slot</label>
+          <output id="factoryCopyPlan">Copy scene to user slot</output>
         </div>
         <div class="inline">
-          <label>Slot
+          <button id="factoryCopy" type="button" disabled>Copy to slot</button>
+        </div>
+        <p class="hint">The plan names the selected factory scene and its destination user slot before anything is copied.</p>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>User slots</label>
+          <output id="slotStatus">No slot operation yet</output>
+        </div>
+        <div id="slotGrid" class="slot-grid" aria-label="User slot occupancy"></div>
+        <div class="inline">
+          <label class="toggle">User slot
             <select id="sceneSlot" disabled>
               <option value="0">1</option>
               <option value="1">2</option>
@@ -354,21 +395,55 @@ details.mod-source-group[open] > summary {
           <button id="sceneSlotSave" type="button" disabled>Save slot</button>
           <button id="sceneSlotLoad" type="button" disabled>Load slot</button>
         </div>
-        <div class="control-head" style="margin-top:10px">
-          <label>Factory scenes</label>
-          <output id="factoryStatus">Read-only</output>
+        <p class="hint">Eight complete scenes persist in flash. Occupied state comes from the device slot mask.</p>
+        <details class="advanced">
+          <summary>User slot details</summary>
+          <p class="hint">Save slot stores the live scene into the selected flash slot. Load slot validates the stored scene completely before the sound changes, so a corrupted or rejected slot leaves the live scene untouched. MIDI Program Change 0-7 loads slots 1-8. An empty slot cannot be loaded.</p>
+        </details>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Volatile scene</label>
+          <output id="sceneStatus">No scene saved</output>
         </div>
         <div class="inline">
-          <label>Scene
-            <select id="factoryScene" disabled></select>
-          </label>
-          <button id="factoryLoad" type="button" disabled>Load factory</button>
-          <button id="factoryCopy" type="button" disabled>Copy to slot</button>
+          <button id="sceneSave" type="button" disabled>Save scene</button>
+          <button id="sceneRecall" type="button" disabled>Recall scene</button>
+        </div>
+        <p class="hint">The volatile scene lives in RAM only — separate from flash user slots and read-only factory scenes.</p>
+        <details class="advanced">
+          <summary>Volatile scene details</summary>
+          <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound; a failed or empty recall leaves the live scene untouched.</p>
+        </details>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Scene archive</label>
+          <output id="archiveStatus">No archive activity</output>
+        </div>
+        <div class="inline">
+          <button id="sceneDownload" type="button" disabled>Download JSON</button>
+          <button id="sceneImport" type="button" disabled>Import JSON</button>
+          <input id="sceneFile" type="file" accept=".json,application/json" hidden>
+        </div>
+        <p class="hint">Download exports the live scene as versioned JSON. Import validates an archive end to end before one atomic recall.</p>
+        <details class="advanced">
+          <summary>Archive and transfer details</summary>
+          <p class="hint">Exports carry the scene schema version, and Import rejects JSON that does not match it. The import transfers the re-encoded scene in ordered chunks with an end-to-end checksum; the device commits only after every chunk validates. Length, order or checksum failures abort the transfer, and an interrupted or corrupted transfer leaves the live scene unchanged. Losing the connection mid-transfer aborts it safely; reconnecting restores normal operation without replaying the aborted import.</p>
+        </details>
+      </div>
+
+      <div class="control">
+        <div class="control-head">
+          <label>Startup</label>
+          <output id="startupStatus">Power-on restore</output>
         </div>
         <div class="inline">
           <label class="toggle"><input id="autostart" type="checkbox" checked disabled> Resume last scene on power-on</label>
         </div>
-          <p class="hint">Save captures the complete live patch in RAM: voices, harmony, all four variations, texture, percussion, FX, modulation, macros, quality and seed policy. Recall validates the whole snapshot before changing the sound. Save slot and Load slot keep eight complete scenes in flash; MIDI Program Change 0-7 loads slots 1-8. 54 read-only factory scenes can be auditioned or copied into any user slot without changing the original. The autosaved working state restores on power-on, and Resume last scene controls whether it starts playing again. Download exports the complete scene as versioned JSON; Import validates a JSON archive end to end before one atomic recall. Interrupted or corrupted transfers leave the live scene unchanged.</p>
+        <p class="hint">DRIFT restores the autosaved working state on power-on; this setting controls whether it starts playing again. The choice persists on the device.</p>
       </div>
 
       <div class="control">
@@ -5409,11 +5484,17 @@ details.mod-source-group[open] > summary {
     sceneSlotSave: document.getElementById("sceneSlotSave"),
     sceneSlotLoad: document.getElementById("sceneSlotLoad"),
     slotStatus: document.getElementById("slotStatus"),
+    slotGrid: document.getElementById("slotGrid"),
     factoryScene: document.getElementById("factoryScene"),
     factoryLoad: document.getElementById("factoryLoad"),
     factoryCopy: document.getElementById("factoryCopy"),
     factoryStatus: document.getElementById("factoryStatus"),
+    factorySearch: document.getElementById("factorySearch"),
+    factorySearchOut: document.getElementById("factorySearchOut"),
+    factoryCopyPlan: document.getElementById("factoryCopyPlan"),
+    archiveStatus: document.getElementById("archiveStatus"),
     autostart: document.getElementById("autostart"),
+    startupStatus: document.getElementById("startupStatus"),
     macroStatus: document.getElementById("macroStatus"),
     variationStatus: document.getElementById("variationStatus"),
     variationButtons: document.getElementById("variationButtons"),
@@ -5622,7 +5703,8 @@ details.mod-source-group[open] > summary {
         "sound-harmonic", "sound-texture", "sound-percussion",
       ],
       fx: ["delayActivity", "reverbActivity", "modActivity"],
-      scenes: ["sceneStatus"],
+      scenes: ["factoryStatus", "slotStatus", "sceneStatus", "archiveStatus",
+        "autostart"],
       diagnostics: ["tone", "requestState", "log", "diag"],
     };
     const diagnosticsHint = ui.diag.nextElementSibling;
@@ -6352,7 +6434,66 @@ details.mod-source-group[open] > summary {
   }
   buildFactorySceneOptions();
 
+  function applyFactorySearch() {
+    const query = ui.factorySearch.value.trim().toLowerCase();
+    let visible = 0;
+    for (const group of ui.factoryScene.querySelectorAll("optgroup")) {
+      let groupVisible = 0;
+      for (const option of group.querySelectorAll("option")) {
+        const match = !query ||
+          option.textContent.toLowerCase().includes(query);
+        option.hidden = !match;
+        if (match) {
+          groupVisible += 1;
+          visible += 1;
+        }
+      }
+      group.hidden = groupVisible === 0;
+    }
+    ui.factorySearchOut.textContent = query
+      ? `${visible} of ${Core.FACTORY_SCENES.length} scenes`
+      : `${Core.FACTORY_SCENES.length} scenes`;
+  }
+
+  ui.factorySearch.addEventListener("input", applyFactorySearch);
+  applyFactorySearch();
+
   let sceneSlotMask = 0;
+  const slotCells = [];
+
+  function buildSlotOverview() {
+    slotCells.length = 0;
+    ui.slotGrid.replaceChildren();
+    for (let slot = 0; slot < Core.SCENE_SLOT_COUNT; slot += 1) {
+      const cell = document.createElement("div");
+      cell.className = "slot-cell";
+      cell.dataset.slot = String(slot);
+      cell.dataset.occupied = "false";
+      const name = document.createElement("span");
+      name.className = "slot-cell-name";
+      name.textContent = `Slot ${slot + 1}`;
+      const state = document.createElement("span");
+      state.className = "slot-cell-state";
+      state.textContent = "empty";
+      cell.append(name, state);
+      ui.slotGrid.append(cell);
+      slotCells.push(cell);
+    }
+  }
+  buildSlotOverview();
+
+  function updateFactoryCopyPlan() {
+    const factory = Math.max(0, Math.min(Core.FACTORY_SCENES.length - 1,
+      Math.round(Number(ui.factoryScene.value) || 0)));
+    const name = Core.FACTORY_SCENES[factory] || "Factory scene";
+    const slot = Math.max(0, Math.min(Core.SCENE_SLOT_COUNT - 1,
+      Math.round(Number(ui.sceneSlot.value) || 0)));
+    ui.factoryCopyPlan.textContent = `Copy "${name}" → user slot ${slot + 1}`;
+  }
+
+  ui.factoryScene.addEventListener("change", updateFactoryCopyPlan);
+  ui.sceneSlot.addEventListener("change", updateFactoryCopyPlan);
+  updateFactoryCopyPlan();
 
   function buildPerformScenePicker() {
     const source = ui.performSceneSource.value;
@@ -6952,20 +7093,19 @@ details.mod-source-group[open] > summary {
 
   function renderSlotMask(mask) {
     sceneSlotMask = mask >>> 0;
-    const saved = [];
     const options = ui.sceneSlot.options;
     for (let index = 0; index < Core.SCENE_SLOT_COUNT; index += 1) {
       const present = (mask & (1 << index)) !== 0;
       if (options[index]) {
         options[index].textContent = present ? `${index + 1} *` : `${index + 1}`;
       }
-      if (present) {
-        saved.push(index + 1);
+      const cell = slotCells[index];
+      if (cell) {
+        cell.dataset.occupied = String(present);
+        cell.querySelector(".slot-cell-state").textContent =
+          present ? "saved" : "empty";
       }
     }
-    ui.slotStatus.textContent = saved.length
-      ? `Saved: ${saved.join(", ")}`
-      : "No user scenes saved";
     if (ui.performSceneSource.value === "user") {
       buildPerformScenePicker();
     }
@@ -8382,6 +8522,9 @@ details.mod-source-group[open] > summary {
     ui.levelOut.textContent = `${Core.levelPercent(state.level)}%`;
     ui.tone.checked = Boolean(state.flags & Core.FLAGS.TONE);
     ui.autostart.checked = Boolean(state.flags & Core.FLAGS.AUTOSTART);
+    ui.startupStatus.textContent = ui.autostart.checked
+      ? "Resumes playing on power-on"
+      : "Restores without playing";
     ui.play.classList.toggle("active", Boolean(state.flags & Core.FLAGS.PLAYING));
     ui.stop.classList.toggle("active", !(state.flags & Core.FLAGS.PLAYING));
 
@@ -8839,15 +8982,15 @@ details.mod-source-group[open] > summary {
             ? "Scene recall requested"
             : "No saved scene or recall rejected";
         } else if (ack.opcode === Core.OP.GET_SCENE) {
-          ui.sceneStatus.textContent = ack.result === 0
+          ui.archiveStatus.textContent = ack.result === 0
             ? "Scene export requested"
             : "Scene export rejected";
         } else if (ack.opcode === Core.OP.SCENE_COMMIT) {
-          ui.sceneStatus.textContent = ack.result === 0
+          ui.archiveStatus.textContent = ack.result === 0
             ? "Scene imported and recalled"
             : `Scene import rejected: ${Core.sceneAckError(ack).message}`;
         } else if (ack.opcode === Core.OP.SCENE_ABORT) {
-          ui.sceneStatus.textContent = "Scene transfer cancelled";
+          ui.archiveStatus.textContent = "Scene transfer cancelled";
         }
         if (ack.result !== 0) {
           const slotAck = ack.opcode === Core.OP.SCENE_SLOT_SAVE ||
@@ -9314,10 +9457,10 @@ details.mod-source-group[open] > summary {
   });
   ui.sceneDownload.addEventListener("click", async () => {
     if (!client || !transport) {
-      ui.sceneStatus.textContent = "Connect DRIFT before downloading";
+      ui.archiveStatus.textContent = "Connect DRIFT before downloading";
       return;
     }
-    ui.sceneStatus.textContent = "Capturing scene";
+    ui.archiveStatus.textContent = "Capturing scene";
     try {
       const bytes = await client.downloadScene();
       const scene = Core.decodeSceneBinary(bytes);
@@ -9332,11 +9475,11 @@ details.mod-source-group[open] > summary {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      ui.sceneStatus.textContent =
+      ui.archiveStatus.textContent =
         `Downloaded ${bytes.length}-byte scene (schema 1)`;
       log("Scene exported as JSON", "good");
     } catch (error) {
-      ui.sceneStatus.textContent = `Download failed: ${error.message}`;
+      ui.archiveStatus.textContent = `Download failed: ${error.message}`;
       log(`Scene download failed: ${error.message}`, "bad");
     }
   });
@@ -9436,7 +9579,7 @@ details.mod-source-group[open] > summary {
       return;
     }
     if (!client || !transport) {
-      ui.sceneStatus.textContent = "Connect DRIFT before importing";
+      ui.archiveStatus.textContent = "Connect DRIFT before importing";
       return;
     }
     try {
@@ -9452,12 +9595,12 @@ details.mod-source-group[open] > summary {
         throw new Error(invalid);
       }
       const bytes = Core.encodeSceneJson(scene);
-      ui.sceneStatus.textContent = `Importing ${bytes.length}-byte scene`;
+      ui.archiveStatus.textContent = `Importing ${bytes.length}-byte scene`;
       await client.uploadScene(bytes);
-      ui.sceneStatus.textContent = "Scene imported and recalled";
+      ui.archiveStatus.textContent = "Scene imported and recalled";
       log("Scene imported from JSON", "good");
     } catch (error) {
-      ui.sceneStatus.textContent = `Import failed: ${error.message}`;
+      ui.archiveStatus.textContent = `Import failed: ${error.message}`;
       log(`Scene import failed: ${error.message}`, "bad");
     }
   });

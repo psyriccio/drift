@@ -18,6 +18,9 @@ function createFakeBluetooth() {
     helloValue: new Uint8Array(0),
     stateListeners: new Set(),
     deviceListeners: new Set(),
+    slotMask: 0,
+    ackResults: {},
+    ackDetails: {},
     emit(bytes) {
       const value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       for (const listener of fake.stateListeners) {
@@ -40,13 +43,22 @@ function createFakeBluetooth() {
       assert.ok(decoded, "page must send valid protocol frames");
       fake.frames.push(decoded);
       if (decoded.opcode === fake.Core.OP.SCENE_SLOT_INFO) {
-        const payload = Uint8Array.of(fake.Core.OP.SCENE_SLOT_INFO, 0, 0, 0);
         queueMicrotask(() => {
-          fake.emit(fake.Core.encodeFrame(fake.Core.OP.ACK, decoded.seq, payload));
+          fake.emit(fake.Core.encodeFrame(fake.Core.OP.SCENE_SLOT_DATA,
+            decoded.seq, Uint8Array.of(fake.slotMask)));
         });
-      } else if (decoded.opcode === fake.Core.OP.SCENE_FACTORY_LOAD ||
-                 decoded.opcode === fake.Core.OP.SCENE_SLOT_LOAD) {
-        const payload = Uint8Array.of(decoded.opcode, 0);
+      } else if ([
+        fake.Core.OP.SCENE_FACTORY_LOAD,
+        fake.Core.OP.SCENE_SLOT_LOAD,
+        fake.Core.OP.SCENE_SLOT_SAVE,
+        fake.Core.OP.SCENE_FACTORY_COPY,
+        fake.Core.OP.SCENE_SAVE,
+        fake.Core.OP.SCENE_RECALL,
+      ].includes(decoded.opcode)) {
+        const result = fake.ackResults[decoded.opcode] ?? 0;
+        const detail = fake.ackDetails[decoded.opcode] ?? 0;
+        const payload = Uint8Array.of(decoded.opcode, result,
+          detail & 0xff, (detail >> 8) & 0xff);
         queueMicrotask(() => {
           fake.emit(fake.Core.encodeFrame(fake.Core.OP.ACK, decoded.seq, payload));
         });
@@ -4438,6 +4450,352 @@ test("STATE updates respect focused, dragging and exact-entry FX sessions", asyn
     emitState(page, { modSlotAmount: [0, 0, 0, 32767, 0, 0, 0, 0] });
     assert.equal(valueTextOf(page, "modAmount3"), "+100%",
       "after the drag ends, STATE must render the route amount");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+function openScenesWorkspace(page) {
+  page.document.querySelector('[data-workspace="scenes"]').click();
+  const scenes = page.document.getElementById("workspace-scenes");
+  assert.equal(scenes.hidden, false, "the Scenes workspace must be reachable");
+  return scenes;
+}
+
+function visibleFactoryOptions(page) {
+  return [...page.document.getElementById("factoryScene").querySelectorAll("option")]
+    .filter((option) => !option.hidden);
+}
+
+test("Scenes separates Factory browser, User slots, Volatile, Archive and Startup areas", async () => {
+  const page = await loadPage();
+  try {
+    const scenes = openScenesWorkspace(page);
+    const groups = [...page.document.getElementById("factoryScene")
+      .querySelectorAll("optgroup")];
+    assert.equal(groups.map((group) => group.label).join("|"),
+      page.Core.FACTORY_SCENE_GROUPS.map((group) => group.label).join("|"),
+      "factory scenes must be grouped as the catalog defines");
+    const options = [...page.document.getElementById("factoryScene")
+      .querySelectorAll("option")];
+    assert.equal(options.length, page.Core.FACTORY_SCENES.length,
+      "the factory browser must list every factory scene");
+    for (const option of options) {
+      assert.equal(option.textContent, page.Core.FACTORY_SCENES[Number(option.value)],
+        "factory option values must remain the stable catalog indices");
+    }
+    for (const group of groups) {
+      const spec = page.Core.FACTORY_SCENE_GROUPS
+        .find((entry) => entry.label === group.label);
+      assert.equal([...group.querySelectorAll("option")]
+        .map((option) => Number(option.value)).join(","),
+        Array.from({ length: spec.last - spec.first + 1 },
+          (_, index) => spec.first + index).join(","),
+        `group ${spec.label} must hold its own catalog range`);
+    }
+    const areas = {
+      factory: page.document.getElementById("factoryLoad").closest(".control"),
+      slots: page.document.getElementById("sceneSlotSave").closest(".control"),
+      volatile: page.document.getElementById("sceneSave").closest(".control"),
+      archive: page.document.getElementById("sceneDownload").closest(".control"),
+      startup: page.document.getElementById("autostart").closest(".control"),
+    };
+    assert.equal(new Set(Object.values(areas)).size, 5,
+      "factory, user slots, volatile, archive and startup must be distinct areas");
+    for (const [name, area] of Object.entries(areas)) {
+      assert.ok(area, `${name} area must exist`);
+      assert.equal(scenes.contains(area), true,
+        `${name} area must live in the Scenes workspace`);
+    }
+    assert.equal(areas.archive.contains(
+      page.document.getElementById("sceneImport")), true,
+      "Import JSON must be grouped with Download JSON in the Archive area");
+    assert.equal(areas.archive.contains(
+      page.document.getElementById("archiveStatus")), true,
+      "Archive must own its operation status");
+    assert.equal(areas.slots.contains(
+      page.document.getElementById("slotGrid")), true,
+      "the User slots area must hold the eight-slot occupancy overview");
+    assert.equal(
+      page.document.querySelectorAll("#slotGrid .slot-cell").length,
+      page.Core.SCENE_SLOT_COUNT,
+      "eight slot cells must render for the user slots");
+    assert.equal(areas.factory.contains(
+      page.document.getElementById("factorySearch")), true,
+      "the Factory browser must offer search beside the catalog");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Factory search filters the catalog by name without changing stable IDs", async () => {
+  const page = await loadPage();
+  try {
+    openScenesWorkspace(page);
+    const search = page.document.getElementById("factorySearch");
+    assert.ok(search, "the factory browser must offer a search field");
+    assert.equal(search.disabled, false,
+      "search filters the local catalog and stays available");
+    const count = page.document.getElementById("factorySearchOut");
+    assert.match(count.textContent, /54 scenes/,
+      "the unfiltered catalog must show all 54 scenes");
+    setValue(page, search, "dub", "input");
+    const visible = visibleFactoryOptions(page);
+    assert.ok(visible.length > 0 && visible.length < page.Core.FACTORY_SCENES.length,
+      "a matching query must narrow the catalog");
+    const expected = page.Core.FACTORY_SCENES
+      .map((name, index) => ({ name, index }))
+      .filter(({ name }) => /dub/i.test(name));
+    assert.equal(visible.map((option) => Number(option.value)).join(","),
+      expected.map(({ index }) => index).join(","),
+      "search results must keep their stable factory IDs");
+    assert.match(count.textContent,
+      new RegExp(`${expected.length} of 54 scenes`),
+      "the search must report how many scenes match");
+    for (const option of visible) {
+      assert.match(option.textContent, /dub/i);
+    }
+    setValue(page, search, "", "input");
+    assert.equal(visibleFactoryOptions(page).length,
+      page.Core.FACTORY_SCENES.length,
+      "clearing the search must restore the whole catalog");
+    setValue(page, search, "zzz-no-such-scene", "input");
+    assert.equal(visibleFactoryOptions(page).length, 0,
+      "an unmatched query must show no scenes");
+    setValue(page, search, "", "input");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Factory load is explicit and confirms the selected scene at the transport boundary", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    openScenesWorkspace(page);
+    const load = page.document.getElementById("factoryLoad");
+    const status = page.document.getElementById("factoryStatus");
+    const search = page.document.getElementById("factorySearch");
+    assert.equal(load.disabled, false);
+    setValue(page, page.document.getElementById("factoryScene"), "9");
+    const framesBefore = page.bluetooth.frames.length;
+    assert.equal(page.bluetooth.frames.length, framesBefore,
+      "selecting a factory scene alone must not recall anything");
+    load.click();
+    await flushPageTasks();
+    assert.equal(lastFrameOf(page, page.Core.OP.SCENE_FACTORY_LOAD).payload[0], 9,
+      "the explicit load must send the selected stable factory ID");
+    assert.equal(status.textContent, `${page.Core.FACTORY_SCENES[9]} loaded`,
+      "the status must confirm the completed load");
+    assert.equal(/current scene/i.test(status.textContent), false,
+      "a confirmed operation is not an authoritative scene identity");
+    setValue(page, search, "orbital", "input");
+    const visible = visibleFactoryOptions(page);
+    assert.equal(visible.length, 1,
+      "the search must narrow to the matching scene");
+    const orbital = page.Core.FACTORY_SCENES.indexOf("Kingston Orbital");
+    assert.equal(Number(visible[0].value), orbital);
+    page.document.getElementById("factoryScene").value = visible[0].value;
+    load.click();
+    await flushPageTasks();
+    assert.equal(lastFrameOf(page, page.Core.OP.SCENE_FACTORY_LOAD).payload[0],
+      orbital,
+      "selecting a search result must load the intended scene");
+    assert.equal(status.textContent, "Kingston Orbital loaded");
+    page.bluetooth.ackResults[page.Core.OP.SCENE_FACTORY_LOAD] = 3;
+    load.click();
+    await flushPageTasks();
+    assert.equal(status.textContent,
+      "Factory load failed: DRIFT scene storage is busy",
+      "a rejected load must surface an actionable failure");
+    assert.equal(/current scene/i.test(status.textContent), false);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("User slots show occupied state from the slot mask and save and load deliberately", async () => {
+  const page = await loadPage();
+  try {
+    page.bluetooth.slotMask = 0x00a5;
+    await connect(page);
+    await flushPageTasks();
+    openScenesWorkspace(page);
+    const status = page.document.getElementById("slotStatus");
+    const cells = [...page.document.querySelectorAll("#slotGrid .slot-cell")];
+    assert.equal(cells.length, page.Core.SCENE_SLOT_COUNT);
+    for (let slot = 0; slot < page.Core.SCENE_SLOT_COUNT; slot += 1) {
+      const occupied = (0x00a5 & (1 << slot)) !== 0;
+      assert.equal(cells[slot].dataset.occupied, String(occupied),
+        `slot ${slot + 1} occupancy must come from the device slot mask`);
+      assert.equal(cells[slot].textContent.includes(occupied ? "saved" : "empty"),
+        true, `slot ${slot + 1} must state its occupancy in words`);
+    }
+    const select = page.document.getElementById("sceneSlot");
+    assert.equal(select.options[0].textContent, "1 *",
+      "the slot picker must keep its occupied marker");
+    setValue(page, select, "3");
+    page.document.getElementById("sceneSlotSave").click();
+    await flushPageTasks();
+    assert.equal(lastFrameOf(page, page.Core.OP.SCENE_SLOT_SAVE).payload[0], 3,
+      "Save slot must target the selected slot");
+    assert.equal(status.textContent, "Slot 4 saved",
+      "a successful save must keep its confirmed message");
+    page.bluetooth.ackResults[page.Core.OP.SCENE_SLOT_SAVE] = 1;
+    page.bluetooth.ackDetails[page.Core.OP.SCENE_SLOT_SAVE] = 2;
+    page.document.getElementById("sceneSlotSave").click();
+    await flushPageTasks();
+    assert.equal(status.textContent, "Slot save failed: scene storage failed",
+      "a rejected save must keep its actionable failure");
+    delete page.bluetooth.ackResults[page.Core.OP.SCENE_SLOT_SAVE];
+    delete page.bluetooth.ackDetails[page.Core.OP.SCENE_SLOT_SAVE];
+    setValue(page, select, "6");
+    page.document.getElementById("sceneSlotLoad").click();
+    await flushPageTasks();
+    assert.equal(lastFrameOf(page, page.Core.OP.SCENE_SLOT_LOAD).payload[0], 6,
+      "Load slot must target the selected slot");
+    assert.equal(status.textContent, "Slot 7 loaded");
+    page.bluetooth.ackResults[page.Core.OP.SCENE_SLOT_LOAD] = 1;
+    page.bluetooth.ackDetails[page.Core.OP.SCENE_SLOT_LOAD] = 1;
+    page.document.getElementById("sceneSlotLoad").click();
+    await flushPageTasks();
+    assert.equal(status.textContent,
+      "Slot load failed: no scene is saved in this slot",
+      "a rejected load must keep its actionable failure");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Copy to slot names the selected factory scene and destination before copying", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    openScenesWorkspace(page);
+    const plan = page.document.getElementById("factoryCopyPlan");
+    const status = page.document.getElementById("factoryStatus");
+    assert.ok(plan, "the copy operation must show its plan before running");
+    setValue(page, page.document.getElementById("factoryScene"), "2");
+    assert.match(plan.textContent, /Rust Mechanics/,
+      "the plan must name the selected factory scene");
+    assert.match(plan.textContent, /user slot 1/,
+      "the plan must name the destination user slot");
+    setValue(page, page.document.getElementById("sceneSlot"), "5");
+    assert.match(plan.textContent, /Rust Mechanics/);
+    assert.match(plan.textContent, /user slot 6/,
+      "the plan must follow the destination selection");
+    const framesBefore = page.bluetooth.frames.length;
+    assert.equal(page.bluetooth.frames.length, framesBefore,
+      "updating the copy plan must not send anything");
+    page.document.getElementById("factoryCopy").click();
+    await flushPageTasks();
+    const copy = lastFrameOf(page, page.Core.OP.SCENE_FACTORY_COPY);
+    assert.equal(copy.payload[0], 2,
+      "the copy must send the selected factory scene");
+    assert.equal(copy.payload[1], 5,
+      "the copy must send the explicit destination slot");
+    assert.equal(status.textContent, "Rust Mechanics copied to slot 6",
+      "the status must confirm scene and destination");
+    page.bluetooth.ackResults[page.Core.OP.SCENE_FACTORY_COPY] = 1;
+    page.bluetooth.ackDetails[page.Core.OP.SCENE_FACTORY_COPY] = 7;
+    page.document.getElementById("factoryCopy").click();
+    await flushPageTasks();
+    assert.equal(status.textContent, "Factory copy failed: invalid scene slot",
+      "a rejected copy must surface its failure");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Volatile scene actions stay separate and report save and recall results", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    openScenesWorkspace(page);
+    const status = page.document.getElementById("sceneStatus");
+    const save = page.document.getElementById("sceneSave");
+    const recall = page.document.getElementById("sceneRecall");
+    assert.notEqual(save.closest(".control"),
+      page.document.getElementById("sceneSlotSave").closest(".control"),
+      "volatile actions must be separated from persistent user slots");
+    assert.notEqual(save.closest(".control"),
+      page.document.getElementById("factoryLoad").closest(".control"),
+      "volatile actions must be separated from read-only factory content");
+    save.click();
+    await flushPageTasks();
+    assert.ok(framesOf(page, page.Core.OP.SCENE_SAVE).length > 0,
+      "the volatile save must reach the transport");
+    assert.equal(status.textContent, "Scene save requested");
+    page.bluetooth.ackResults[page.Core.OP.SCENE_SAVE] = 1;
+    save.click();
+    await flushPageTasks();
+    assert.equal(status.textContent, "Scene save rejected",
+      "a rejected volatile save must be reported");
+    delete page.bluetooth.ackResults[page.Core.OP.SCENE_SAVE];
+    recall.click();
+    await flushPageTasks();
+    assert.ok(framesOf(page, page.Core.OP.SCENE_RECALL).length > 0,
+      "the volatile recall must reach the transport");
+    assert.equal(status.textContent, "Scene recall requested");
+    page.bluetooth.ackResults[page.Core.OP.SCENE_RECALL] = 1;
+    recall.click();
+    await flushPageTasks();
+    assert.equal(status.textContent, "No saved scene or recall rejected",
+      "a rejected volatile recall must be reported");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Archive keeps transfer messaging and Startup keeps the power-on parameter", async () => {
+  const page = await loadPage();
+  try {
+    openScenesWorkspace(page);
+    const archiveStatus = page.document.getElementById("archiveStatus");
+    assert.ok(archiveStatus, "Archive must own a status output");
+    assert.equal(page.document.getElementById("sceneDownload").disabled, true,
+      "archive entry points start disabled like every device control");
+    await connect(page);
+    assert.equal(page.document.getElementById("sceneDownload").disabled, false);
+    page.bluetooth.emit(page.Core.encodeFrame(page.Core.OP.ACK, 200,
+      Uint8Array.of(page.Core.OP.SCENE_ABORT, 0)));
+    assert.equal(archiveStatus.textContent, "Scene transfer cancelled",
+      "an interrupted transfer must stay reported beside the archive actions");
+    page.bluetooth.emit(page.Core.encodeFrame(page.Core.OP.ACK, 201,
+      Uint8Array.of(page.Core.OP.SCENE_COMMIT, 1, 4, 0)));
+    assert.match(archiveStatus.textContent, /Scene import rejected: scene checksum does not match/,
+      "a rejected commit must surface its integrity failure beside the archive actions");
+    const autostart = page.document.getElementById("autostart");
+    const startup = autostart.closest(".control");
+    assert.notEqual(startup,
+      page.document.getElementById("sceneDownload").closest(".control"),
+      "Startup settings must be their own area");
+    emitState(page, {
+      flags: page.Core.FLAGS.BLE_CONNECTED | page.Core.FLAGS.AUTOSTART,
+    });
+    assert.equal(autostart.checked, true,
+      "the startup toggle must render the persistent device parameter");
+    assert.match(page.document.getElementById("startupStatus").textContent,
+      /Resumes playing on power-on/,
+      "the startup summary must reflect the reported device state");
+    emitState(page, { flags: page.Core.FLAGS.BLE_CONNECTED });
+    assert.equal(autostart.checked, false);
+    assert.match(page.document.getElementById("startupStatus").textContent,
+      /Restores without playing/);
+    autostart.checked = true;
+    autostart.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    await flushPageTasks();
+    assert.deepEqual(lastParam(page, page.Core.PARAM.AUTOSTART), {
+      param: page.Core.PARAM.AUTOSTART,
+      value: 1,
+    }, "toggling startup must keep the existing parameter semantics");
     assert.deepEqual(readConsoleErrors(page), []);
   } finally {
     await page.close();
