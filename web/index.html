@@ -229,6 +229,35 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
 .knob-row .ctl { margin-top: 0; }
 .sound-group .control-head { margin-top: 10px; }
 .sound-group .control-head:first-of-type { margin-top: 0; }
+.fx-panel { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 16px; background: #0e1216; }
+details.mod-source-group {
+  margin-top: 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: #0e1216; padding: 8px 12px;
+}
+details.mod-source-group > summary {
+  cursor: pointer; color: #a9b3bb; font-size: 13px; font-weight: 650;
+  text-transform: uppercase; letter-spacing: 0.08em;
+}
+details.mod-source-group[open] > summary {
+  border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 6px;
+}
+.mod-source-row {
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  padding: 8px 0;
+}
+.mod-source-name { min-width: 5.5em; color: #cbd3d9; }
+.mod-live-value {
+  color: var(--accent); font-variant-numeric: tabular-nums; min-width: 3.5em;
+  text-align: right;
+}
+.mod-matrix { margin-top: 12px; }
+.mod-route {
+  display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+  border-top: 1px solid var(--line); padding: 8px 0;
+}
+.mod-route:first-child { border-top: 0; }
+.mod-route .ctl { margin-top: 0; }
+.mod-route-name { min-width: 4.5em; color: #cbd3d9; font-weight: 650; }
 #percVoiceSelector button[aria-pressed="true"] {
   border-color: var(--accent); background: #14262a; color: #d8fff3;
 }
@@ -694,63 +723,81 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         <p class="hint">Percussion steps are one-shot: Gate fires the hit during playback and Accent adds velocity; neither triggers a sound while editing. Velocity and the four offsets shape the selected voice for this step only. To hear the selected voice immediately, use Audition in the Sound workspace. Clear step drops the step's flags while keeping its values.</p>
       </div>
 
-      <div class="control">
+      <div class="control fx-panel" id="fx-delay">
         <div class="control-head">
           <label>Delay</label>
           <output id="delayActivity">idle</output>
         </div>
-        <div class="inline">
-          <label class="toggle">Harmonic send <input id="delayHarmonicSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">Texture send <input id="delayTextureSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">Percussion send <input id="delayPercussionSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
+        <div class="sound-group">
+          <h4>Sends</h4>
+          <div class="knob-row">
+            <div id="delayHarmonicSendHost"></div>
+            <div id="delayTextureSendHost"></div>
+            <div id="delayPercussionSendHost"></div>
+          </div>
         </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Time <input id="delayTime" type="number" min="1" max="279" step="1" value="120" disabled></label>
-          <label class="toggle">Taps
-            <select id="delayTaps" disabled>
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4" selected>4</option>
-            </select>
-          </label>
-          <label class="toggle">Mode
-            <select id="delayMode" disabled>
-              <option value="0" selected>Ping-pong</option>
-              <option value="1">Multi-tap</option>
-            </select>
-          </label>
+        <div class="sound-group">
+          <h4>Time &amp; repeats</h4>
+          <div class="knob-row">
+            <div id="delayTimeHost"></div>
+            <div id="delayFeedbackHost"></div>
+            <div id="delayDampingHost"></div>
+            <div id="delayWetHost"></div>
+          </div>
+          <div class="inline" style="margin-top:8px">
+            <label class="toggle">Taps
+              <select id="delayTaps" disabled>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4" selected>4</option>
+              </select>
+            </label>
+            <label class="toggle">Mode
+              <select id="delayMode" disabled>
+                <option value="0" selected>Ping-pong</option>
+                <option value="1">Multi-tap</option>
+              </select>
+            </label>
+          </div>
         </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Feedback <input id="delayFeedback" type="number" min="0" max="100" step="1" value="46" disabled></label>
-          <label class="toggle">Damping <input id="delayDamping" type="number" min="0" max="100" step="1" value="37" disabled></label>
-          <label class="toggle">Wet mix <input id="delayWet" type="number" min="0" max="100" step="1" value="31" disabled></label>
-        </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Mod depth <input id="delayModDepth" type="number" min="0" max="20" step="1" value="2" disabled></label>
-          <label class="toggle">Mod rate <input id="delayModRate" type="number" min="0" max="5000" step="10" value="120" disabled></label>
+        <div class="sound-group">
+          <h4>Movement</h4>
+          <div class="knob-row">
+            <div id="delayModDepthHost"></div>
+            <div id="delayModRateHost"></div>
+          </div>
         </div>
         <p class="hint">Each layer feeds one shared stereo delay independently. Texture FX send and Percussion voice FX send also route their layers here; the send controls mirror those levels. Ping-pong alternates repeats left and right, while Multi-tap spreads up to four filtered repeats across a stereo field. Time and feedback changes glide through interpolated reads.</p>
       </div>
 
-      <div class="control">
+      <div class="control fx-panel" id="fx-reverb">
         <div class="control-head">
           <label>Reverb</label>
           <output id="reverbActivity">idle</output>
         </div>
-        <div class="inline">
-          <label class="toggle">Harmonic send <input id="reverbHarmonicSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">Texture send <input id="reverbTextureSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
-          <label class="toggle">Percussion send <input id="reverbPercussionSend" type="number" min="0" max="100" step="1" value="0" disabled></label>
+        <div class="sound-group">
+          <h4>Sends</h4>
+          <div class="knob-row">
+            <div id="reverbHarmonicSendHost"></div>
+            <div id="reverbTextureSendHost"></div>
+            <div id="reverbPercussionSendHost"></div>
+          </div>
         </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Size <input id="reverbSize" type="number" min="0" max="100" step="1" value="60" disabled></label>
-          <label class="toggle">Damping <input id="reverbDamping" type="number" min="0" max="100" step="1" value="43" disabled></label>
-          <label class="toggle">Wet mix <input id="reverbWet" type="number" min="0" max="100" step="1" value="37" disabled></label>
+        <div class="sound-group">
+          <h4>Space</h4>
+          <div class="knob-row">
+            <div id="reverbSizeHost"></div>
+            <div id="reverbDampingHost"></div>
+            <div id="reverbWetHost"></div>
+          </div>
         </div>
-        <div class="inline" style="margin-top:8px">
-          <label class="toggle">Mod depth <input id="reverbModDepth" type="number" min="0" max="10" step="1" value="3" disabled></label>
-          <label class="toggle">Mod rate <input id="reverbModRate" type="number" min="0" max="1000" step="10" value="80" disabled></label>
+        <div class="sound-group">
+          <h4>Movement</h4>
+          <div class="knob-row">
+            <div id="reverbModDepthHost"></div>
+            <div id="reverbModRateHost"></div>
+          </div>
         </div>
         <p class="hint">A four-line half-rate feedback network turns the mono send sum into a long, modulated stereo tail. Size sets the feedback and decay length; damping darkens each pass and modulation moves the lines continuously without clicks.</p>
       </div>
@@ -5086,12 +5133,13 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         neutral !== null && value !== neutral);
     }
 
-    function applyValue(next, send) {
+    function applyValue(next, send, force) {
       const snapped = snapToStep(next, min, max, step);
       const changed = snapped !== value;
       value = snapped;
       render();
-      if (changed && send && typeof options.onInput === "function") {
+      if ((changed || force) && send &&
+          typeof options.onInput === "function") {
         options.onInput(value);
       }
     }
@@ -5231,20 +5279,20 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       }
     }
 
-    function closeEntry(commitEntry) {
+    function closeEntry(commitEntryValue) {
       if (!entryOpen) {
         return;
       }
       entryOpen = false;
       root.classList.remove("is-entry");
       let accepted = false;
-      if (commitEntry) {
+      if (commitEntryValue) {
         const raw = entry.value.trim();
         const parsed = raw === "" ? NaN : Number(raw);
         if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
           const snapped = snapToStep(parsed, min, max, step);
           if (Math.abs(snapped - parsed) < 1e-9) {
-            applyValue(snapped, true);
+            applyValue(snapped, true, true);
             accepted = true;
           }
         }
@@ -5252,7 +5300,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       entry.hidden = true;
       valueButton.hidden = false;
       render();
-      surface.focus();
     }
 
     valueButton.addEventListener("click", openEntry);
@@ -5260,9 +5307,11 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       if (event.key === "Enter") {
         event.preventDefault();
         closeEntry(true);
+        valueButton.focus();
       } else if (event.key === "Escape") {
         event.preventDefault();
         closeEntry(false);
+        valueButton.focus();
       }
     });
     entry.addEventListener("blur", () => closeEntry(false));
@@ -5459,26 +5508,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     texBurst: document.getElementById("texBurst"),
     texAllOff: document.getElementById("texAllOff"),
     delayActivity: document.getElementById("delayActivity"),
-    delayHarmonicSend: document.getElementById("delayHarmonicSend"),
-    delayTextureSend: document.getElementById("delayTextureSend"),
-    delayPercussionSend: document.getElementById("delayPercussionSend"),
-    delayTime: document.getElementById("delayTime"),
     delayTaps: document.getElementById("delayTaps"),
     delayMode: document.getElementById("delayMode"),
-    delayFeedback: document.getElementById("delayFeedback"),
-    delayDamping: document.getElementById("delayDamping"),
-    delayWet: document.getElementById("delayWet"),
-    delayModDepth: document.getElementById("delayModDepth"),
-    delayModRate: document.getElementById("delayModRate"),
     reverbActivity: document.getElementById("reverbActivity"),
-    reverbHarmonicSend: document.getElementById("reverbHarmonicSend"),
-    reverbTextureSend: document.getElementById("reverbTextureSend"),
-    reverbPercussionSend: document.getElementById("reverbPercussionSend"),
-    reverbSize: document.getElementById("reverbSize"),
-    reverbDamping: document.getElementById("reverbDamping"),
-    reverbModDepth: document.getElementById("reverbModDepth"),
-    reverbModRate: document.getElementById("reverbModRate"),
-    reverbWet: document.getElementById("reverbWet"),
     masterActivity: document.getElementById("masterActivity"),
     modActivity: document.getElementById("modActivity"),
     modSourcesHost: document.getElementById("modSources"),
@@ -6059,6 +6091,168 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     textureControls[spec.id] = widget;
   }
 
+  const fxControls = {};
+  const millihzFormat = (millihz) => `${(millihz / 1000).toFixed(3)} Hz`;
+  const fxControlSpecs = [
+    {
+      kind: "fader", id: "delayHarmonicSend", label: "Harmonic send",
+      min: 0, max: 100, step: 1, value: 0, resetValue: 0, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.DELAY_HARMONIC_SEND, texturePercentQ15(percent),
+          "delayHarmonicSend");
+      },
+    },
+    {
+      kind: "fader", id: "delayTextureSend", label: "Texture send",
+      min: 0, max: 100, step: 1, value: 0, resetValue: 0, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.DELAY_TEXTURE_SEND, texturePercentQ15(percent),
+          "delayTextureSend");
+      },
+    },
+    {
+      kind: "fader", id: "delayPercussionSend", label: "Percussion send",
+      min: 0, max: 100, step: 1, value: 0, resetValue: 0, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.DELAY_PERCUSSION_SEND, texturePercentQ15(percent),
+          "delayPercussionSend");
+      },
+    },
+    {
+      kind: "knob", id: "delayTime", label: "Time",
+      min: 1, max: 279, step: 1, value: 120, resetValue: 120, size: "medium",
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.DELAY_TIME_MS, ms, "delayTime");
+      },
+    },
+    {
+      kind: "knob", id: "delayFeedback", label: "Feedback",
+      min: 0, max: 100, step: 1, value: 46, resetValue: 46, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.DELAY_FEEDBACK,
+          Math.round((percent * 30000) / 100), "delayFeedback");
+      },
+    },
+    {
+      kind: "knob", id: "delayDamping", label: "Damping",
+      min: 0, max: 100, step: 1, value: 37, resetValue: 37, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.DELAY_DAMPING, texturePercentQ15(percent),
+          "delayDamping");
+      },
+    },
+    {
+      kind: "fader", id: "delayWet", label: "Wet mix",
+      min: 0, max: 100, step: 1, value: 31, resetValue: 31, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.DELAY_WET, texturePercentQ15(percent),
+          "delayWet");
+      },
+    },
+    {
+      kind: "knob", id: "delayModDepth", label: "Mod depth",
+      min: 0, max: 20, step: 1, value: 2, resetValue: 2, size: "medium",
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.DELAY_MOD_DEPTH_MS, ms, "delayModDepth");
+      },
+    },
+    {
+      kind: "knob", id: "delayModRate", label: "Mod rate",
+      min: 0, max: 5000, step: 10, value: 120, resetValue: 120,
+      size: "medium", format: millihzFormat,
+      onInput: (millihz) => {
+        sendParam(Core.PARAM.DELAY_MOD_RATE_MILLIHZ, millihz,
+          "delayModRate");
+      },
+    },
+    {
+      kind: "fader", id: "reverbHarmonicSend", label: "Harmonic send",
+      min: 0, max: 100, step: 1, value: 0, resetValue: 0, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.REVERB_HARMONIC_SEND, texturePercentQ15(percent),
+          "reverbHarmonicSend");
+      },
+    },
+    {
+      kind: "fader", id: "reverbTextureSend", label: "Texture send",
+      min: 0, max: 100, step: 1, value: 0, resetValue: 0, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.REVERB_TEXTURE_SEND, texturePercentQ15(percent),
+          "reverbTextureSend");
+      },
+    },
+    {
+      kind: "fader", id: "reverbPercussionSend", label: "Percussion send",
+      min: 0, max: 100, step: 1, value: 0, resetValue: 0, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.REVERB_PERCUSSION_SEND,
+          texturePercentQ15(percent), "reverbPercussionSend");
+      },
+    },
+    {
+      kind: "knob", id: "reverbSize", label: "Size",
+      min: 0, max: 100, step: 1, value: 60, resetValue: 60, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.REVERB_SIZE, percent, "reverbSize");
+      },
+    },
+    {
+      kind: "knob", id: "reverbDamping", label: "Damping",
+      min: 0, max: 100, step: 1, value: 43, resetValue: 43, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.REVERB_DAMPING, texturePercentQ15(percent),
+          "reverbDamping");
+      },
+    },
+    {
+      kind: "fader", id: "reverbWet", label: "Wet mix",
+      min: 0, max: 100, step: 1, value: 37, resetValue: 37, size: "medium",
+      format: (percent) => `${percent}%`,
+      onInput: (percent) => {
+        sendParam(Core.PARAM.REVERB_WET, texturePercentQ15(percent),
+          "reverbWet");
+      },
+    },
+    {
+      kind: "knob", id: "reverbModDepth", label: "Mod depth",
+      min: 0, max: 10, step: 1, value: 3, resetValue: 3, size: "medium",
+      format: (ms) => `${ms} ms`,
+      onInput: (ms) => {
+        sendParam(Core.PARAM.REVERB_MOD_DEPTH_MS, ms, "reverbModDepth");
+      },
+    },
+    {
+      kind: "knob", id: "reverbModRate", label: "Mod rate",
+      min: 0, max: 1000, step: 10, value: 80, resetValue: 80,
+      size: "medium", format: millihzFormat,
+      onInput: (millihz) => {
+        sendParam(Core.PARAM.REVERB_MOD_RATE_MILLIHZ, millihz,
+          "reverbModRate");
+      },
+    },
+  ];
+  for (const spec of fxControlSpecs) {
+    const create = spec.kind === "fader"
+      ? window.DriftControls.createFader
+      : window.DriftControls.createKnob;
+    const widget = create({ disabled: true, ...spec });
+    document.getElementById(`${spec.id}Host`).append(widget.root);
+    fxControls[spec.id] = widget;
+  }
+
   const textureStepControls = {};
   const textureStepValueSpecs = [
     {
@@ -6249,6 +6443,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   const modShControls = [];
   const modCcControls = [];
   const modSlotControls = [];
+  const modAmountWidgets = [];
   const modControls = [];
   let client = null;
   let transport = null;
@@ -6837,12 +7032,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.rhythmEuclidApply, ui.rhythmSeedRandomize,
       ui.texColor, ui.texFilterMode, ui.texRouting,
       ui.texGate, ui.texBurst, ui.texAllOff,
-      ui.delayHarmonicSend, ui.delayTextureSend, ui.delayPercussionSend,
-      ui.delayTime, ui.delayTaps, ui.delayMode, ui.delayFeedback,
-      ui.delayDamping, ui.delayWet, ui.delayModDepth, ui.delayModRate,
-      ui.reverbHarmonicSend, ui.reverbTextureSend, ui.reverbPercussionSend,
-      ui.reverbSize, ui.reverbDamping, ui.reverbModDepth, ui.reverbModRate,
-      ui.reverbWet,
+      ui.delayTaps, ui.delayMode,
       ui.texStepIndex, ui.texStepGate,
       ui.texStepBurstFlag, ui.texStepFilter, ui.texStepHold,
       ui.texStepClear,
@@ -6863,6 +7053,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ...Object.values(textureControls),
       ...Object.values(textureStepControls),
       ...Object.values(percussionStepControls),
+      ...Object.values(fxControls), ...modAmountWidgets,
       ...(percussionEditorWidgets
         ? Object.values(percussionEditorWidgets) : [])]) {
       widget.setDisabled(!enabled);
@@ -7715,37 +7906,71 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     return element;
   }
 
+  function modSourceGroup(title) {
+    const group = document.createElement("details");
+    group.className = "mod-source-group";
+    const summary = document.createElement("summary");
+    summary.textContent = title;
+    group.append(summary);
+    return group;
+  }
+
+  function modSourceTitle(row, name) {
+    const title = document.createElement("span");
+    title.className = "mod-source-name";
+    title.textContent = name;
+    row.append(title);
+  }
+
+  function modNumberField(row, text, min, max, step, value, id) {
+    const label = document.createElement("label");
+    label.className = "toggle";
+    label.append(document.createTextNode(`${text} `));
+    const input = addModControl(document.createElement("input"));
+    input.type = "number";
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(value);
+    input.id = id;
+    label.append(input);
+    row.append(label);
+    return input;
+  }
+
+  function modLiveValue(row, id, name) {
+    const value = document.createElement("output");
+    value.id = id;
+    value.className = "mod-live-value";
+    value.setAttribute("aria-label", `${name} live value`);
+    value.textContent = "0%";
+    row.append(value);
+    return value;
+  }
+
   function buildModulationPanel() {
     ui.modSourcesHost.replaceChildren();
+    ui.modMatrixHost.replaceChildren();
     modLfoControls.length = 0;
     modWalkControls.length = 0;
     modShControls.length = 0;
     modCcControls.length = 0;
     modSlotControls.length = 0;
+    modAmountWidgets.length = 0;
     modControls.length = 0;
 
+    const lfoGroup = modSourceGroup("LFOs");
     for (let index = 0; index < 4; index += 1) {
       const row = document.createElement("div");
-      row.className = "inline";
-      row.style.marginTop = "8px";
-      const title = document.createElement("span");
-      title.textContent = `LFO ${index + 1}`;
-      row.append(title);
-      const rateLabel = document.createElement("label");
-      rateLabel.className = "toggle";
-      rateLabel.append(document.createTextNode("Rate mHz "));
-      const rate = addModControl(document.createElement("input"));
-      rate.type = "number";
-      rate.min = "1";
-      rate.max = "40000";
-      rate.step = "1";
-      rate.value = String([50, 73, 110, 157][index]);
-      rateLabel.append(rate);
-      row.append(rateLabel);
+      row.className = "mod-source-row";
+      modSourceTitle(row, `LFO ${index + 1}`);
+      const rate = modNumberField(row, "Rate mHz", 1, 40000, 1,
+        [50, 73, 110, 157][index], `modLfoRate${index}`);
       const shapeLabel = document.createElement("label");
       shapeLabel.className = "toggle";
       shapeLabel.append(document.createTextNode("Shape "));
       const shape = addModControl(document.createElement("select"));
+      shape.id = `modLfoShape${index}`;
       LFO_SHAPE_NAMES.forEach((name, value) => {
         const option = document.createElement("option");
         option.value = String(value);
@@ -7755,20 +7980,10 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       shape.value = String([0, 1, 2, 4][index]);
       shapeLabel.append(shape);
       row.append(shapeLabel);
-      const phaseLabel = document.createElement("label");
-      phaseLabel.className = "toggle";
-      phaseLabel.append(document.createTextNode("Phase "));
-      const phase = addModControl(document.createElement("input"));
-      phase.type = "number";
-      phase.min = "0";
-      phase.max = "359";
-      phase.step = "1";
-      phase.value = String([0, 90, 180, 270][index]);
-      phaseLabel.append(phase);
-      row.append(phaseLabel);
-      const value = document.createElement("output");
-      value.textContent = "0%";
-      row.append(value);
+      const phase = modNumberField(row, "Phase", 0, 359, 1,
+        [0, 90, 180, 270][index], `modLfoPhase${index}`);
+      const value = modLiveValue(row, `modLfoValue${index}`,
+        `LFO ${index + 1}`);
       rate.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modLfoParam(index, Core.PARAM.MOD_LFO_RATE),
           Number(rate.value))));
@@ -7778,119 +7993,76 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       phase.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modLfoParam(index, Core.PARAM.MOD_LFO_PHASE),
           Number(phase.value))));
-      ui.modSourcesHost.append(row);
+      lfoGroup.append(row);
       modLfoControls.push({ rate, shape, phase, value });
     }
 
+    const walkGroup = modSourceGroup("Random walks");
     for (let index = 0; index < 2; index += 1) {
       const row = document.createElement("div");
-      row.className = "inline";
-      row.style.marginTop = "8px";
-      const title = document.createElement("span");
-      title.textContent = `Walk ${index + 1}`;
-      row.append(title);
-      const rateLabel = document.createElement("label");
-      rateLabel.className = "toggle";
-      rateLabel.append(document.createTextNode("Rate mHz "));
-      const rate = addModControl(document.createElement("input"));
-      rate.type = "number";
-      rate.min = "1";
-      rate.max = "10000";
-      rate.step = "1";
-      rate.value = String([40, 67][index]);
-      rateLabel.append(rate);
-      row.append(rateLabel);
-      const seedLabel = document.createElement("label");
-      seedLabel.className = "toggle";
-      seedLabel.append(document.createTextNode("Seed "));
-      const seed = addModControl(document.createElement("input"));
-      seed.type = "number";
-      seed.min = "0";
-      seed.max = "4294967295";
-      seed.step = "1";
-      seed.value = "0";
-      seedLabel.append(seed);
-      row.append(seedLabel);
-      const value = document.createElement("output");
-      value.textContent = "0%";
-      row.append(value);
+      row.className = "mod-source-row";
+      modSourceTitle(row, `Walk ${index + 1}`);
+      const rate = modNumberField(row, "Rate mHz", 1, 10000, 1,
+        [40, 67][index], `modWalkRate${index}`);
+      const seed = modNumberField(row, "Seed", 0, 4294967295, 1, 0,
+        `modWalkSeed${index}`);
+      const value = modLiveValue(row, `modWalkValue${index}`,
+        `Walk ${index + 1}`);
       rate.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modWalkParam(index, Core.PARAM.MOD_WALK_RATE),
           Number(rate.value))));
       seed.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modWalkParam(index, Core.PARAM.MOD_WALK_SEED),
           Number(seed.value))));
-      ui.modSourcesHost.append(row);
+      walkGroup.append(row);
       modWalkControls.push({ rate, seed, value });
     }
 
+    const shGroup = modSourceGroup("Sample & hold");
     for (let index = 0; index < 2; index += 1) {
       const row = document.createElement("div");
-      row.className = "inline";
-      row.style.marginTop = "8px";
-      const title = document.createElement("span");
-      title.textContent = `S&H ${index + 1}`;
-      row.append(title);
-      const seedLabel = document.createElement("label");
-      seedLabel.className = "toggle";
-      seedLabel.append(document.createTextNode("Seed "));
-      const seed = addModControl(document.createElement("input"));
-      seed.type = "number";
-      seed.min = "0";
-      seed.max = "4294967295";
-      seed.step = "1";
-      seed.value = "0";
-      seedLabel.append(seed);
-      row.append(seedLabel);
-      const value = document.createElement("output");
-      value.textContent = "0%";
-      row.append(value);
+      row.className = "mod-source-row";
+      modSourceTitle(row, `S&H ${index + 1}`);
+      const seed = modNumberField(row, "Seed", 0, 4294967295, 1, 0,
+        `modShSeed${index}`);
+      const value = modLiveValue(row, `modShValue${index}`,
+        `S&H ${index + 1}`);
       seed.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modShParam(index), Number(seed.value))));
-      ui.modSourcesHost.append(row);
+      shGroup.append(row);
       modShControls.push({ seed, value });
     }
 
+    const ccGroup = modSourceGroup("MIDI CC");
     for (let index = 0; index < 4; index += 1) {
       const row = document.createElement("div");
-      row.className = "inline";
-      row.style.marginTop = "8px";
-      const title = document.createElement("span");
-      title.textContent = `MIDI CC ${index + 1}`;
-      row.append(title);
-      const numberLabel = document.createElement("label");
-      numberLabel.className = "toggle";
-      numberLabel.append(document.createTextNode("Controller "));
-      const number = addModControl(document.createElement("input"));
-      number.type = "number";
-      number.min = "0";
-      number.max = "127";
-      number.step = "1";
-      number.value = String(16 + index);
-      numberLabel.append(number);
-      row.append(numberLabel);
-      const value = document.createElement("output");
-      value.textContent = "0%";
-      row.append(value);
+      row.className = "mod-source-row";
+      modSourceTitle(row, `MIDI CC ${index + 1}`);
+      const number = modNumberField(row, "Controller", 0, 127, 1,
+        16 + index, `modCcNumber${index}`);
+      const value = modLiveValue(row, `modCcValue${index}`,
+        `MIDI CC ${index + 1}`);
       number.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modCcParam(index), Number(number.value))));
-      ui.modSourcesHost.append(row);
+      ccGroup.append(row);
       modCcControls.push({ number, value });
     }
+    ui.modSourcesHost.append(lfoGroup, walkGroup, shGroup, ccGroup);
 
     const matrix = document.createElement("div");
-    matrix.style.marginTop = "12px";
+    matrix.className = "mod-matrix";
     for (let index = 0; index < 8; index += 1) {
       const row = document.createElement("div");
-      row.className = "inline";
-      row.style.marginTop = "6px";
+      row.className = "mod-route";
       const title = document.createElement("span");
+      title.className = "mod-route-name";
       title.textContent = `Route ${index + 1}`;
       row.append(title);
       const sourceLabel = document.createElement("label");
       sourceLabel.className = "toggle";
       sourceLabel.append(document.createTextNode("Source "));
       const source = addModControl(document.createElement("select"));
+      source.id = `modSource${index}`;
       const noneOption = document.createElement("option");
       noneOption.value = String(Core.MOD_SOURCE.NONE);
       noneOption.textContent = "Off";
@@ -7906,8 +8078,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       row.append(sourceLabel);
       const destLabel = document.createElement("label");
       destLabel.className = "toggle";
-      destLabel.append(document.createTextNode("Dest "));
+      destLabel.append(document.createTextNode("Destination "));
       const destination = addModControl(document.createElement("select"));
+      destination.id = `modDest${index}`;
       const noDest = document.createElement("option");
       noDest.value = String(Core.MOD_DEST.NONE);
       noDest.textContent = "Off";
@@ -7921,40 +8094,46 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       destination.value = String(Core.MOD_DEST.NONE);
       destLabel.append(destination);
       row.append(destLabel);
-      const amountLabel = document.createElement("label");
-      amountLabel.className = "toggle";
-      amountLabel.append(document.createTextNode("Amount "));
-      const amount = addModControl(document.createElement("input"));
-      amount.type = "number";
-      amount.min = "-100";
-      amount.max = "100";
-      amount.step = "1";
-      amount.value = "0";
-      amountLabel.append(amount);
-      row.append(amountLabel);
+      const amount = window.DriftControls.createKnob({
+        id: `modAmount${index}`,
+        label: `Route ${index + 1} amount`,
+        min: -100,
+        max: 100,
+        step: 1,
+        value: 0,
+        neutral: 0,
+        resetValue: 0,
+        size: "compact",
+        dragSpanPixels: 600,
+        disabled: !client,
+        format: (percent) => percent === 0
+          ? "0%"
+          : `${percent > 0 ? "+" : "-"}${Math.abs(percent)}%`,
+        onInput: (percent) => {
+          sendParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_AMOUNT),
+            Math.round((percent / 100) * 32767), `modAmount${index}`);
+        },
+      });
+      row.append(amount.root);
+      modAmountWidgets.push(amount);
       const bipolarLabel = document.createElement("label");
       bipolarLabel.className = "toggle";
       const bipolar = addModControl(document.createElement("input"));
       bipolar.type = "checkbox";
+      bipolar.id = `modBipolar${index}`;
       bipolarLabel.append(bipolar, document.createTextNode(" Bipolar"));
       row.append(bipolarLabel);
-      const value = document.createElement("output");
-      value.textContent = "0%";
-      row.append(value);
       source.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_SOURCE),
           Number(source.value))));
       destination.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_DEST),
           Number(destination.value))));
-      amount.addEventListener("change", () => sendAction(() =>
-        client.setParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_AMOUNT),
-          Math.round((Number(amount.value) / 100) * 32767))));
       bipolar.addEventListener("change", () => sendAction(() =>
         client.setParam(Core.modSlotParam(index, Core.PARAM.MOD_SLOT_BIPOLAR),
           bipolar.checked ? 1 : 0)));
       matrix.append(row);
-      modSlotControls.push({ source, destination, amount, bipolar, value });
+      modSlotControls.push({ source, destination, amount, bipolar });
     }
     ui.modMatrixHost.append(matrix);
   }
@@ -8015,13 +8194,11 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       const destination = state.modSlotDestination?.[index] ?? Core.MOD_DEST.NONE;
       setIfIdle(control.source, source);
       setIfIdle(control.destination, destination);
-      setIfIdle(control.amount,
+      control.amount.setValueExternal(
         Math.round(((state.modSlotAmount?.[index] ?? 0) / 32767) * 100));
       if (document.activeElement !== control.bipolar) {
         control.bipolar.checked = Boolean(state.modSlotBipolar?.[index]);
       }
-      control.value.textContent = modulationPercent(
-        state.modSlotAmount?.[index] ?? 0, true);
       if (source !== Core.MOD_SOURCE.NONE &&
           destination !== Core.MOD_DEST.NONE &&
           (state.modSlotAmount?.[index] ?? 0) !== 0) {
@@ -8361,21 +8538,24 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ui.texGate.classList.toggle("active", Boolean(textureFlags & Core.TEXTURE_FLAGS.GATE));
 
     renderPercussion(state);
-    setIfIdle(ui.delayHarmonicSend, Core.levelPercent(state.delayHarmonicSend ?? 0));
-    setIfIdle(ui.delayTextureSend, Core.levelPercent(state.delayTextureSend ?? 0));
-    setIfIdle(ui.delayPercussionSend,
+    fxControls.delayHarmonicSend.setValueExternal(
+      Core.levelPercent(state.delayHarmonicSend ?? 0));
+    fxControls.delayTextureSend.setValueExternal(
+      Core.levelPercent(state.delayTextureSend ?? 0));
+    fxControls.delayPercussionSend.setValueExternal(
       Core.levelPercent(state.delayPercussionSend ?? 0));
-    setIfIdle(ui.delayTime, state.delayTimeMs ?? 120);
+    fxControls.delayTime.setValueExternal(state.delayTimeMs ?? 120);
     setIfIdle(ui.delayTaps, state.delayTaps ?? 4);
     setIfIdle(ui.delayMode, state.delayMode ?? Core.DELAY_MODE.PINGPONG);
-    setIfIdle(ui.delayFeedback,
+    fxControls.delayFeedback.setValueExternal(
       Math.round(((state.delayFeedback ?? 15000) / 30000) * 100));
-    setIfIdle(ui.delayDamping,
+    fxControls.delayDamping.setValueExternal(
       Math.round(((state.delayDamping ?? 12000) / 32767) * 100));
-    setIfIdle(ui.delayWet,
+    fxControls.delayWet.setValueExternal(
       Math.round(((state.delayWet ?? 10000) / 32767) * 100));
-    setIfIdle(ui.delayModDepth, state.delayModDepthMs ?? 2);
-    setIfIdle(ui.delayModRate, state.delayModRateMillihz ?? 120);
+    fxControls.delayModDepth.setValueExternal(state.delayModDepthMs ?? 2);
+    fxControls.delayModRate.setValueExternal(
+      state.delayModRateMillihz ?? 120);
     const delayActive = Boolean((state.delayFlags ?? 0) & Core.DELAY_FLAGS.ACTIVE) ||
       (state.delayHarmonicSend ?? 0) > 0 ||
       (state.delayTextureSend ?? 0) > 0 ||
@@ -8383,18 +8563,19 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     ui.delayActivity.textContent = delayActive
       ? `${state.delayMode === Core.DELAY_MODE.MULTITAP ? "multi" : "ping"}, ${state.delayTimeMs} ms`
       : "idle";
-    setIfIdle(ui.reverbHarmonicSend,
+    fxControls.reverbHarmonicSend.setValueExternal(
       Core.levelPercent(state.reverbHarmonicSend ?? 0));
-    setIfIdle(ui.reverbTextureSend,
+    fxControls.reverbTextureSend.setValueExternal(
       Core.levelPercent(state.reverbTextureSend ?? 0));
-    setIfIdle(ui.reverbPercussionSend,
+    fxControls.reverbPercussionSend.setValueExternal(
       Core.levelPercent(state.reverbPercussionSend ?? 0));
-    setIfIdle(ui.reverbSize, state.reverbSize ?? 60);
-    setIfIdle(ui.reverbDamping,
+    fxControls.reverbSize.setValueExternal(state.reverbSize ?? 60);
+    fxControls.reverbDamping.setValueExternal(
       Math.round(((state.reverbDamping ?? 14000) / 32767) * 100));
-    setIfIdle(ui.reverbModDepth, state.reverbModDepthMs ?? 3);
-    setIfIdle(ui.reverbModRate, state.reverbModRateMillihz ?? 80);
-    setIfIdle(ui.reverbWet,
+    fxControls.reverbModDepth.setValueExternal(state.reverbModDepthMs ?? 3);
+    fxControls.reverbModRate.setValueExternal(
+      state.reverbModRateMillihz ?? 80);
+    fxControls.reverbWet.setValueExternal(
       Math.round(((state.reverbWet ?? 12000) / 32767) * 100));
     const reverbActive = Boolean((state.reverbFlags ?? 0) &
       Core.REVERB_FLAGS.ACTIVE) ||
@@ -8953,26 +9134,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     sendAction(() => client.setParam(Core.PARAM.TEXTURE_GATE, 0));
   });
 
-  function sendDelayPercent(param, value) {
-    sendAction(() => client.setParam(param, texturePercentQ15(value)));
-  }
-
-  ui.delayHarmonicSend.addEventListener("change", () => {
-    sendDelayPercent(Core.PARAM.DELAY_HARMONIC_SEND, ui.delayHarmonicSend.value);
-  });
-  ui.delayTextureSend.addEventListener("change", () => {
-    sendDelayPercent(Core.PARAM.DELAY_TEXTURE_SEND, ui.delayTextureSend.value);
-  });
-  ui.delayPercussionSend.addEventListener("change", () => {
-    sendDelayPercent(Core.PARAM.DELAY_PERCUSSION_SEND,
-      ui.delayPercussionSend.value);
-  });
-  ui.delayTime.addEventListener("change", () => {
-    const value = Math.max(1, Math.min(279,
-      Math.round(Number(ui.delayTime.value) || 120)));
-    ui.delayTime.value = String(value);
-    sendAction(() => client.setParam(Core.PARAM.DELAY_TIME_MS, value));
-  });
   ui.delayTaps.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.DELAY_TAPS,
       Math.max(1, Math.min(4, Math.round(Number(ui.delayTaps.value) || 4)))));
@@ -8980,64 +9141,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   ui.delayMode.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.DELAY_MODE,
       Math.max(0, Math.min(1, Math.round(Number(ui.delayMode.value) || 0)))));
-  });
-  ui.delayFeedback.addEventListener("change", () => {
-    const percent = Math.max(0, Math.min(100,
-      Number(ui.delayFeedback.value) || 0));
-    sendAction(() => client.setParam(Core.PARAM.DELAY_FEEDBACK,
-      Math.round((percent * 30000) / 100)));
-  });
-  ui.delayDamping.addEventListener("change", () => {
-    sendDelayPercent(Core.PARAM.DELAY_DAMPING, ui.delayDamping.value);
-  });
-  ui.delayWet.addEventListener("change", () => {
-    sendDelayPercent(Core.PARAM.DELAY_WET, ui.delayWet.value);
-  });
-  ui.delayModDepth.addEventListener("change", () => {
-    sendAction(() => client.setParam(Core.PARAM.DELAY_MOD_DEPTH_MS,
-      Math.max(0, Math.min(20,
-        Math.round(Number(ui.delayModDepth.value) || 0)))));
-  });
-  ui.delayModRate.addEventListener("change", () => {
-    sendAction(() => client.setParam(Core.PARAM.DELAY_MOD_RATE_MILLIHZ,
-      Math.max(0, Math.min(5000,
-        Math.round(Number(ui.delayModRate.value) || 0)))));
-  });
-  ui.reverbHarmonicSend.addEventListener("change", () => {
-    sendParam(Core.PARAM.REVERB_HARMONIC_SEND,
-      texturePercentQ15(ui.reverbHarmonicSend.value), "reverbHarmonicSend");
-  });
-  ui.reverbTextureSend.addEventListener("change", () => {
-    sendParam(Core.PARAM.REVERB_TEXTURE_SEND,
-      texturePercentQ15(ui.reverbTextureSend.value), "reverbTextureSend");
-  });
-  ui.reverbPercussionSend.addEventListener("change", () => {
-    sendParam(Core.PARAM.REVERB_PERCUSSION_SEND,
-      texturePercentQ15(ui.reverbPercussionSend.value),
-      "reverbPercussionSend");
-  });
-  ui.reverbSize.addEventListener("change", () => {
-    sendParam(Core.PARAM.REVERB_SIZE,
-      Math.max(0, Math.min(100, Math.round(Number(ui.reverbSize.value) || 0))),
-      "reverbSize");
-  });
-  ui.reverbDamping.addEventListener("change", () => {
-    sendParam(Core.PARAM.REVERB_DAMPING,
-      texturePercentQ15(ui.reverbDamping.value), "reverbDamping");
-  });
-  ui.reverbModDepth.addEventListener("change", () => {
-    sendParam(Core.PARAM.REVERB_MOD_DEPTH_MS,
-      Math.max(0, Math.min(10,
-        Math.round(Number(ui.reverbModDepth.value) || 0))), "reverbModDepth");
-  });
-  ui.reverbModRate.addEventListener("change", () => {
-    sendParam(Core.PARAM.REVERB_MOD_RATE_MILLIHZ,
-      Math.max(0, Math.min(1000,
-        Math.round(Number(ui.reverbModRate.value) || 0))), "reverbModRate");
-  });
-  ui.reverbWet.addEventListener("change", () => {
-    sendParam(Core.PARAM.REVERB_WET,
-      texturePercentQ15(ui.reverbWet.value), "reverbWet");
   });
   ui.variationMode.addEventListener("change", () => {
     sendAction(() => client.setParam(Core.PARAM.VARIATION_MODE,

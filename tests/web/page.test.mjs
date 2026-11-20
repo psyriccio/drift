@@ -3865,3 +3865,581 @@ test("Texture clear step clears only the selected step and keeps its values", as
     await page.close();
   }
 });
+
+function openFxWorkspace(page) {
+  page.document.querySelector(
+    '#workspace-nav [data-workspace="fx"]').click();
+}
+
+function fxPanel(page, id) {
+  const marker = page.document.getElementById(id);
+  assert.ok(marker, `${id} must exist`);
+  const panel = marker.closest(".control");
+  assert.ok(panel, `${id} must live in a processor panel`);
+  return panel;
+}
+
+function fxGroup(page, panel, title) {
+  const groups = [...panel.querySelectorAll(".sound-group")];
+  const group = groups.find((candidate) =>
+    candidate.querySelector("h4")?.textContent.trim() === title);
+  assert.ok(group, `${title} group must exist`);
+  return group;
+}
+
+test("FX & Mod presents Delay and Reverb processor panels with fader sends", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openFxWorkspace(page);
+    const delay = fxPanel(page, "delayActivity");
+    const reverb = fxPanel(page, "reverbActivity");
+    assert.notEqual(delay, reverb,
+      "Delay and Reverb must be distinct processor panels");
+    assert.equal(delay.querySelector(".control-head label").textContent,
+      "Delay");
+    assert.equal(reverb.querySelector(".control-head label").textContent,
+      "Reverb");
+    assert.equal(delay.closest("#workspace-fx") !== null, true);
+    assert.equal(reverb.closest("#workspace-fx") !== null, true);
+    for (const id of ["delayHarmonicSend", "delayTextureSend",
+      "delayPercussionSend", "reverbHarmonicSend", "reverbTextureSend",
+      "reverbPercussionSend", "delayWet", "reverbWet"]) {
+      const root = controlRoot(page, id);
+      assert.equal(root.classList.contains("ctl"), true, `${id} must exist`);
+      assert.equal(root.classList.contains("ctl-fader"), true,
+        `${id} must be a fader`);
+    }
+    for (const [id, label] of [
+      ["delayHarmonicSend", "Harmonic send"],
+      ["delayTextureSend", "Texture send"],
+      ["delayPercussionSend", "Percussion send"],
+      ["reverbHarmonicSend", "Harmonic send"],
+      ["reverbTextureSend", "Texture send"],
+      ["reverbPercussionSend", "Percussion send"],
+      ["delayWet", "Wet mix"],
+      ["reverbWet", "Wet mix"],
+    ]) {
+      assert.equal(surfaceOf(page, id).getAttribute("aria-label"), label,
+        `${id} must keep its send label`);
+    }
+    emitState(page, {
+      delayHarmonicSend: 12000,
+      delayTextureSend: 8000,
+      delayPercussionSend: 32767,
+      reverbHarmonicSend: 4000,
+      reverbTextureSend: 16000,
+      reverbPercussionSend: 0,
+      textureFxSend: 8000,
+      delayWet: 10000,
+      reverbWet: 12000,
+    });
+    assert.equal(valueTextOf(page, "delayHarmonicSend"), "37%");
+    assert.equal(valueTextOf(page, "delayTextureSend"), "24%");
+    assert.equal(valueTextOf(page, "delayPercussionSend"), "100%");
+    assert.equal(valueTextOf(page, "reverbHarmonicSend"), "12%");
+    assert.equal(valueTextOf(page, "reverbTextureSend"), "49%");
+    assert.equal(valueTextOf(page, "reverbPercussionSend"), "0%");
+    assert.equal(valueTextOf(page, "delayWet"), "31%",
+      "wet mixes must keep the existing Q15 rounding");
+    assert.equal(valueTextOf(page, "reverbWet"), "37%");
+    assert.equal(valueTextOf(page, "texFxSend"), "24%",
+      "the Sound workspace FX send must mirror the delay Texture send level");
+    commitEntry(page, "delayHarmonicSend", "50");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_HARMONIC_SEND), {
+      param: page.Core.PARAM.DELAY_HARMONIC_SEND,
+      value: Math.round((50 * 32767) / 100),
+    }, "delay send edits must keep the percent-to-Q15 conversion");
+    commitEntry(page, "reverbPercussionSend", "60");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.REVERB_PERCUSSION_SEND), {
+      param: page.Core.PARAM.REVERB_PERCUSSION_SEND,
+      value: Math.round((60 * 32767) / 100),
+    }, "reverb send edits must keep the percent-to-Q15 conversion");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Delay processor keeps Time, Taps, Mode, Feedback, Damping and Movement", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openFxWorkspace(page);
+    const delay = fxPanel(page, "delayActivity");
+    for (const id of ["delayTime", "delayFeedback", "delayDamping",
+      "delayModDepth", "delayModRate"]) {
+      const root = controlRoot(page, id);
+      assert.equal(root.classList.contains("ctl-knob"), true,
+        `${id} must be a knob`);
+      assert.equal(delay.contains(root), true,
+        `${id} must stay in the Delay panel`);
+    }
+    const taps = page.document.getElementById("delayTaps");
+    assert.equal(taps.tagName, "SELECT", "Taps must remain a discrete select");
+    assert.deepEqual([...taps.options].map((option) => option.textContent),
+      ["1", "2", "3", "4"]);
+    const mode = page.document.getElementById("delayMode");
+    assert.equal(mode.tagName, "SELECT", "Mode must remain a discrete select");
+    assert.deepEqual([...mode.options].map((option) => option.textContent),
+      ["Ping-pong", "Multi-tap"]);
+    assert.equal(surfaceOf(page, "delayTime").getAttribute("aria-valuemin"),
+      "1");
+    assert.equal(surfaceOf(page, "delayTime").getAttribute("aria-valuemax"),
+      "279");
+    assert.equal(valueTextOf(page, "delayTime"), "120 ms");
+    assert.equal(entryOf(page, "delayModDepth").max, "20",
+      "delay movement depth must keep its 0-20 ms range");
+    assert.equal(entryOf(page, "delayModRate").max, "5000",
+      "delay movement rate must keep its 0-5000 mHz range");
+    const movement = fxGroup(page, delay, "Movement");
+    assert.equal(movement.contains(controlRoot(page, "delayModDepth")), true,
+      "delay mod depth must be grouped under Movement");
+    assert.equal(movement.contains(controlRoot(page, "delayModRate")), true,
+      "delay mod rate must be grouped under Movement");
+    commitEntry(page, "delayTime", "200");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_TIME_MS), {
+      param: page.Core.PARAM.DELAY_TIME_MS,
+      value: 200,
+    });
+    setValue(page, taps, "2");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_TAPS), {
+      param: page.Core.PARAM.DELAY_TAPS,
+      value: 2,
+    });
+    setValue(page, mode, "1");
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_MODE), {
+      param: page.Core.PARAM.DELAY_MODE,
+      value: 1,
+    });
+    commitEntry(page, "delayFeedback", "50");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_FEEDBACK), {
+      param: page.Core.PARAM.DELAY_FEEDBACK,
+      value: 15000,
+    }, "feedback edits must keep the percent-to-30000 conversion");
+    commitEntry(page, "delayDamping", "60");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_DAMPING), {
+      param: page.Core.PARAM.DELAY_DAMPING,
+      value: Math.round((60 * 32767) / 100),
+    });
+    commitEntry(page, "delayWet", "31");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_WET), {
+      param: page.Core.PARAM.DELAY_WET,
+      value: Math.round((31 * 32767) / 100),
+    });
+    commitEntry(page, "delayModDepth", "12");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_MOD_DEPTH_MS), {
+      param: page.Core.PARAM.DELAY_MOD_DEPTH_MS,
+      value: 12,
+    });
+    commitEntry(page, "delayModRate", "900");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_MOD_RATE_MILLIHZ), {
+      param: page.Core.PARAM.DELAY_MOD_RATE_MILLIHZ,
+      value: 900,
+    });
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Reverb processor keeps Size, Damping, Wet, Movement and status semantics", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openFxWorkspace(page);
+    const reverb = fxPanel(page, "reverbActivity");
+    for (const id of ["reverbSize", "reverbDamping", "reverbModDepth",
+      "reverbModRate"]) {
+      const root = controlRoot(page, id);
+      assert.equal(root.classList.contains("ctl-knob"), true,
+        `${id} must be a knob`);
+      assert.equal(reverb.contains(root), true,
+        `${id} must stay in the Reverb panel`);
+    }
+    assert.equal(valueTextOf(page, "reverbSize"), "60%");
+    assert.equal(entryOf(page, "reverbModDepth").max, "10",
+      "reverb movement depth must keep its 0-10 ms range");
+    assert.equal(entryOf(page, "reverbModRate").max, "1000",
+      "reverb movement rate must keep its 0-1000 mHz range");
+    const movement = fxGroup(page, reverb, "Movement");
+    assert.equal(movement.contains(controlRoot(page, "reverbModDepth")), true);
+    assert.equal(movement.contains(controlRoot(page, "reverbModRate")), true);
+    commitEntry(page, "reverbSize", "75");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.REVERB_SIZE), {
+      param: page.Core.PARAM.REVERB_SIZE,
+      value: 75,
+    }, "size edits must keep the direct 0-100 value");
+    commitEntry(page, "reverbDamping", "43");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.REVERB_DAMPING), {
+      param: page.Core.PARAM.REVERB_DAMPING,
+      value: Math.round((43 * 32767) / 100),
+    });
+    commitEntry(page, "reverbWet", "37");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.REVERB_WET), {
+      param: page.Core.PARAM.REVERB_WET,
+      value: Math.round((37 * 32767) / 100),
+    });
+    commitEntry(page, "reverbModDepth", "6");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.REVERB_MOD_DEPTH_MS), {
+      param: page.Core.PARAM.REVERB_MOD_DEPTH_MS,
+      value: 6,
+    });
+    commitEntry(page, "reverbModRate", "300");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.REVERB_MOD_RATE_MILLIHZ), {
+      param: page.Core.PARAM.REVERB_MOD_RATE_MILLIHZ,
+      value: 300,
+    });
+    emitState(page, { reverbSize: 80, reverbFeedback: 22600,
+      reverbHarmonicSend: 4000 });
+    assert.equal(page.document.getElementById("reverbActivity").textContent,
+      "80%, 73% fb",
+      "reverb status must keep its size and feedback summary");
+    emitState(page, { delayMode: 1, delayTimeMs: 240,
+      delayHarmonicSend: 4000 });
+    assert.equal(page.document.getElementById("delayActivity").textContent,
+      "multi, 240 ms",
+      "delay status must keep its mode and time summary");
+    emitState(page, { delayHarmonicSend: 0, delayTextureSend: 0,
+      delayPercussionSend: 0, delayFlags: 0 });
+    assert.equal(page.document.getElementById("delayActivity").textContent,
+      "idle");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Eight modulation routes form scannable rows with signed amounts", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openFxWorkspace(page);
+    assert.equal(page.document.getElementById("modMatrix")
+      .closest("#workspace-fx") !== null, true);
+    const rows = [...page.document.querySelectorAll("#modMatrix .mod-route")];
+    assert.equal(rows.length, 8, "the matrix must expose eight routes");
+    for (let route = 0; route < 8; route += 1) {
+      const row = rows[route];
+      const source = page.document.getElementById(`modSource${route}`);
+      const destination = page.document.getElementById(`modDest${route}`);
+      const bipolar = page.document.getElementById(`modBipolar${route}`);
+      assert.ok(source, `modSource${route} must exist`);
+      assert.ok(destination, `modDest${route} must exist`);
+      assert.ok(bipolar, `modBipolar${route} must exist`);
+      assert.equal(row.contains(source), true,
+        `route ${route + 1} must keep its source in one row`);
+      assert.equal(row.contains(destination), true,
+        `route ${route + 1} must keep its destination in one row`);
+      assert.equal(row.contains(bipolar), true,
+        `route ${route + 1} must keep its polarity control in one row`);
+      assert.equal(source.options.length, 21,
+        "each source must offer Off plus all twenty sources");
+      assert.equal(destination.options.length, 15,
+        "each destination must offer Off plus all fourteen destinations");
+      const amount = controlRoot(page, `modAmount${route}`);
+      assert.equal(amount.classList.contains("ctl-knob"), true,
+        "the route amount must be a knob");
+      assert.equal(row.contains(amount), true,
+        "the route amount must stay in its row");
+      const surface = surfaceOf(page, `modAmount${route}`);
+      assert.equal(surface.getAttribute("aria-valuemin"), "-100");
+      assert.equal(surface.getAttribute("aria-valuemax"), "100");
+      assert.equal(surface.getAttribute("aria-valuenow"), "0");
+      assert.equal(valueTextOf(page, `modAmount${route}`), "0%",
+        "a zeroed amount must read as an explicit zero");
+      assert.ok(amount.querySelector(".ctl-neutral-mark"),
+        "the amount knob must mark its zero");
+    }
+    commitEntry(page, "modAmount0", "-40");
+    await sleep(130);
+    assert.equal(valueTextOf(page, "modAmount0"), "-40%");
+    assert.deepEqual(
+      lastParam(page, page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_AMOUNT)), {
+        param: page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_AMOUNT),
+        value: Math.round((-40 * 32767) / 100),
+      }, "negative amounts must keep the signed Q15 conversion");
+    commitEntry(page, "modAmount0", "50");
+    await sleep(130);
+    assert.equal(valueTextOf(page, "modAmount0"), "+50%");
+    assert.deepEqual(
+      lastParam(page, page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_AMOUNT)), {
+        param: page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_AMOUNT),
+        value: Math.round((50 * 32767) / 100),
+      }, "positive amounts must keep the signed Q15 conversion");
+    setValue(page, page.document.getElementById("modSource0"), "1");
+    assert.deepEqual(
+      lastParam(page, page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_SOURCE)), {
+        param: page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_SOURCE),
+        value: 1,
+      });
+    setValue(page, page.document.getElementById("modDest0"), "7");
+    assert.deepEqual(
+      lastParam(page, page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_DEST)), {
+        param: page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_DEST),
+        value: 7,
+      });
+    const bipolar = page.document.getElementById("modBipolar0");
+    bipolar.checked = true;
+    bipolar.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+    assert.deepEqual(
+      lastParam(page, page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_BIPOLAR)), {
+        param: page.Core.modSlotParam(0, page.Core.PARAM.MOD_SLOT_BIPOLAR),
+        value: 1,
+      });
+    emitState(page, {
+      modSlotSource: [1, 4],
+      modSlotDestination: [7, 10],
+      modSlotAmount: [-13107, 16384],
+      modSlotBipolar: [1, 0],
+    });
+    assert.equal(page.document.getElementById("modSource0").value, "1");
+    assert.equal(page.document.getElementById("modDest0").value, "7");
+    assert.equal(valueTextOf(page, "modAmount0"), "-40%",
+      "STATE must render route amounts through the bipolar knob");
+    assert.equal(page.document.getElementById("modBipolar0").checked, true);
+    assert.equal(valueTextOf(page, "modAmount1"), "+50%");
+    assert.equal(page.document.getElementById("modActivity").textContent,
+      "2 routes", "the matrix must count its active routes");
+    emitState(page, {});
+    assert.equal(page.document.getElementById("modActivity").textContent,
+      "idle");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Modulation sources retain every setting inside collapsible groups", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openFxWorkspace(page);
+    const groups = [...page.document.querySelectorAll("#modSources details")];
+    assert.equal(groups.length, 4,
+      "sources must use four collapsible groups");
+    assert.deepEqual(groups.map((group) =>
+      group.querySelector("summary").textContent.trim()),
+      ["LFOs", "Random walks", "Sample & hold", "MIDI CC"]);
+    for (const group of groups) {
+      assert.equal(group.open, false,
+        "source groups must start collapsed");
+    }
+    for (let index = 0; index < 4; index += 1) {
+      const rate = page.document.getElementById(`modLfoRate${index}`);
+      const shape = page.document.getElementById(`modLfoShape${index}`);
+      const phase = page.document.getElementById(`modLfoPhase${index}`);
+      assert.ok(rate, `modLfoRate${index} must exist`);
+      assert.ok(shape, `modLfoShape${index} must exist`);
+      assert.ok(phase, `modLfoPhase${index} must exist`);
+      assert.equal(groups[0].contains(rate), true);
+      assert.equal(rate.min, "1");
+      assert.equal(rate.max, "40000");
+      assert.equal(phase.min, "0");
+      assert.equal(phase.max, "359");
+      assert.deepEqual([...shape.options].map((option) => option.textContent),
+        ["Sine", "Triangle", "Saw up", "Saw down", "Square"]);
+    }
+    for (let index = 0; index < 2; index += 1) {
+      const walkRate = page.document.getElementById(`modWalkRate${index}`);
+      const walkSeed = page.document.getElementById(`modWalkSeed${index}`);
+      const shSeed = page.document.getElementById(`modShSeed${index}`);
+      assert.ok(walkRate && walkSeed && shSeed);
+      assert.equal(groups[1].contains(walkRate), true);
+      assert.equal(groups[2].contains(shSeed), true);
+      assert.equal(walkRate.min, "1");
+      assert.equal(walkRate.max, "10000");
+      assert.equal(walkSeed.max, "4294967295");
+      assert.equal(shSeed.max, "4294967295");
+    }
+    for (let index = 0; index < 4; index += 1) {
+      const number = page.document.getElementById(`modCcNumber${index}`);
+      assert.ok(number, `modCcNumber${index} must exist`);
+      assert.equal(groups[3].contains(number), true);
+      assert.equal(number.min, "0");
+      assert.equal(number.max, "127");
+    }
+    emitState(page, {
+      modLfoRate: [220, 73, 110, 157],
+      modLfoShape: [3, 1, 2, 4],
+      modLfoPhase: [45, 90, 180, 270],
+      modWalkRate: [55, 67],
+      modWalkSeed: [123456, 789],
+      modShSeed: [4242, 99],
+      modCcController: [21, 17, 18, 19],
+    });
+    assert.equal(page.document.getElementById("modLfoRate0").value, "220");
+    assert.equal(page.document.getElementById("modLfoShape0").value, "3");
+    assert.equal(page.document.getElementById("modLfoPhase0").value, "45");
+    assert.equal(page.document.getElementById("modWalkRate0").value, "55");
+    assert.equal(page.document.getElementById("modWalkSeed0").value, "123456");
+    assert.equal(page.document.getElementById("modShSeed0").value, "4242");
+    assert.equal(page.document.getElementById("modCcNumber0").value, "21");
+    setValue(page, page.document.getElementById("modLfoRate0"), "240");
+    assert.deepEqual(
+      lastParam(page, page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_RATE)), {
+        param: page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_RATE),
+        value: 240,
+      });
+    setValue(page, page.document.getElementById("modLfoShape0"), "4");
+    assert.deepEqual(
+      lastParam(page, page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_SHAPE)), {
+        param: page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_SHAPE),
+        value: 4,
+      });
+    setValue(page, page.document.getElementById("modLfoPhase0"), "90");
+    assert.deepEqual(
+      lastParam(page, page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_PHASE)), {
+        param: page.Core.modLfoParam(0, page.Core.PARAM.MOD_LFO_PHASE),
+        value: 90,
+      });
+    setValue(page, page.document.getElementById("modWalkRate0"), "60");
+    assert.deepEqual(
+      lastParam(page, page.Core.modWalkParam(0, page.Core.PARAM.MOD_WALK_RATE)), {
+        param: page.Core.modWalkParam(0, page.Core.PARAM.MOD_WALK_RATE),
+        value: 60,
+      });
+    setValue(page, page.document.getElementById("modWalkSeed0"), "999");
+    assert.deepEqual(
+      lastParam(page, page.Core.modWalkParam(0, page.Core.PARAM.MOD_WALK_SEED)), {
+        param: page.Core.modWalkParam(0, page.Core.PARAM.MOD_WALK_SEED),
+        value: 999,
+      });
+    setValue(page, page.document.getElementById("modShSeed0"), "777");
+    assert.deepEqual(lastParam(page, page.Core.modShParam(0)), {
+      param: page.Core.modShParam(0),
+      value: 777,
+    });
+    setValue(page, page.document.getElementById("modCcNumber0"), "74");
+    assert.deepEqual(lastParam(page, page.Core.modCcParam(0)), {
+      param: page.Core.modCcParam(0),
+      value: 74,
+    });
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Live source values report generated levels as read-only feedback", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openFxWorkspace(page);
+    const valueIds = [
+      ...[0, 1, 2, 3].map((index) => `modLfoValue${index}`),
+      ...[0, 1].map((index) => `modWalkValue${index}`),
+      ...[0, 1].map((index) => `modShValue${index}`),
+      ...[0, 1, 2, 3].map((index) => `modCcValue${index}`),
+    ];
+    for (const id of valueIds) {
+      const element = page.document.getElementById(id);
+      assert.ok(element, `${id} must exist`);
+      assert.equal(element.tagName, "OUTPUT",
+        `${id} must be read-only feedback, not an editable field`);
+      assert.equal(element.driftControl, undefined,
+        `${id} must not expose an editing control API`);
+    }
+    const values = new Array(page.Core.MOD_SOURCE.COUNT).fill(0);
+    values[page.Core.MOD_SOURCE.LFO1] = 9830;
+    values[page.Core.MOD_SOURCE.WALK1] = -9830;
+    values[page.Core.MOD_SOURCE.SH1] = 16384;
+    values[page.Core.MOD_SOURCE.CC1] = 3277;
+    emitState(page, { modSourceValue: values });
+    assert.equal(page.document.getElementById("modLfoValue0").textContent,
+      "30%");
+    assert.equal(page.document.getElementById("modWalkValue0").textContent,
+      "-30%");
+    assert.equal(page.document.getElementById("modShValue0").textContent,
+      "50%");
+    assert.equal(page.document.getElementById("modCcValue0").textContent,
+      "10%");
+    const liveValue = page.document.getElementById("modLfoValue0");
+    liveValue.click();
+    assert.equal(page.document.activeElement !== liveValue, true,
+      "clicking a live value must never open an editing session");
+    assert.equal(liveValue.querySelector("input"), null,
+      "a live value must not contain an editable field");
+    assert.equal(liveValue.textContent, "30%",
+      "clicking a live value must not change the reported level");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("STATE updates respect focused, dragging and exact-entry FX sessions", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openFxWorkspace(page);
+    valueButtonOf(page, "delayTime").click();
+    const entry = entryOf(page, "delayTime");
+    entry.value = "222";
+    emitState(page, { delayTimeMs: 90 });
+    assert.equal(entry.hidden, false,
+      "an open exact-entry session must survive a STATE update");
+    entry.dispatchEvent(keyEvent(page, "Enter"));
+    assert.equal(valueTextOf(page, "delayTime"), "222 ms");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, page.Core.PARAM.DELAY_TIME_MS), {
+      param: page.Core.PARAM.DELAY_TIME_MS,
+      value: 222,
+    });
+    const sizeSurface = surfaceOf(page, "reverbSize");
+    sizeSurface.focus();
+    emitState(page, { reverbSize: 90 });
+    assert.equal(valueTextOf(page, "reverbSize"), "60%",
+      "a focused knob must not be overwritten by STATE");
+    sizeSurface.blur();
+    emitState(page, { reverbSize: 90 });
+    assert.equal(valueTextOf(page, "reverbSize"), "90%",
+      "after focus leaves, STATE must render");
+    const rate = page.document.getElementById("modLfoRate0");
+    rate.focus();
+    emitState(page, { modLfoRate: [300, 73, 110, 157] });
+    assert.equal(rate.value, "50",
+      "a focused source input must keep the user's value");
+    rate.blur();
+    emitState(page, { modLfoRate: [300, 73, 110, 157] });
+    assert.equal(rate.value, "300",
+      "after focus leaves, STATE must update the source input");
+    const amount = surfaceOf(page, "modAmount3");
+    amount.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 51 }));
+    amount.dispatchEvent(pointerEvent(page, "pointermove",
+      { clientY: 270, pointerId: 51 }));
+    assert.equal(valueTextOf(page, "modAmount3"), "+10%");
+    emitState(page, { modSlotAmount: [0, 0, 0, 32767, 0, 0, 0, 0] });
+    assert.equal(valueTextOf(page, "modAmount3"), "+10%",
+      "a dragging amount knob must not be overwritten by STATE");
+    amount.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 270, pointerId: 51 }));
+    emitState(page, { modSlotAmount: [0, 0, 0, 32767, 0, 0, 0, 0] });
+    assert.equal(valueTextOf(page, "modAmount3"), "+100%",
+      "after the drag ends, STATE must render the route amount");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
