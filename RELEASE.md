@@ -33,6 +33,15 @@ expects 384 frames / 768 interleaved stereo samples. A performance-macro
 regression proves that `process(384)` equals three successive `process(128)`
 calls and that split 64+64-frame calls preserve the remainder across quanta.
 
+The 39/39 browser figure is the state of the suite at the 0.25.0 gate. The
+subsequent Perform-first browser UI redesign (no firmware, protocol, STATE
+schema, Scene schema, opcode, parameter-id or range changes) extended the
+browser suite with a full-page UI seam; as of 2026-11-20 the suite is
+**121/121 browser tests passing** alongside the unchanged **25/25 host tests**,
+and the redesigned page boots in a real browser with no console or startup
+errors. The release-candidate listening, long-soak and subjective audio gates
+below are unchanged and remain open.
+
 Firmware 0.25.0 builds passed with the pinned PlatformIO/ESP-IDF toolchain:
 
 ```powershell
@@ -383,6 +392,8 @@ python tools/release/check_autosave_restart.py
 ## Documentation
 
 `README.md` is the user and maintainer reference for wiring, build/flash,
-Serial commands, English browser operation, MIDI mapping, Scene/version policy,
-quality profiles, diagnostics, known limits and test coverage. This file records
-the release-candidate gate status; it does not replace the README.
+Serial commands, the redesigned six-workspace English browser UI (Perform,
+Sequencer, Sound, FX & Mod, Scenes, Diagnostics) with its knob/fader gesture
+reference, MIDI mapping, Scene/version policy, quality profiles, diagnostics,
+known limits and test coverage. This file records the release-candidate gate
+status; it does not replace the README.

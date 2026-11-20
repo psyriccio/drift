@@ -1,0 +1,83 @@
+{
+  "url": "http://127.0.0.1:8000/web/index.html",
+  "timestamp": "2026-11-20T08:35:52.221Z",
+  "chrome": "system Chrome, headless CDP",
+  "domEvidence": {
+    "readyState": "complete",
+    "navButtons": [
+      "Perform",
+      "Sequencer",
+      "Sound",
+      "FX & Mod",
+      "Scenes",
+      "Diagnostics"
+    ],
+    "navCount": 6,
+    "workspaces": [
+      {
+        "id": "workspace-perform",
+        "hidden": false,
+        "heading": "Perform"
+      },
+      {
+        "id": "workspace-sequencer",
+        "hidden": true,
+        "heading": "Sequencer"
+      },
+      {
+        "id": "workspace-sound",
+        "hidden": true,
+        "heading": "Sound"
+      },
+      {
+        "id": "workspace-fx",
+        "hidden": true,
+        "heading": "FX & Mod"
+      },
+      {
+        "id": "workspace-scenes",
+        "hidden": true,
+        "heading": "Scenes"
+      },
+      {
+        "id": "workspace-diagnostics",
+        "hidden": true,
+        "heading": "Diagnostics"
+      }
+    ],
+    "visibleWorkspaces": [
+      "workspace-perform"
+    ],
+    "transportChildren": [
+      "transport",
+      "control",
+      "control",
+      "control",
+      "control",
+      "panic"
+    ],
+    "macroKnobs": 6,
+    "masterFader": true,
+    "panic": true,
+    "playButtons": true,
+    "horizontalOverflow": 0,
+    "title": "DRIFT"
+  },
+  "consoleErrorsOrWarnings": [],
+  "logErrorsOrWarnings": [
+    {
+      "level": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)",
+      "url": "http://127.0.0.1:8000/favicon.ico"
+    }
+  ],
+  "exceptions": [],
+  "allConsoleCalls": [],
+  "allLogEntries": [
+    {
+      "level": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)",
+      "url": "http://127.0.0.1:8000/favicon.ico"
+    }
+  ]
+}

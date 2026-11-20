@@ -254,7 +254,8 @@ render block; the I2S/render block itself is 384 frames.
   releases held notes, applies the patch and lane patterns inside one audio
   block, and only afterwards resumes scheduling. A rejected snapshot leaves
   the live Scene unchanged.
-- The Perform panel exposes **Save scene** and **Recall scene**. Save and Recall
+- The browser's **Scenes** workspace exposes **Save scene** and **Recall
+  scene**. Save and Recall
   are protocol opcodes `0x20` and `0x21`; both are also available over Bluetooth.
 - The volatile snapshot is separate from the eight user slots and the autosaved
   working state, which survive power-off in NVS. Fifty-four read-only factory
@@ -707,31 +708,106 @@ python -m http.server 8000
 ```
 
 Then open `http://localhost:8000/web/index.html`. No frontend build step is
-required.
+required: the application is one dependency-free HTML document and all UI text
+is English.
 
-The page provides English transport, tempo, metronome-level, tone, Harmonic note
-pads, Poly/Mono/Drone mode, glide, root/scale selection, chromatic or quantized
-input, register bounds, user-scale degree editing, octave, velocity, two 64-step
-Harmonic sequencer lanes with four-note chords, two Texture lanes with gate/burst/filter/
-sample-and-hold steps, Texture colour, filter, cutoff/resonance, decorrelation,
-dust, slow AM, level/width/FX-send controls, four Percussion voices with model,
-tune, decay, tone, dirt, inharmonicity, choke group, level, pan, FX send, note
-mapping and audition, four Percussion lanes with gate/accent/velocity and
-per-step offsets, a shared stereo Delay panel with layer sends, time, taps,
-ping-pong/multi-tap mode, feedback, damping, wet mix and time modulation,
-a Reverb panel with layer sends, size, damping, wet mix, modulation depth/rate,
-a Quality profile selector with Balanced Space and Wide Harmony plus a voice
-limit selector, volatile Scene Save/Recall controls, eight user Scene slots with
-save/load and occupied-slot identification, 54 read-only Factory scenes grouped
-as Original 0..3, Ambient / Drone 4..23, IDM 24..43 and Dub 44..53 with load and
-copy-to-slot, persistent Resume-on-power-on, a Performance macros panel
-with Density, Motion, Tension, Space, Dirt, Chaos and Master Volume, a Modulation panel with four LFOs, six random/triggered
-sources, four MIDI CC sources and eight editable routes,
-a Rhythm lane editor with Euclidean, probability, velocity,
-ratchet, swing, microtiming and seed controls, oscillator balance and waveform,
-semitone or ratio intervals, coarse/fine tuning, dissonance, pulse width, filter
-mode/cutoff/resonance, filter envelope, drive, wavefold, hard sync, pitch/filter
-drift, attack/release, level, pan, pitch bend and diagnostics over both transports.
+### Application shell
+
+The page opens as a perform-first instrument with six workspaces selected from
+a persistent navigation bar: **Perform** (the opening workspace), **Sequencer**,
+**Sound**, **FX & Mod**, **Scenes** and **Diagnostics**. A persistent header
+carries the connection status with the Connect Bluetooth, Connect Serial,
+Reconnect and Disconnect controls. A sticky transport bar always carries Play,
+Stop, Tempo, the metronome level, the A/B/C/D variation state and mode, the
+single Master Volume fader with its peak readout, and Panic. Switching
+workspaces changes only which task area is visible: it never sends transport,
+Scene or connection commands and never interrupts audio. On narrow screens the
+transport bar re-flows into a compact sticky layout that keeps Play/Stop,
+Tempo, Master Volume and Panic reachable without covering page content.
+Workspaces other than the active one are hidden from display and removed from
+keyboard and screen-reader navigation.
+
+### Workspaces
+
+- **Perform** holds the six performance macros as large knobs — Density,
+  Motion, Tension, Space, Dirt and Chaos, each with a marked neutral centre —
+  a compact Generative summary
+  with an explicit Regenerate action plus an advanced seed/lock/bounds editor,
+  the Harmonic note keyboard, Velocity, Glide and Pitch Bend, the Poly/Mono/
+  Drone selector, All Notes Off, and a Scene audition shortcut that selects
+  without loading and reports the last confirmed Scene operation. Variation
+  selection stays in the persistent transport bar.
+- **Sequencer** shows one lane at a time. A single lane selector covers both
+  Harmonic lanes (0 and 7), both Texture lanes (1 and 2) and the four
+  Percussion lanes (3-6); beside it are the common lane controls (enable,
+  length, division, direction, position and clear), one Step Grid shown in
+  16-step pages for longer patterns, one engine-specific Step Inspector —
+  Harmonic four-note chords with octave, velocity and audition; Texture
+  gate/burst/filter/S&H flags with their values; Percussion gate/accent,
+  velocity and the four offsets — and the selected lane's Rhythm editor with
+  probability, velocity variation, ratchets, swing, microtiming, seed and
+  Euclidean controls. The selected step is remembered per lane, and Clear
+  Lane is deliberately separated from routine editing.
+- **Sound** separates Harmonic, Texture and Percussion editing. Harmonic
+  follows voice/field, oscillators, amp, filter, character/drift and output
+  groups. Texture groups source colour, filter/routing, dust, slow AM and
+  output. Percussion selects one of four voices for detailed editing with
+  model, tune, decay, tone, dirt, inharmonicity, level, pan and FX send,
+  Audition for the selected voice, and a compact note/choke overview.
+- **FX & Mod** presents the shared stereo Delay and the Reverb as focused
+  processor panels, fader-based Harmonic, Texture and Percussion sends and wet
+  mixes, separate movement groups, a compact eight-route modulation matrix,
+  collapsible LFO, Random Walk, S&H and MIDI CC source groups, and read-only
+  live modulation values.
+- **Scenes** separates the 54 read-only Factory scenes (grouped Original 0..3,
+  Ambient / Drone 4..23, IDM 24..43 and Dub 44..53, with search and a Copy to
+  slot action that names its destination), the eight persistent user slots
+  with occupied state and Save/Load, the volatile Scene Save/Recall, the JSON
+  Download/Import archive, and the persistent Resume-on-power-on setting.
+- **Diagnostics** is the on-demand health and maintenance workspace rather than
+  a permanent sidebar: health, CPU/render timing, fault, audio and memory
+  summaries come first, the complete diagnostic values sit under an Advanced
+  disclosure, and the maintenance controls — Diagnostic Tone, Refresh State
+  and the severity-aware log — live here rather than in Perform.
+
+Every capability of the previous single-page layout remains reachable; no
+control was removed. The former Perform-panel maintenance controls now live in
+Diagnostics, and Master Volume has exactly one editor, in the persistent
+transport bar.
+
+### Knob and fader operation
+
+Continuous performance, sound-design, modulation and per-step parameters use
+reusable knob and fader controls. Discrete identifiers and counts remain number
+fields, steppers, selects, segmented controls or toggles. Knobs and faders
+share one interaction model:
+
+- Drag vertically to change a value. Hold Shift while dragging for fine
+  adjustment. An engaged drag captures the pointer, so touch and pen drags
+  adjust the control instead of scrolling the page.
+- Keyboard operation never requires a pointer: arrow keys change by one step,
+  Shift plus an arrow is a fine step, and Page Up/Page Down and Home/End reach
+  larger jumps and the range ends.
+- Click the formatted value to type an exact number. Enter commits, Escape
+  cancels, and the entry is validated against the parameter's real range and
+  step before any command is sent, so custom controls cannot send invalid
+  values.
+- Double-click a knob or fader to reset it to its declared default or neutral
+  value. The reset value is defined per parameter — macro neutral is the marked
+  centre — not guessed from the dial geometry.
+- Mouse wheel changes a value only while that control is focused or actively
+  engaged; ordinary page scrolling is never hijacked.
+- Disabled controls reject pointer, wheel, keyboard and exact-entry input and
+  expose the same disabled state visually and programmatically.
+- Live STATE updates never overwrite a control you are dragging, focusing or
+  typing into.
+
+Knob position never hides the setting: every control shows its formatted value
+with units such as percent, milliseconds, hertz, semitones and cents, and
+preserves the existing linear, logarithmic and envelope mappings, so the
+redesign changes presentation rather than sound. Bipolar controls show a centre
+mark and signed values, and macro non-neutral states are visible at a glance.
+
 Bluetooth devices are advertised as `DRIFT`. Connecting, disconnecting or
 reconnecting the page never sends Stop, and the firmware never stops audio because
 a control link changed. Each BLE connect/disconnect resets the BLE-MIDI parser and
