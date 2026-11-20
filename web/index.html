@@ -671,33 +671,27 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
 
       <div class="control" id="percussionStepControl">
         <div class="control-head">
-          <label>Percussion step</label>
-          <output id="percStepLabel">Lane 1 / step 1</output>
+          <label>Percussion step inspector</label>
+          <output id="percStepLabel">P1 / step 1</output>
         </div>
         <div class="inline">
-          <label class="toggle">Lane
-            <select id="percStepLane" disabled>
-              <option value="0" selected>1</option>
-              <option value="1">2</option>
-              <option value="2">3</option>
-              <option value="3">4</option>
-            </select>
-          </label>
           <label class="toggle">Step
             <select id="percStepIndex" disabled></select>
           </label>
           <label class="toggle"><input id="percStepGate" type="checkbox" disabled> Gate</label>
           <label class="toggle"><input id="percStepAccent" type="checkbox" disabled> Accent</label>
-          <label class="toggle">Velocity <input id="percStepVelocity" type="number" min="1" max="127" step="1" value="100" disabled></label>
+        </div>
+        <div class="knob-row" style="margin-top:8px">
+          <div id="percStepVelocityHost"></div>
+          <div id="percStepTuneHost"></div>
+          <div id="percStepDecayHost"></div>
+          <div id="percStepToneHost"></div>
+          <div id="percStepDirtHost"></div>
         </div>
         <div class="inline" style="margin-top:8px">
-          <label class="toggle">Tune offset <input id="percStepTune" type="number" min="0" max="127" step="1" value="64" disabled></label>
-          <label class="toggle">Decay scale <input id="percStepDecay" type="number" min="0" max="127" step="1" value="64" disabled></label>
-          <label class="toggle">Tone offset <input id="percStepTone" type="number" min="0" max="127" step="1" value="64" disabled></label>
-          <label class="toggle">Dirt offset <input id="percStepDirt" type="number" min="0" max="127" step="1" value="64" disabled></label>
           <button id="percStepClear" disabled>Clear step</button>
         </div>
-        <p class="hint">Percussion steps are one-shot. Gate fires the hit, accent adds velocity, and the four step values offset the selected voice settings.</p>
+        <p class="hint">Percussion steps are one-shot: Gate fires the hit during playback and Accent adds velocity; neither triggers a sound while editing. Velocity and the four offsets shape the selected voice for this step only. To hear the selected voice immediately, use Audition in the Sound workspace. Clear step drops the step's flags while keeping its values.</p>
       </div>
 
       <div class="control">
@@ -5495,15 +5489,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     percMapping: document.getElementById("percMapping"),
     percLanesHost: document.getElementById("percLanes"),
     percStepLabel: document.getElementById("percStepLabel"),
-    percStepLane: document.getElementById("percStepLane"),
     percStepIndex: document.getElementById("percStepIndex"),
     percStepGate: document.getElementById("percStepGate"),
     percStepAccent: document.getElementById("percStepAccent"),
-    percStepVelocity: document.getElementById("percStepVelocity"),
-    percStepTune: document.getElementById("percStepTune"),
-    percStepDecay: document.getElementById("percStepDecay"),
-    percStepTone: document.getElementById("percStepTone"),
-    percStepDirt: document.getElementById("percStepDirt"),
     percStepClear: document.getElementById("percStepClear"),
     notePads: document.getElementById("notePads"),
     noteOut: document.getElementById("noteOut"),
@@ -6102,6 +6090,39 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     });
     document.getElementById(`${spec.id}Host`).append(widget.root);
     textureStepControls[spec.id] = widget;
+  }
+
+  const percussionStepControls = {};
+  const percussionStepValueSpecs = [
+    {
+      id: "percStepVelocity", label: "Velocity", field: "velocity",
+      min: 1, max: 127, step: 1, value: 100, size: "compact", resetValue: 100,
+    },
+    {
+      id: "percStepTune", label: "Tune offset", field: "tune",
+      min: 0, max: 127, step: 1, value: 64, size: "compact", resetValue: 64,
+    },
+    {
+      id: "percStepDecay", label: "Decay scale", field: "decay",
+      min: 0, max: 127, step: 1, value: 64, size: "compact", resetValue: 64,
+    },
+    {
+      id: "percStepTone", label: "Tone offset", field: "tone",
+      min: 0, max: 127, step: 1, value: 64, size: "compact", resetValue: 64,
+    },
+    {
+      id: "percStepDirt", label: "Dirt offset", field: "dirt",
+      min: 0, max: 127, step: 1, value: 64, size: "compact", resetValue: 64,
+    },
+  ];
+  for (const spec of percussionStepValueSpecs) {
+    const widget = window.DriftControls.createKnob({
+      disabled: true,
+      ...spec,
+      onInput: (value) => updatePercussionStepValue(spec.field, value),
+    });
+    document.getElementById(`${spec.id}Host`).append(widget.root);
+    percussionStepControls[spec.id] = widget;
   }
 
   function signedText(value) {
@@ -6831,9 +6852,8 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         : []),
       ...percussionMappingControls.flatMap((entry) =>
         [entry.note, entry.choke]),
-      ui.percStepLane, ui.percStepIndex, ui.percStepGate, ui.percStepAccent,
-      ui.percStepVelocity, ui.percStepTune, ui.percStepDecay,
-      ui.percStepTone, ui.percStepDirt, ui.percStepClear,
+      ui.percStepIndex, ui.percStepGate, ui.percStepAccent,
+      ui.percStepClear,
       ...modControls,
      ]) {
       element.disabled = !enabled;
@@ -6842,6 +6862,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       glideKnob, bendKnob, ...Object.values(harmonicControls),
       ...Object.values(textureControls),
       ...Object.values(textureStepControls),
+      ...Object.values(percussionStepControls),
       ...(percussionEditorWidgets
         ? Object.values(percussionEditorWidgets) : [])]) {
       widget.setDisabled(!enabled);
@@ -7646,7 +7667,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     const length = laneLengthCache[slot];
     laneSelectedSteps[slot] = Math.max(0, Math.min(length - 1,
       laneSelectedSteps[slot]));
-    ui.percStepLane.value = String(lane);
     ui.percStepIndex.replaceChildren();
     for (let index = 0; index < length; index += 1) {
       const option = document.createElement("option");
@@ -7655,16 +7675,22 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.percStepIndex.append(option);
     }
     ui.percStepIndex.value = String(laneSelectedSteps[slot]);
+    renderPercussionStepInspector(lane);
+  }
+
+  function renderPercussionStepInspector(lane) {
+    const def = LANE_DEFS[selectedLane];
+    const slot = def.slot;
     const step = percussionCurrentStep(lane);
     ui.percStepGate.checked = Boolean(step.flags & Core.PERCUSSION_STEP.GATE);
     ui.percStepAccent.checked = Boolean(step.flags & Core.PERCUSSION_STEP.ACCENT);
-    ui.percStepVelocity.value = String(step.velocity);
-    ui.percStepTune.value = String(step.tune);
-    ui.percStepDecay.value = String(step.decay);
-    ui.percStepTone.value = String(step.tone);
-    ui.percStepDirt.value = String(step.dirt);
+    percussionStepControls.percStepVelocity.setValueRebind(step.velocity);
+    percussionStepControls.percStepTune.setValueRebind(step.tune);
+    percussionStepControls.percStepDecay.setValueRebind(step.decay);
+    percussionStepControls.percStepTone.setValueRebind(step.tone);
+    percussionStepControls.percStepDirt.setValueRebind(step.dirt);
     ui.percStepLabel.textContent =
-      `Lane ${lane + 1} / step ${laneSelectedSteps[slot] + 1}`;
+      `${def.name} / step ${laneSelectedSteps[slot] + 1}`;
   }
 
   const MOD_SOURCE_NAMES = [
@@ -8021,6 +8047,29 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     const step = normalizePercussionStep(percussionLanes[lane][index]);
     percussionLanes[lane][index] = step;
     sendAction(() => client.setPercussionSteps(lane, index, [step]));
+  }
+
+  const percussionStepSendTimers = new Map();
+
+  function schedulePercussionStepSend(lane, index) {
+    const step = normalizePercussionStep(percussionLanes[lane][index]);
+    percussionLanes[lane][index] = step;
+    const key = `${lane}:${index}`;
+    clearTimeout(percussionStepSendTimers.get(key));
+    percussionStepSendTimers.set(key, setTimeout(() => {
+      percussionStepSendTimers.delete(key);
+      sendAction(() => client.setPercussionSteps(lane, index, [step]));
+    }, 100));
+  }
+
+  function updatePercussionStepValue(field, value) {
+    const lane = LANE_DEFS[selectedLane].lane;
+    const slot = selectedLane;
+    const index = laneSelectedSteps[slot];
+    const step = percussionCurrentStep(lane);
+    step[field] = value;
+    percussionLanes[lane][index] = normalizePercussionStep(step);
+    schedulePercussionStepSend(lane, index);
   }
 
   function updatePercussionStep(mutate) {
@@ -9112,9 +9161,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     });
   });
 
-  ui.percStepLane.addEventListener("change", () => {
-    selectLane(percussionSlotOf(Number(ui.percStepLane.value)));
-  });
   ui.percStepIndex.addEventListener("change", () => {
     selectPercussionStep(LANE_DEFS[selectedLane].lane,
       Number(ui.percStepIndex.value));
@@ -9142,25 +9188,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         : step.flags & ~Core.PERCUSSION_STEP.ACCENT;
     });
   });
-  ui.percStepVelocity.addEventListener("change", () => {
-    updatePercussionStep((step) => {
-      step.velocity = Math.max(1, Math.min(127,
-        Math.round(Number(ui.percStepVelocity.value) || 100)));
-    });
-  });
-  for (const [element, field] of [
-    [ui.percStepTune, "tune"],
-    [ui.percStepDecay, "decay"],
-    [ui.percStepTone, "tone"],
-    [ui.percStepDirt, "dirt"],
-  ]) {
-    element.addEventListener("change", () => {
-      updatePercussionStep((step) => {
-        step[field] = Math.max(0, Math.min(127,
-          Math.round(Number(element.value) || 0)));
-      });
-    });
-  }
   ui.percStepClear.addEventListener("click", () => {
     updatePercussionStep((step) => {
       step.flags = 0;

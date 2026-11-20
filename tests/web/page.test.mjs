@@ -2768,10 +2768,11 @@ test("Switching voices preserves independent values without touching lane or tra
     emitState(page, {
       flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
     });
-    openSoundWorkspace(page);
-    setValue(page, page.document.getElementById("percStepLane"), "2");
+    openSequencer(page);
+    selectLane(page, 5);
     assert.equal(page.document.getElementById("percStepLabel").textContent,
-      "Lane 3 / step 1");
+      "P3 / step 1");
+    openSoundWorkspace(page);
     selectPercussionVoice(page, 1);
     commitEntry(page, "percTune", "3000");
     commitEntry(page, "percTone", "90");
@@ -2793,10 +2794,8 @@ test("Switching voices preserves independent values without touching lane or tra
     assert.equal(valueTextOf(page, "percTune"), "55 Hz",
       "the Pulse voice must keep its own value");
     assert.equal(valueTextOf(page, "percTone"), "20");
-    assert.equal(page.document.getElementById("percStepLane").value, "2",
-      "voice switching must not alter the selected Sequencer lane");
     assert.equal(page.document.getElementById("percStepLabel").textContent,
-      "Lane 3 / step 1",
+      "P3 / step 1",
       "voice switching must not alter the selected step");
     assert.equal(laneButton(page, 5).getAttribute("aria-pressed"), "true",
       "voice switching must not alter the selected Sequencer lane");
@@ -3449,29 +3448,200 @@ test("Variation changes reload lane data and edits never target a stale lane", a
   }
 });
 
-test("Percussion step editor follows the selected lane", async () => {
+test("P1 to P4 share one Percussion step inspector bound to the unified selection", async () => {
+  const page = await loadPage();
+  try {
+    assert.equal(page.document.getElementById("percStepLane") === null, true,
+      "the duplicate Percussion lane selector must be removed");
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    selectLane(page, 3);
+    assert.equal(page.document.getElementById("percStepLabel").textContent,
+      "P1 / step 1");
+    assert.equal(page.document.getElementById("percussionLaneName")
+      .textContent, "P1");
+    stepButton(page, "#percLanes [data-lane='0'] .step-grid", 2).click();
+    percStepToggle(page, "percStepGate", true);
+    let frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
+    assert.equal(frame.payload[0], 0,
+      "P1 step edits must target percussion lane 0");
+    assert.equal(frame.payload[1], 2,
+      "P1 step edits must target the selected step");
+    const framesBefore = page.bluetooth.frames.length;
+    selectLane(page, 5);
+    assert.equal(page.bluetooth.frames.length, framesBefore,
+      "Percussion lane switching must stay protocol silent");
+    assert.equal(page.document.getElementById("percStepLabel").textContent,
+      "P3 / step 1");
+    assert.equal(page.document.getElementById("percStepIndex").value, "0",
+      "P3 must retain its own selected step");
+    stepButton(page, "#percLanes [data-lane='2'] .step-grid", 5).click();
+    percStepToggle(page, "percStepAccent", true);
+    frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
+    assert.equal(frame.payload[0], 2,
+      "P3 step edits must target percussion lane 2");
+    assert.equal(frame.payload[1], 5);
+    selectLane(page, 3);
+    assert.equal(page.document.getElementById("percStepIndex").value, "2",
+      "P1 must retain its own selected step");
+    assert.equal(page.document.getElementById("rhythmLaneLabel").textContent,
+      "P1", "the Rhythm editor must follow the selected Percussion lane");
+    for (const [slot, lane] of [[3, 0], [4, 1], [5, 2], [6, 3]]) {
+      selectLane(page, slot);
+      stepButton(page, `#percLanes [data-lane='${lane}'] .step-grid`, 1)
+        .click();
+      percStepToggle(page, "percStepGate", true);
+      frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
+      assert.equal(frame.payload[0], lane,
+        `lane slot ${slot} edits must target wire lane ${lane}`);
+    }
+    emitState(page, { percussionLaneLength: [64, 64, 64, 64] });
+    selectLane(page, 4);
+    setValue(page, page.document.getElementById("percStepIndex"), "60");
+    assert.equal([...page.document.querySelector(
+      "#percLanes [data-lane='1'] .step-grid")
+      .querySelectorAll("button")][0].dataset.step, "48",
+      "selecting a step beyond the current page must reveal its page");
+    assert.ok(stepButton(page, "#percLanes [data-lane='1'] .step-grid", 60)
+      .classList.contains("current"));
+    assert.equal(page.document.getElementById("percStepLabel").textContent,
+      "P2 / step 61");
+    assert.equal(page.document.getElementById("percStepIndex")
+      .querySelectorAll("option").length, 64,
+      "every step must stay reachable from the step select");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Percussion step inspector exposes every flag and value with existing ranges", async () => {
   const page = await loadPage();
   try {
     await connect(page);
     emitState(page, {});
     openSequencer(page);
     selectLane(page, 3);
-    assert.equal(page.document.getElementById("percStepLane").value, "0");
-    assert.equal(page.document.getElementById("percStepLabel").textContent,
-      "Lane 1 / step 1");
+    const specs = [
+      ["percStepVelocity", "Velocity", 1, 127],
+      ["percStepTune", "Tune offset", 0, 127],
+      ["percStepDecay", "Decay scale", 0, 127],
+      ["percStepTone", "Tone offset", 0, 127],
+      ["percStepDirt", "Dirt offset", 0, 127],
+    ];
+    for (const [id, label, min, max] of specs) {
+      const surface = surfaceOf(page, id);
+      assert.equal(surface.getAttribute("aria-label"), label,
+        `${id} must keep its existing name`);
+      assert.equal(surface.getAttribute("aria-valuemin"), String(min),
+        `${id} must keep its existing minimum`);
+      assert.equal(surface.getAttribute("aria-valuemax"), String(max),
+        `${id} must keep its existing maximum`);
+    }
+    for (const id of ["percStepGate", "percStepAccent"]) {
+      const box = page.document.getElementById(id);
+      assert.equal(box.tagName, "INPUT",
+        `${id} must remain a one-shot step flag`);
+      assert.equal(box.type, "checkbox");
+    }
+    const noteOnsBefore = framesOf(page,
+      page.Core.OP.PERCUSSION_NOTE_ON).length;
     stepButton(page, "#percLanes [data-lane='0'] .step-grid", 2).click();
-    page.document.getElementById("percStepGate").checked = true;
-    page.document.getElementById("percStepGate")
-      .dispatchEvent(new page.window.Event("change", { bubbles: true }));
-    const frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
-    assert.equal(frame.payload[0], 0,
-      "P1 step edits must target percussion lane 0");
-    assert.equal(frame.payload[1], 2);
-    setValue(page, page.document.getElementById("percStepLane"), "3");
-    assert.equal(laneButton(page, 6).getAttribute("aria-pressed"), "true",
-      "the Percussion lane select must drive the unified selection");
-    assert.equal(page.document.getElementById("rhythmLaneLabel").textContent,
-      "P4");
+    percStepToggle(page, "percStepGate", true);
+    percStepToggle(page, "percStepAccent", true);
+    assert.equal(framesOf(page, page.Core.OP.PERCUSSION_NOTE_ON).length,
+      noteOnsBefore,
+      "Gate and Accent must stay one-shot step flags, never live triggers");
+    assert.deepEqual(percStepBytesOf(page),
+      [page.Core.PERCUSSION_STEP.GATE | page.Core.PERCUSSION_STEP.ACCENT,
+        100, 64, 64, 64, 64],
+      "a gated accented step must encode both flags with centre values");
+    assert.ok(stepButton(page, "#percLanes [data-lane='0'] .step-grid", 2)
+      .textContent.includes("GA"),
+      "the grid must summarize gate and accent");
+    percStepEntryCommit(page, "percStepVelocity", 88);
+    percStepEntryCommit(page, "percStepTune", 70);
+    percStepEntryCommit(page, "percStepDecay", 12);
+    percStepEntryCommit(page, "percStepTone", 120);
+    percStepEntryCommit(page, "percStepDirt", 0);
+    await sleep(160);
+    assert.deepEqual(percStepBytesOf(page),
+      [page.Core.PERCUSSION_STEP.GATE | page.Core.PERCUSSION_STEP.ACCENT,
+        88, 70, 12, 120, 0],
+      "every step value must reach the wire through the compact controls");
+    const framesBefore = framesOf(page,
+      page.Core.OP.SET_PERCUSSION_STEPS).length;
+    percStepEntryCommit(page, "percStepVelocity", 999);
+    assert.equal(valueTextOf(page, "percStepVelocity"), "88",
+      "exact entry must be validated against the existing range");
+    await sleep(160);
+    assert.equal(framesOf(page, page.Core.OP.SET_PERCUSSION_STEPS).length,
+      framesBefore, "an out-of-range value must not reach the wire");
+    const inspector = page.document.getElementById("percussionStepControl");
+    for (const button of inspector.querySelectorAll("button")) {
+      assert.equal(/audition/i.test(button.textContent), false,
+        "the step inspector must not borrow the Sound Audition name");
+    }
+    assert.equal(page.document.getElementById("percAudition")
+      .closest("#sound-percussion") !== null, true,
+      "Audition must stay in the Sound workspace's Percussion subview");
+    assert.equal(inspector.contains(
+      page.document.getElementById("percAudition")), false,
+      "the step inspector must not contain the Audition action");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Percussion clear step clears only the selected step and lane", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSequencer(page);
+    selectLane(page, 3);
+    stepButton(page, "#percLanes [data-lane='0'] .step-grid", 2).click();
+    percStepToggle(page, "percStepGate", true);
+    percStepToggle(page, "percStepAccent", true);
+    percStepEntryCommit(page, "percStepVelocity", 88);
+    await sleep(160);
+    assert.deepEqual(percStepBytesOf(page),
+      [page.Core.PERCUSSION_STEP.GATE | page.Core.PERCUSSION_STEP.ACCENT,
+        88, 64, 64, 64, 64]);
+    selectLane(page, 6);
+    stepButton(page, "#percLanes [data-lane='3'] .step-grid", 4).click();
+    percStepToggle(page, "percStepGate", true);
+    assert.equal(percStepBytesOf(page)[0], page.Core.PERCUSSION_STEP.GATE);
+    selectLane(page, 3);
+    stepButton(page, "#percLanes [data-lane='0'] .step-grid", 4).click();
+    percStepToggle(page, "percStepGate", true);
+    page.document.getElementById("percStepClear").click();
+    assert.deepEqual(percStepBytesOf(page), [0, 100, 64, 64, 64, 64],
+      "clearing a step must drop its flags while keeping the stored values");
+    assert.equal(page.document.getElementById("percStepGate").checked,
+      false, "clearing must reset the inspector Gate flag");
+    assert.equal(page.document.getElementById("percStepAccent").checked,
+      false, "clearing must reset the inspector Accent flag");
+    assert.equal(stepButton(page, "#percLanes [data-lane='0'] .step-grid", 4)
+      .classList.contains("has-notes"), false,
+      "a cleared step must read as empty");
+    assert.equal(stepButton(page, "#percLanes [data-lane='0'] .step-grid", 2)
+      .classList.contains("has-notes"), true,
+      "clear step must not touch other steps of the lane");
+    selectLane(page, 6);
+    assert.equal(stepButton(page, "#percLanes [data-lane='3'] .step-grid", 4)
+      .classList.contains("has-notes"), true,
+      "clear step must not touch the other Percussion lanes");
+    const clearStepRow = page.document.getElementById("percStepClear")
+      .closest(".inline");
+    assert.notEqual(clearStepRow,
+      page.document.getElementById("percStepIndex").closest(".inline"),
+      "Clear step must be separated from routine step edits");
+    assert.equal(page.document.getElementById("percussionStepControl")
+      .contains(page.document.getElementById("laneClear")), false,
+      "the destructive Clear lane must stay in the common lane shell");
     assert.deepEqual(readConsoleErrors(page), []);
   } finally {
     await page.close();
@@ -3556,6 +3726,24 @@ function texStepEntryCommit(page, id, value) {
 
 function texStepBytesOf(page) {
   const frame = lastFrameOf(page, page.Core.OP.SET_TEXTURE_STEPS);
+  return [...frame.payload.slice(3)];
+}
+
+function percStepToggle(page, id, on) {
+  const box = page.document.getElementById(id);
+  box.checked = on;
+  box.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+}
+
+function percStepEntryCommit(page, id, value) {
+  valueButtonOf(page, id).click();
+  const entry = entryOf(page, id);
+  entry.value = String(value);
+  entry.dispatchEvent(keyEvent(page, "Enter"));
+}
+
+function percStepBytesOf(page) {
+  const frame = lastFrameOf(page, page.Core.OP.SET_PERCUSSION_STEPS);
   return [...frame.payload.slice(3)];
 }
 
