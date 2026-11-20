@@ -31,8 +31,46 @@ Chaos, a complete volatile Scene snapshot with atomic validated recall, BLE-MIDI
 Bluetooth control, live diagnostics, a diagnostic stereo tone, and
 offline tone/drone/texture/percussion renderers built from the same DSP source as
 the firmware. The dependency-free
-browser application in `web/index.html` exposes the same controls and diagnostics
-over Web Bluetooth and Web Serial.
+browser application, built from modules under `web/src/` into the single
+self-contained document `web/dist/index.html`, exposes the same controls and
+diagnostics over Web Bluetooth and Web Serial.
+
+## Safety, warranty and licensing
+
+**Hearing safety.** DRIFT controls an instrument that can produce loud sound.
+Set a comfortable listening level before playing, use the master volume and
+Panic controls deliberately, and protect your hearing. Do not use the
+instrument or this controller at a volume that masks warning sounds or causes
+discomfort. Audio continues on the instrument if a control link drops.
+
+**No warranty.** The software and documentation are provided "as is", without
+warranty of any kind, express or implied, including but not limited to the
+warranties of title, non-infringement, merchantability or fitness for a
+particular purpose. You are responsible for determining whether the software
+is appropriate for your use and for any risk arising from it.
+
+**Licence.** DRIFT firmware, the DRIFT control surface and the DRIFT Controller
+application are licensed under the Apache License, Version 2.0
+(Apache-2.0). The full text is in [LICENSE](LICENSE). Third-party attribution
+notices are in [NOTICE](NOTICE), and the generated name/version/licence
+inventory for npm packages and Rust crates is in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The same licence and notices
+are shown in the application's About dialog; the Windows installer displays the
+licence before installation, and the Linux deb installs all three files.
+
+**Contributions.** Contributions are accepted under Apache-2.0 without an
+additional contributor licence agreement. By submitting a change you confirm
+that you have the right to license it under those terms. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Project names.** The Apache-2.0 licence covers the software. It does not
+grant permission to use the names "DRIFT" or "DRIFT Controller", the project
+logo or other brand identifiers, except as required for reasonable and
+customary use in describing the origin of the work. Brand protection, if
+wanted, is a separate policy.
+
+These statements are engineering choices and a plain-language summary, not
+legal advice.
 
 ## Hardware
 
@@ -660,6 +698,17 @@ to COM4; the S3 environment uses PlatformIO port auto-detection. C3 is not a
 release target for dense factory scenes. Close any other program using the port
 before flashing or monitoring.
 
+Paired releases also attach two flashable ESP32-S3 images built from the same
+PlatformIO output. The full image writes the bootloader, partition table and
+application from offset `0x0`; the application image writes only the application
+at its partition offset. The full image covers the NVS range with `0xFF`, so it
+clears the eight user Scene slots; the application image preserves them.
+
+```powershell
+esptool.py --chip esp32s3 -p COM7 write_flash 0x0 "DRIFT-firmware-0.25.0-esp32s3-full.bin"
+esptool.py --chip esp32s3 -p COM7 write_flash 0x90000 "DRIFT-firmware-0.25.0-esp32s3.bin"
+```
+
 ## Serial control
 
 The USB Serial/JTAG console runs at 115200 baud.
@@ -700,16 +749,33 @@ Program Change slot loads.
 
 ## Browser control
 
-Serve the repository locally. Web Bluetooth and Web Serial require a secure
+The surface is written as source modules under `web/src/` and compiled into one
+self-contained document, `web/dist/index.html`. Markup and styles stay in
+`web/index.html`, which is the document template; the build inlines the compiled
+module graph at its `<!-- build:bundle -->` marker. esbuild is the only
+development dependency and the artifact has no runtime dependencies. All UI text
+is English.
+
+```powershell
+npm install
+npm run build
+```
+
+Serve the built artifact locally. Web Bluetooth and Web Serial require a secure
 context; `localhost` qualifies but `file://` does not:
 
 ```powershell
-python -m http.server 8000
+npm run serve
 ```
 
-Then open `http://localhost:8000/web/index.html`. No frontend build step is
-required: the application is one dependency-free HTML document and all UI text
-is English.
+Then open `http://localhost:8080/`. Opening `web/dist/index.html` directly from
+disk does not work, because the browser withholds Bluetooth and Serial from
+non-secure origins. `python -m http.server` over `web/dist` works equally well.
+
+Both browser links sit behind the control-transport contract in
+`web/src/transport/`. The application asks the host selector for a transport and
+never calls Web Bluetooth or Web Serial directly; the same contract is exercised
+by `tests/web/transport.test.mjs`.
 
 ### Application shell
 
@@ -726,6 +792,292 @@ transport bar re-flows into a compact sticky layout that keeps Play/Stop,
 Tempo, Master Volume and Panic reachable without covering page content.
 Workspaces other than the active one are hidden from display and removed from
 keyboard and screen-reader navigation.
+
+### Windows desktop application
+
+The same single-file surface ships in a native Tauri v2 window. The shell in
+`src-tauri/` embeds `web/dist/index.html` at build time; there is no dev server
+and no runtime JavaScript dependency outside the document. The product name,
+window title and identifier are fixed as **DRIFT Controller** and
+`dev.drift.controller`. The window opens at 1280x800 with a 960x640 minimum and
+is resizable.
+
+Prerequisites:
+
+- Rust stable for the MSVC target (`rustup default stable-x86_64-pc-windows-msvc`).
+- Visual Studio Build Tools with **Desktop development with C++** (the MSVC
+  linker and a Windows SDK). Run the commands below from a **Developer
+  PowerShell** so `link.exe` is on `PATH`.
+- Node 22 or newer (the repository is developed with Node 24).
+- The Microsoft Edge WebView2 Evergreen runtime. The NSIS installer uses
+  Tauri's `downloadBootstrapper` mode, so it downloads and installs WebView2
+  when the runtime is missing.
+
+```powershell
+npm install
+npm run tauri:dev     # builds web/dist, then opens the native window
+npm run tauri:build   # builds the surface, then the NSIS and MSI installers
+```
+
+Installers are written under `src-tauri/target/release/bundle/`:
+
+```text
+bundle/nsis/DRIFT Controller_0.1.0_x64-setup.exe
+bundle/msi/DRIFT Controller_0.1.0_x64_en-US.msi
+```
+
+The NSIS installer is per-user (`currentUser`), needs no administrator rights
+and creates a Start menu shortcut. It displays the Apache-2.0 licence before
+installation, and About shows the same licence and third-party notices. The MSI
+is the standard Tauri per-machine package and may prompt for elevation.
+Uninstalling is available from Windows Settings; the application starts no
+service, tray icon or background process.
+
+The desktop Rust shell registers no plugins, commands or network clients beyond
+the native Bluetooth bridge, and the capability grant is limited to the core
+window, webview and event defaults. The Android build adds only the in-repo
+permission plugin described under **Android application**. The page makes no
+outbound requests and runs entirely from the embedded artifact. The placeholder icon set in
+`src-tauri/icons/` is generated reproducibly by `npm run icons`. The desktop
+shell exposes native Bluetooth through `src-tauri/src/ble/` and does not expose
+Serial, so Bluetooth is the only control transport in the desktop application.
+The bridge never starts, stops or reconfigures the instrument's audio by itself.
+
+The Windows binaries are intentionally unsigned, so SmartScreen shows the
+standard **Windows protected your PC** prompt on first launch. Choose **More
+info** and then **Run anyway** only after verifying the release checksum. Code
+signing is not configured in this repository. Release notes publish the
+checksums for both installer files.
+
+### Linux desktop application
+
+The same shell builds for Linux with the Tauri v2 bundler. Two package formats
+are shipped: an **AppImage** that runs without installation and a **deb** for
+Debian-derived distributions. Flatpak and Snap are intentionally absent: there
+is no Flatpak manifest and no Snapcraft file in the repository, and neither is
+part of the release.
+
+Prerequisites:
+
+- A Debian or Ubuntu desktop. The package build below is validated on
+  Ubuntu 24.04; Ubuntu 22.04 also compiles.
+- Node 22 or newer (the repository is developed with Node 24) and Rust stable
+  with the `rustfmt` and `clippy` components.
+- WebKitGTK 4.1 and the Tauri build dependencies:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential pkg-config patchelf \
+  libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+  libjavascriptcoregtk-4.1-dev librsvg2-dev libdbus-1-dev
+```
+
+- BlueZ 5.x with `bluetoothd` running and the local adapter powered. The
+  native bridge talks to BlueZ over the system D-Bus as the desktop user, so it
+  needs neither `sudo` nor an extra group on a stock Ubuntu install. Check with
+  `systemctl status bluetooth`, `rfkill list bluetooth` (unblock with
+  `rfkill unblock bluetooth` when it is soft-blocked) and `bluetoothctl show`
+  (`Powered: yes`). The instrument advertises as `DRIFT`; connect from the
+  application rather than pairing it in the system settings. Only one
+  application instance should hold the link at a time.
+
+Build both packages from the repository root:
+
+```bash
+npm ci
+npm run tauri:build:linux
+```
+
+`tauri:build:linux` rebuilds `web/dist` and passes
+`--bundles appimage,deb` to the Tauri CLI, which overrides the Windows target
+list only for that command. `npm run tauri:build` still produces the Windows
+NSIS and MSI installers from `src-tauri/tauri.conf.json`.
+
+Artifacts are written under `src-tauri/target/release/bundle/`:
+
+```text
+bundle/appimage/DRIFT Controller_0.1.0_amd64.AppImage
+bundle/deb/DRIFT Controller_0.1.0_amd64.deb
+```
+
+Run the AppImage without installing it:
+
+```bash
+chmod +x "src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.0_amd64.AppImage"
+"src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.0_amd64.AppImage"
+```
+
+The AppImage mounts itself with FUSE. Ubuntu 24.04 no longer installs the
+FUSE 2 runtime by default; install `libfuse2t64`, or run the AppImage with
+`--appimage-extract-and-run`, which unpacks it to a temporary directory first.
+
+Install, launch and remove the deb:
+
+```bash
+sudo apt install "./src-tauri/target/release/bundle/deb/DRIFT Controller_0.1.0_amd64.deb"
+# or: sudo dpkg -i "DRIFT Controller_0.1.0_amd64.deb"
+sudo apt remove drift-controller
+```
+
+Installing registers **DRIFT Controller** in the application menu. The deb
+declares the WebKitGTK 4.1 runtime libraries as dependencies, and removing it
+uninstalls the binary, desktop entry and icons. The deb installs `LICENSE`,
+`NOTICE` and `THIRD_PARTY_NOTICES.md` under
+`/usr/share/doc/drift-controller/`. Tauri's deb bundler does not consume
+`bundle.licenseFile` itself, so those files are added through
+`bundle.linux.deb.files`; the Windows NSIS installer uses `bundle.licenseFile`
+directly. Neither package is signed.
+
+The Linux build embeds the same single-file surface, the same protocol core and
+the same `btleplug` crate as the Windows build; on Linux `btleplug` uses its
+BlueZ backend. Bluetooth is the only control transport in the desktop
+application: Serial is not exposed and the surface makes no outbound network
+requests.
+
+### Android application
+
+The same single-file surface ships as an Android APK. The application
+identifier is fixed at `dev.drift.controller`, the minimum version is
+**Android 8.0 (API 26)**, and the target/compile SDK is **36**. The Android
+project source lives in `src-tauri/gen/android` and is committed so a checkout
+builds without regenerating it. Only real build output (`.gradle`, `build/`,
+`local.properties`, generated Tauri wiring) and signing credentials are
+ignored.
+
+Bluetooth is the only control transport in the Android application. Serial is
+not offered. There is no foreground service, no background process and no
+audio playback in the application; audio always stays on the instrument.
+
+**Install from an APK.** Copy the APK to the phone or tablet, open it, and
+allow installation from **unknown sources** for the file manager or browser
+that opens it.
+Android 8.0 or newer and Bluetooth Low Energy are required
+(`android.hardware.bluetooth_le` is a required feature). Because
+`dev.drift.controller` does not change between builds, a newer APK installs
+over the previous one and keeps its data instead of creating a second
+application. Uninstalling removes the application and leaves no service or
+background process behind.
+
+**Permissions.** Android 12 and newer ask for **Nearby devices**
+(`BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`). Android 8 through 11 ask for
+location, and location is used only for Bluetooth scanning; the legacy
+`BLUETOOTH` and `BLUETOOTH_ADMIN` permissions are declared only up to API 30.
+The application shows a short rationale before the system dialog. A denial
+leaves a persistent English message in the connection area, and a permanent
+denial shows **Open app settings**, which opens
+Settings > Apps > DRIFT Controller > Permissions. The in-repo Kotlin plugin
+`BlePermissionsPlugin` supplies the runtime state and request; the JavaScript
+commands are:
+
+```text
+android_ble_permission_status
+android_ble_request_permissions
+android_ble_open_settings
+```
+
+**Native Bluetooth link.** Android uses the same `btleplug` bridge as the
+desktop builds, through its `droidplug` GATT backend. The Rust manager
+initialises the JNI layer lazily, immediately before the first scan or connect,
+and retries if the Android runtime has not published its context yet
+(`src-tauri/src/ble/init.rs`). The btleplug Android Java classes are vendored
+under `src-tauri/gen/android/app/src/main/java/com/nonpolynomial` and are kept
+intact by the ProGuard rules in release builds. **Connect Bluetooth** scans for
+the DRIFT service, shows the instrument picker when more than one is found, and
+carries protocol frames in both directions. Inbound notifications are raw
+`ArrayBuffer`s. Windows and Linux also send outbound frames as raw
+`Uint8Array` bodies. Android's webview IPC cannot carry a raw request body, so
+that adapter sends one base64 `frame` field instead; Rust decodes it to the
+same bytes. No JSON byte array is used on any platform, and no protocol byte,
+sequence number, CRC or chunk size differs.
+
+**Background and link loss.** When the webview becomes visible again after
+being hidden, the application requests one fresh State and refreshes the lane
+and Scene information the current workspace uses. It does not reconnect on its
+own, does not change the workspace or selected lane, and never sends Stop.
+Polling is stopped while hidden. A dropped link produces one disconnected
+status and disabled controls; **Reconnect** uses the remembered instrument
+without a picker. Manual disconnect also never sends Stop, so audio on the
+instrument is unaffected.
+
+**Build prerequisites.** The build is reproducible from this repository with:
+
+- Node 22 or newer (this checkout was verified with Node 24.22.1).
+- Rust stable with the Android targets:
+
+  ```powershell
+  rustup target add aarch64-linux-android armv7-linux-androideabi `
+    i686-linux-android x86_64-linux-android
+  ```
+
+- JDK 17 (`JAVA_HOME` pointing at it).
+- Android SDK command-line tools, platform `android-36`, build-tools `36.0.0`
+  and platform-tools.
+- Android NDK **27.3.13750724** (r27d), matching Tauri's NDK 27 requirement.
+  The verified build used exactly that revision.
+- `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) pointing at the SDK, `NDK_HOME`
+  pointing at `.../ndk/27.3.13750724`, and `%ANDROID_HOME%\cmdline-tools\latest\bin`,
+  `%ANDROID_HOME%\platform-tools` and `%JAVA_HOME%\bin` on `PATH`.
+
+```powershell
+npm ci
+npm run tauri:build:android:debug  # debug-signed APK for local verification
+npm run tauri:build:android        # release APK; signing is configured below
+```
+
+Both commands rebuild `web/dist` first. The APK is written under
+`src-tauri/gen/android/app/build/outputs/apk/`. `npm run tauri:build:android`
+passes `--apk` to `tauri android build`; use `--aab` only if an app bundle is
+needed for a store, which is not part of this release.
+
+**Emulator prerequisites.** Use an x86_64 image with API 36 and hardware
+acceleration. On Windows, enable **Windows Hypervisor Platform** (WHPX) or
+Intel HAXM, then create or start an AVD:
+
+```powershell
+& "$env:ANDROID_HOME\emulator\emulator.exe" -avd Medium_Phone_API_36.1
+adb install -r "src-tauri\gen\android\app\build\outputs\apk\universal\debug\app-universal-debug.apk"
+adb shell am start -n dev.drift.controller/.MainActivity
+```
+
+Installing the same APK a second time with `adb install -r` must update the
+existing application rather than create another one.
+
+**Android release signing.** The production key is generated once, backed up
+offline and never committed. Generate it interactively (the tool prompts for
+the passwords; no password belongs in this repository):
+
+```powershell
+keytool -genkeypair -v -keystore drift-release.jks -alias drift `
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+For a local release, copy `src-tauri/gen/android/keystore.properties.example`
+to `src-tauri/gen/android/keystore.properties` and fill in `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword`. The file is ignored by git.
+For CI, use environment variables instead; they take precedence over the
+properties file:
+
+| CI secret | Environment variable | Meaning |
+|---|---|---|
+| `DRIFT_ANDROID_KEYSTORE_BASE64` | `DRIFT_ANDROID_KEYSTORE_PATH` | Decode the secret to a file in the runner workspace and point this variable at it. |
+| `DRIFT_ANDROID_KEYSTORE_PASSWORD` | `DRIFT_ANDROID_KEYSTORE_PASSWORD` | Keystore password. |
+| `DRIFT_ANDROID_KEY_ALIAS` | `DRIFT_ANDROID_KEY_ALIAS` | Key alias, for example `drift`. |
+| `DRIFT_ANDROID_KEY_PASSWORD` | `DRIFT_ANDROID_KEY_PASSWORD` | Key password. |
+
+```bash
+echo "$DRIFT_ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/drift-release.jks"
+export DRIFT_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/drift-release.jks"
+export DRIFT_ANDROID_KEYSTORE_PASSWORD="$DRIFT_ANDROID_KEYSTORE_PASSWORD"
+export DRIFT_ANDROID_KEY_ALIAS="$DRIFT_ANDROID_KEY_ALIAS"
+export DRIFT_ANDROID_KEY_PASSWORD="$DRIFT_ANDROID_KEY_PASSWORD"
+npm run tauri:build:android
+```
+
+Without those inputs the generated release build stays unsigned and is **not**
+distributable. Supplying the real keystore and running the signed release
+build remains a human/CI step, not something this repository can do for you.
+Losing the key means losing the ability to update installed applications.
 
 ### Workspaces
 
@@ -987,6 +1339,210 @@ control queue as the browser and Serial controls. Harmonic Note On/Off pass
 through the harmonic field, so quantization is applied consistently to both
 events when enabled. Other channels are ignored.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
+It has four jobs:
+
+- **Frontend** installs dependencies with `npm ci`, builds
+  `web/dist/index.html`, checks that the artifact is self-contained and runs
+  the complete `npm test` suite.
+- **Licence inventory** installs the Rust toolchain, caches the cargo registry
+  and the Rust build output, builds the artifact once and runs
+  `npm run check:licenses`. The check regenerates the inventory from
+  `package-lock.json` and `cargo metadata --locked` and fails if
+  `THIRD_PARTY_NOTICES.md` or the required component lists have drifted.
+- **Rust shell** installs the Tauri system libraries on Ubuntu, then checks
+  formatting, compilation and clippy with warnings denied for `src-tauri`.
+- **Linux bundles** builds the AppImage and deb on Ubuntu 24.04 with
+  `npm run tauri:build:linux` and uploads both packages.
+
+The gate needs no Bluetooth adapter, no instrument and no signing secrets; the
+shell is compiled unsigned. The same commands run locally from the repository
+root after `npm install`. Build the artifact first, because the shell embeds
+it, and on Windows run the Rust checks from a Developer PowerShell so the MSVC
+linker is available:
+
+```powershell
+npm run build
+npm test
+npm run check:artifact
+npm run check:licenses
+npm run check:rust:fmt
+npm run check:rust:check
+npm run check:rust:clippy
+```
+
+The licence inventory reads the local cargo registry and the lockfile. On a
+warm machine it works offline. A clean container must resolve the lockfile once
+with network access (`cargo fetch --locked --manifest-path src-tauri/Cargo.toml`);
+the CI job installs Rust and warms the cargo cache before running the check.
+Regenerate the committed inventory with `npm run licenses` after an intentional
+dependency change.
+
+## Release engineering
+
+`.github/workflows/release.yml` builds and publishes a release from a tag. The
+tag is the only release input; there is no manual artifact list and no binary in
+version control.
+
+### Release tags
+
+| Tag | Meaning |
+|---|---|
+| `v<firmware>` | Paired release: build the application, the browser artifact and the firmware image. |
+| `v<firmware>-app.<application>` | Application-only release: build the application and browser artifact; firmware is unchanged and is not rebuilt or attached. |
+
+Both parts are semantic versions. The rules are:
+
+- the tag starts with `v`, then `MAJOR.MINOR.PATCH`;
+- an optional pre-release suffix is `-id` or several dot-separated `[0-9A-Za-z-]`
+  identifiers, for example `v0.26.0-rc.1`;
+- build metadata (`+...`) is not accepted in a tag;
+- the application-only marker is the final `-app.` followed by a full semantic
+  version, for example `v0.25.0-app.0.1.1` or
+  `v0.26.0-rc.1-app.0.2.0`;
+- a firmware pre-release must not itself begin with `app.`, because that would
+  be ambiguous with the application-only marker;
+- the firmware part must equal `firmware/CMakeLists.txt` `PROJECT_VER`, and the
+  application part (or, on a paired tag, the tree's application version) must
+  equal `web/src/app/version.js`. A tag that does not match the checked-out tree
+  fails in the `prepare` job before anything is built.
+
+The parser used by the workflow, the assembly script and the tests is
+`tools/release/version.mjs`.
+
+### Version sources
+
+| Version | Source of truth | Validated copy |
+|---|---|---|
+| Application | `web/src/app/version.js` `APP_VERSION` | `package.json` and `src-tauri/tauri.conf.json` must match; the build fails otherwise. |
+| Firmware | `firmware/CMakeLists.txt` `PROJECT_VER` | `DRIFT_FW_VERSION_*` in `drift_protocol.h` is the value compiled into HELLO; it must match the core `MAJOR.MINOR.PATCH` (the header has no pre-release field). |
+| Control protocol | `firmware/src/control/drift_protocol.h` `DRIFT_PROTOCOL_VERSION` | `web/src/core/protocol.js` `VERSION` must match. |
+| STATE schema | `firmware/src/control/drift_protocol.h` `DRIFT_STATE_SCHEMA` | Reported from the firmware source. |
+| Scene schema | `firmware/src/audio/scene.h` `SCENE_SCHEMA_MAJOR/MINOR` | `web/src/core/scene.js` must match. |
+| Android version | Generated by the Tauri CLI from the application version into `tauri.properties` | `versionCode` is checked against Tauri's `major*1000000 + minor*1000 + patch` value. |
+
+The release notes print all of these values and state that the application and
+firmware agree on protocol and Scene schema, or refuse to assemble a release if
+they do not.
+
+### What the workflow builds
+
+The `prepare` job resolves the tag. Then:
+
+- **browser** builds `web/dist/index.html`, runs `npm test`, creates
+  `DRIFT-Controller-<app>-browser-any.zip` and the Pages site, and uploads both;
+- **windows** builds the NSIS installer and MSI;
+- **linux** builds the AppImage and deb;
+- **android** requires the four `DRIFT_ANDROID_*` secrets, decodes the keystore
+  into `DRIFT_ANDROID_KEYSTORE_PATH`, refuses to continue when any is missing,
+  and builds the signed universal APK;
+- **firmware** runs only for a paired tag, inside the official
+  `espressif/idf:v6.1` container. `platformio.ini` pins
+  `platformio/framework-espidf@4.60100.0`, which is ESP-IDF 6.1.0; Docker Hub
+  has no `v6.1.0` tag, so the 6.1 release-line image is used and PlatformIO
+  installs the exact 6.1.0 framework inside it;
+- **release** runs only if every required build succeeded and firmware either
+  succeeded or was deliberately skipped. It assembles the directory, writes
+  `release-notes.md`, `manifest.json` and `SHA256SUMS`, and creates the GitHub
+  release with those files and the binaries;
+- **pages** deploys the browser site uploaded by the browser job.
+
+Artifact names are:
+
+```text
+DRIFT-Controller-<app>-windows-x64-setup.exe
+DRIFT-Controller-<app>-windows-x64.msi
+DRIFT-Controller-<app>-linux-x86_64.AppImage
+DRIFT-Controller-<app>-linux-x86_64.deb
+DRIFT-Controller-<app>-android-universal.apk
+DRIFT-Controller-<app>-browser-any.zip
+DRIFT-firmware-<firmware>-esp32s3.bin
+DRIFT-firmware-<firmware>-esp32s3-full.bin
+```
+
+The firmware name is stable for a firmware version and does not change when
+only the application version changes.
+
+### Reproducing a release locally
+
+Build on each platform with the normal commands, collect the outputs into one
+directory, then assemble. This is exactly what the workflow does; it does not
+need GitHub.
+
+```powershell
+# Windows, from a Developer PowerShell
+npm ci
+npm run build
+npm run check:artifact
+npm test
+npm run tauri:build
+npm run release:collect -- --tag v0.25.0 --kind windows --out artifacts/windows
+```
+
+```bash
+# Linux, on Ubuntu 24.04 with the Tauri packages from the section above
+npm ci
+npm run tauri:build:linux
+npm run release:collect -- --tag v0.25.0 --kind linux --out artifacts/linux
+```
+
+```powershell
+# Android, with the release keystore and the DRIFT_ANDROID_* variables set
+npm run tauri:build:android
+npm run release:collect -- --tag v0.25.0 --kind android --out artifacts/android
+```
+
+```powershell
+# Firmware, from the repository root
+python -m platformio run -d firmware -e esp32s3
+npm run release:collect -- --tag v0.25.0 --kind firmware --out artifacts/firmware
+```
+
+```powershell
+# Browser archive and Pages site
+npm run release:collect -- --tag v0.25.0 --kind browser --out artifacts/browser
+```
+
+Move the `artifacts` tree to one machine and assemble. `--dry-run` lists what
+would be included and writes nothing; `--from-existing` states that the binaries
+already exist and must not be rebuilt. `--app-only` rejects a paired tag, so an
+application-only release cannot accidentally attach firmware.
+
+```powershell
+npm run release:assemble -- --tag v0.25.0 --from-existing --artifacts-dir artifacts --out release/v0.25.0
+npm run release:assemble -- --tag v0.25.0 --from-existing --app-only --artifacts-dir artifacts --out release/v0.25.0
+```
+
+The assembly script copies the files under their canonical names, merges
+`bootloader.bin`, `partitions.bin` and `firmware.bin` from the PlatformIO output
+into the full image, and writes `release-notes.md`, `manifest.json` and
+`SHA256SUMS`. The full image includes the NVS range as `0xFF` and therefore
+clears user Scene slots on a first flash; the application image at offset
+`0x90000` updates without touching them. The README "Build and flash" commands
+remain the normal development path.
+
+`release/` and `dist-release/` are ignored by git. Binaries exist only in the
+assembled directory and as release assets.
+
+### GitHub Pages
+
+The browser build is published at the project Pages site and attached to the
+release as a zip archive. Pages is used because Web Bluetooth and Web Serial are
+only exposed in a secure context: `https://<owner>.github.io/<repo>/` qualifies,
+while opening `web/dist/index.html` from `file://` does not. The site is exactly
+the self-contained `index.html` plus `release.json` (and an empty `.nojekyll`
+marker), which names the application,
+firmware, protocol, STATE and Scene-schema versions. There are no external CDN
+references; the page makes no outbound network requests of its own.
+
+A maintainer must enable **Settings > Pages > Build and deployment > GitHub
+Actions** once, and allow tag deployments in the `github-pages` environment
+(**Settings > Environments > github-pages > Deployment branches and tags**).
+Those are repository settings, not workflow inputs. The four Android signing
+secrets are the only secrets the release workflow uses.
+
 ## Host verification
 
 The host harness compiles the same tone generator, Harmonic voice and performer,
@@ -1090,11 +1646,11 @@ Firmware 0.25.0 / protocol 23 passes 25/25 host tests and 39/39 browser tests.
 Protocol and browser factory tests accept ID 53 and reject 54 for both load and
 copy.
 
-The browser tests use a mock control transport and extract the inline
-dependency-free core from `web/index.html`. The full-page suite boots the real
-document in happy-dom with a mocked Web Bluetooth transport; happy-dom is a
-test-only development dependency and the served application remains a single
-dependency-free HTML document.
+The browser tests use a mock control transport and load the built artifact
+`web/dist/index.html` in happy-dom, with a mocked Web Bluetooth transport for the
+full-page suite. happy-dom and esbuild are test-and-build-only development
+dependencies; the served application remains a single dependency-free HTML
+document.
 
 Render deterministic WAV files for listening:
 
@@ -1139,3 +1695,23 @@ deltas, underruns or I2S overflows across the catalog. A long current-catalog
 soak remains open. `RELEASE.md` contains the current CPU/WAV tables and preserves
 historical 128-frame results separately. Physical PCM5102A listening, Bluetooth
 radio-range review and subjective listening remain open.
+
+## Known limitations
+
+- The Windows installers are intentionally **unsigned**. SmartScreen shows a
+  warning until the binary earns reputation; verify the release checksums
+  rather than assuming the warning is a defect. No code-signing certificate is
+  part of this project.
+- The desktop and Android applications control the instrument over **Bluetooth
+  Low Energy only**. Serial remains available in the browser build but is not
+  exposed by the application.
+- There are **no automatic updates**. Download a newer release and install it
+  over the previous version; Android keeps the update path because the
+  application identifier is fixed, provided the APK is signed with the same
+  key.
+- There are **no macOS or iOS builds**. Supported application platforms are
+  Windows, Linux and Android.
+- Android is distributed as an **APK from the project releases**, not through
+  Google Play.
+- The application contains no telemetry, analytics, crash reporting or
+  outbound network client.

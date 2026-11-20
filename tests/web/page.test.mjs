@@ -4,134 +4,14 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Browser } from "happy-dom";
+import { createFakeBluetooth } from "./support/fake-bluetooth.mjs";
+import { createFakeTauri } from "./support/fake-tauri.mjs";
+import { REMEMBERED_DEVICE_KEY } from "../../web/src/app/device-store.js";
+import { APP_VERSION } from "../../web/src/app/version.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
-const html = await readFile(path.join(root, "web", "index.html"), "utf8");
-
-function createFakeBluetooth(options = {}) {
-  const fake = {
-    Core: null,
-    frames: [],
-    commandUuid: "",
-    stateUuid: "",
-    helloValue: new Uint8Array(0),
-    stateListeners: new Set(),
-    deviceListeners: new Set(),
-    slotMask: 0,
-    ackResults: {},
-    ackDetails: {},
-    gattStrict: Boolean(options.strictGatt),
-    gattWrites: 0,
-    gattCollisions: 0,
-    gattWriteInFlight: false,
-    emit(bytes) {
-      const value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      for (const listener of fake.stateListeners) {
-        listener({ target: { value } });
-      }
-    },
-    dropConnection() {
-      fake.gatt.connected = false;
-      for (const listener of fake.deviceListeners) {
-        listener();
-      }
-    },
-  };
-  const command = {
-    async readValue() {
-      return fake.helloValue;
-    },
-    async handleWrite(frame) {
-      const decoded = fake.Core.decodeFrame(frame);
-      assert.ok(decoded, "page must send valid protocol frames");
-      fake.frames.push(decoded);
-      if (decoded.opcode === fake.Core.OP.SCENE_SLOT_INFO) {
-        queueMicrotask(() => {
-          fake.emit(fake.Core.encodeFrame(fake.Core.OP.SCENE_SLOT_DATA,
-            decoded.seq, Uint8Array.of(fake.slotMask)));
-        });
-      } else if ([
-        fake.Core.OP.SCENE_FACTORY_LOAD,
-        fake.Core.OP.SCENE_SLOT_LOAD,
-        fake.Core.OP.SCENE_SLOT_SAVE,
-        fake.Core.OP.SCENE_FACTORY_COPY,
-        fake.Core.OP.SCENE_SAVE,
-        fake.Core.OP.SCENE_RECALL,
-      ].includes(decoded.opcode)) {
-        const result = fake.ackResults[decoded.opcode] ?? 0;
-        const detail = fake.ackDetails[decoded.opcode] ?? 0;
-        const payload = Uint8Array.of(decoded.opcode, result,
-          detail & 0xff, (detail >> 8) & 0xff);
-        queueMicrotask(() => {
-          fake.emit(fake.Core.encodeFrame(fake.Core.OP.ACK, decoded.seq, payload));
-        });
-      }
-    },
-    writeValueWithResponse(frame) {
-      if (!fake.gattStrict) {
-        return command.handleWrite(frame);
-      }
-      if (fake.gattWriteInFlight) {
-        fake.gattCollisions += 1;
-        return Promise.reject(
-          new Error("GATT operation already in progress"));
-      }
-      fake.gattWriteInFlight = true;
-      fake.gattWrites += 1;
-      return new Promise((resolve, reject) => {
-        setTimeout(() => {
-          fake.gattWriteInFlight = false;
-          command.handleWrite(frame).then(resolve, reject);
-        }, 0);
-      });
-    },
-  };
-  const state = {
-    async startNotifications() {},
-    async stopNotifications() {},
-    addEventListener(_type, listener) {
-      fake.stateListeners.add(listener);
-    },
-    removeEventListener(_type, listener) {
-      fake.stateListeners.delete(listener);
-    },
-  };
-  const service = {
-    async getCharacteristic(uuid) {
-      if (uuid === fake.commandUuid) {
-        return command;
-      }
-      if (uuid === fake.stateUuid) {
-        return state;
-      }
-      throw new Error(`unexpected characteristic ${uuid}`);
-    },
-  };
-  fake.gatt = {
-    connected: false,
-    async connect() {
-      fake.gatt.connected = true;
-      return { async getPrimaryService() { return service; } };
-    },
-    disconnect() {
-      fake.gatt.connected = false;
-    },
-  };
-  fake.device = {
-    gatt: fake.gatt,
-    addEventListener(_type, listener) {
-      fake.deviceListeners.add(listener);
-    },
-    removeEventListener(_type, listener) {
-      fake.deviceListeners.delete(listener);
-    },
-  };
-  return {
-    requestDevice: async () => fake.device,
-    fake,
-  };
-}
+const html = await readFile(path.join(root, "web", "dist", "index.html"), "utf8");
 
 async function loadPage(options = {}) {
   const browser = new Browser({
@@ -169,11 +49,13 @@ async function loadPage(options = {}) {
   bluetooth.fake.commandUuid = Core.COMMAND;
   bluetooth.fake.stateUuid = Core.STATE;
   const helloPayload = new DataView(new ArrayBuffer(12));
-  helloPayload.setUint16(0, Core.VERSION, true);
-  helloPayload.setUint16(2, Core.VERSION, true);
-  helloPayload.setUint16(4, 1, true);
-  helloPayload.setUint16(6, 0, true);
-  helloPayload.setUint16(8, 0, true);
+  const protocolRange = options.protocolRange ?? [Core.VERSION, Core.VERSION];
+  const firmware = options.firmwareVersion ?? [1, 0, 0];
+  helloPayload.setUint16(0, protocolRange[0], true);
+  helloPayload.setUint16(2, protocolRange[1], true);
+  helloPayload.setUint16(4, firmware[0], true);
+  helloPayload.setUint16(6, firmware[1], true);
+  helloPayload.setUint16(8, firmware[2], true);
   helloPayload.setUint16(10, 200, true);
   bluetooth.fake.helloValue = Core.encodeFrame(
     Core.OP.HELLO_REPLY,
@@ -203,10 +85,117 @@ async function flushPageTasks() {
   }
 }
 
+async function loadNativePage(options = {}) {
+  const browser = new Browser({
+    settings: {
+      enableJavaScriptEvaluation: true,
+      suppressInsecureJavaScriptEnvironmentWarning: true,
+      suppressCodeGenerationFromStringsWarning: true,
+    },
+  });
+  const page = browser.newPage();
+  page.url = "http://localhost/";
+  if (options.userAgent) {
+    Object.defineProperty(page.mainFrame.window.navigator, "userAgent", {
+      value: options.userAgent,
+      configurable: true,
+    });
+  }
+  if (options.rememberedDevice) {
+    page.mainFrame.window.localStorage.setItem(
+      REMEMBERED_DEVICE_KEY,
+      JSON.stringify(options.rememberedDevice),
+    );
+  }
+  const tauri = createFakeTauri(options);
+  Object.defineProperty(page.mainFrame.window, "__TAURI_INTERNALS__", {
+    value: tauri.internals,
+    configurable: true,
+  });
+  Object.defineProperty(page.mainFrame.window, "__TAURI_EVENT_PLUGIN_INTERNALS__", {
+    value: tauri.eventInternals,
+    configurable: true,
+  });
+  page.content = html;
+  await page.waitUntilComplete();
+  const window = page.mainFrame.window;
+  const Core = window.DriftCore;
+  assert.ok(Core, "page must expose DriftCore after boot");
+  tauri.Core = Core;
+  tauri.commandUuid = Core.COMMAND;
+  tauri.stateUuid = Core.STATE;
+  const helloPayload = new DataView(new ArrayBuffer(12));
+  const protocolRange = options.protocolRange ?? [Core.VERSION, Core.VERSION];
+  const firmware = options.firmwareVersion ?? [1, 0, 0];
+  helloPayload.setUint16(0, protocolRange[0], true);
+  helloPayload.setUint16(2, protocolRange[1], true);
+  helloPayload.setUint16(4, firmware[0], true);
+  helloPayload.setUint16(6, firmware[1], true);
+  helloPayload.setUint16(8, firmware[2], true);
+  helloPayload.setUint16(10, 200, true);
+  tauri.helloValue = Core.encodeFrame(
+    Core.OP.HELLO_REPLY,
+    0,
+    new Uint8Array(helloPayload.buffer),
+  );
+  const consoleErrors = page.virtualConsolePrinter.read()
+    .filter((entry) => entry.level === "error")
+    .map((entry) => entry.message);
+  return {
+    browser,
+    page,
+    window,
+    document: window.document,
+    Core,
+    tauri,
+    consoleErrors,
+    async close() {
+      await browser.close();
+    },
+  };
+}
+
+async function waitForStatus(page, pattern, rounds = 600) {
+  const status = page.document.getElementById("statusText");
+  for (let round = 0; round < rounds; round += 1) {
+    if (pattern.test(status.textContent)) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  assert.match(status.textContent, pattern);
+}
+
+async function waitForNativeIdle(page, rounds = 2000) {
+  let stable = 0;
+  let last = -1;
+  for (let round = 0; round < rounds && stable < 16; round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    if (page.tauri.frames.length === last && !page.tauri.sendInFlight) {
+      stable += 1;
+    } else {
+      stable = 0;
+      last = page.tauri.frames.length;
+    }
+  }
+}
+
 async function settleSends() {
   for (let index = 0; index < 3; index += 1) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
+}
+
+function setDocumentHidden(page, hidden) {
+  Object.defineProperty(page.document, "hidden", {
+    configurable: true,
+    get: () => hidden,
+  });
+  Object.defineProperty(page.document, "visibilityState", {
+    configurable: true,
+    get: () => (hidden ? "hidden" : "visible"),
+  });
+  page.document.dispatchEvent(new page.window.Event("visibilitychange"));
 }
 
 async function drainGattQueue(page, rounds = 400) {
@@ -416,6 +405,436 @@ test("mock transport records frames and drives state and connection lifecycle", 
     assert.match(page.document.getElementById("statusText").textContent,
       /Bluetooth connected/);
     assert.equal(page.document.getElementById("play").disabled, false);
+  } finally {
+    await page.close();
+  }
+});
+
+test("native page drives connect, state, link loss, reconnect and disconnect",
+  async () => {
+    const page = await loadNativePage();
+    try {
+      assert.deepEqual(page.consoleErrors, []);
+      assert.equal(page.document.getElementById("serialConnect").hidden, true);
+      page.document.getElementById("bleConnect").click();
+      await waitForStatus(page, /Bluetooth connected/);
+      await waitForNativeIdle(page);
+
+      assert.equal(page.tauri.connectArgs.service, page.Core.SERVICE);
+      assert.equal(page.tauri.connectArgs.command, page.Core.COMMAND);
+      assert.equal(page.tauri.connectArgs.stateUuid, page.Core.STATE);
+      const opcodes = page.tauri.frames.map((frame) => frame.opcode);
+      for (const expected of [
+        page.Core.OP.GET_STATE,
+        page.Core.OP.GET_LANE,
+        page.Core.OP.GET_TEXTURE_LANE,
+        page.Core.OP.GET_PERCUSSION_LANE,
+        page.Core.OP.SCENE_SLOT_INFO,
+      ]) {
+        assert.ok(opcodes.includes(expected),
+          `native connection must request ${expected}`);
+      }
+      for (const payload of page.tauri.rawSendPayloads) {
+        assert.ok(payload instanceof Uint8Array ||
+          payload instanceof page.window.Uint8Array,
+        "native sends must stay raw binary");
+        assert.equal(Array.isArray(payload), false);
+      }
+
+      page.tauri.emit(page.Core.encodeFrame(
+        page.Core.OP.STATE,
+        240,
+        page.Core.statePayload({
+          schema: 19,
+          bpm: 137,
+          flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
+        }),
+      ));
+      assert.equal(page.document.getElementById("tempoOut").textContent,
+        "137 BPM");
+
+      page.tauri.dropConnection();
+      await waitForStatus(page, /Bluetooth disconnected/);
+      assert.equal(page.document.getElementById("play").disabled, true);
+      assert.equal(page.document.getElementById("reconnect").disabled, false);
+      const droppedWarnings = () => [...page.document.getElementById("log")
+        .querySelectorAll("div")]
+        .filter((line) => line.textContent.includes("link dropped"));
+      assert.equal(droppedWarnings().length, 1,
+        "link loss must be reported exactly once");
+
+      page.document.getElementById("reconnect").click();
+      await waitForStatus(page, /Bluetooth connected/);
+      assert.equal(page.document.getElementById("play").disabled, false);
+      await waitForNativeIdle(page);
+      const connects = page.tauri.invocations
+        .filter((entry) => entry.command === "ble_connect").length;
+      assert.equal(connects, 2, "manual reconnect must open a new native link");
+      assert.deepEqual(page.tauri.connectDeviceIds, ["drift-1", "drift-1"],
+        "reconnect must use the device from the dropped link without a picker");
+
+      const framesBeforeDisconnect = page.tauri.frames.length;
+      page.document.getElementById("disconnect").click();
+      await waitForStatus(page, /Disconnected/);
+      assert.equal(page.tauri.disconnectCount, 1);
+      assert.equal(page.tauri.frames.length, framesBeforeDisconnect,
+        "manual disconnect must not send a protocol frame");
+      assert.equal(page.tauri.frames.some((frame) =>
+        frame.opcode === page.Core.OP.SET_TRANSPORT), false,
+        "manual disconnect must never send Stop");
+      assert.equal(droppedWarnings().length, 1,
+        "manual disconnect must not add a link-loss warning");
+      assert.ok([...page.document.getElementById("log")
+        .querySelectorAll("div")].some((line) =>
+        line.textContent.includes("Disconnected without stopping audio")),
+        "manual disconnect must state that audio continues");
+      assert.equal(page.tauri.listenerCount(), 0);
+    } finally {
+      await page.close();
+    }
+  });
+
+test("native page requests one fresh State when the webview becomes visible",
+  async () => {
+    const page = await loadNativePage();
+    try {
+      page.document.getElementById("bleConnect").click();
+      await waitForStatus(page, /Bluetooth connected/);
+      await waitForNativeIdle(page);
+
+      page.document
+        .querySelector("#workspace-nav [data-workspace='sequencer']").click();
+      const lane = page.document.querySelector(
+        "#laneSelector button[data-lane='2']");
+      lane.click();
+
+      const counts = () => {
+        const byOpcode = new Map();
+        for (const frame of page.tauri.frames) {
+          byOpcode.set(frame.opcode, (byOpcode.get(frame.opcode) ?? 0) + 1);
+        }
+        return byOpcode;
+      };
+      const before = counts();
+      const framesBefore = page.tauri.frames.length;
+
+      setDocumentHidden(page, true);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      assert.equal(page.tauri.frames.length, framesBefore,
+        "no protocol request may run while the webview is hidden");
+      assert.equal(page.tauri.scanCount, 1,
+        "becoming hidden must not start a scan");
+
+      setDocumentHidden(page, false);
+      await waitForNativeIdle(page);
+
+      const after = counts();
+      assert.equal((after.get(page.Core.OP.GET_STATE) ?? 0) -
+        (before.get(page.Core.OP.GET_STATE) ?? 0), 1,
+      "resuming must request exactly one fresh State");
+      for (const opcode of [
+        page.Core.OP.GET_LANE,
+        page.Core.OP.GET_TEXTURE_LANE,
+        page.Core.OP.GET_PERCUSSION_LANE,
+      ]) {
+        assert.ok((after.get(opcode) ?? 0) > (before.get(opcode) ?? 0),
+          "resuming must refresh lane information");
+      }
+      assert.equal((after.get(page.Core.OP.SCENE_SLOT_INFO) ?? 0) -
+        (before.get(page.Core.OP.SCENE_SLOT_INFO) ?? 0), 1,
+      "resuming must refresh the Scene slot information once");
+
+      assert.deepEqual(page.tauri.connectDeviceIds, ["drift-1"],
+        "resuming must not reconnect on its own");
+      assert.equal(page.document.getElementById("workspace-sequencer").hidden,
+        false, "resuming must keep the current workspace");
+      assert.equal(lane.getAttribute("aria-pressed"), "true",
+        "resuming must keep the selected lane");
+      assert.equal(page.tauri.frames.some((frame) =>
+        frame.opcode === page.Core.OP.SET_TRANSPORT), false,
+        "resuming must never send Stop");
+      assert.deepEqual(page.consoleErrors, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+test("native page picker lists scanned instruments with RSSI and connects the chosen id",
+  async () => {
+    const devices = [
+      { id: "drift-a", name: "DRIFT Studio", rssi: -46 },
+      { id: "drift-b", name: "DRIFT Basement", rssi: -61 },
+      { id: "drift-c", name: "DRIFT Practice", rssi: -78 },
+    ];
+    const page = await loadNativePage({ scanResults: devices });
+    try {
+      assert.deepEqual(page.consoleErrors, []);
+      page.document.getElementById("bleConnect").click();
+      await waitForStatus(page, /Choose a DRIFT instrument/);
+
+      const dialog = page.document.getElementById("devicePicker");
+      const modal = dialog.querySelector("[role='dialog']");
+      assert.equal(dialog.hidden, false, "the picker must be visible");
+      assert.equal(modal.getAttribute("aria-modal"), "true");
+      assert.equal(modal.getAttribute("aria-labelledby"), "devicePickerTitle");
+      assert.equal(
+        page.document.getElementById("devicePickerTitle").textContent,
+        "Choose a DRIFT instrument",
+      );
+      assert.equal(page.document.activeElement?.dataset?.deviceId, "drift-a",
+        "focus must move into the dialog");
+
+      const buttons = [...page.document
+        .querySelectorAll("#devicePickerList button[data-device-id]")];
+      assert.equal(buttons.length, 3, "every scanned instrument must be listed");
+      for (const device of devices) {
+        const button = buttons.find((entry) =>
+          entry.dataset.deviceId === device.id);
+        assert.ok(button, `the picker must list ${device.id}`);
+        assert.match(button.textContent, new RegExp(device.name));
+        assert.ok(button.textContent.includes(`${device.rssi} dBm`),
+          "the picker must show the signal strength in dBm");
+      }
+
+      buttons.find((entry) => entry.dataset.deviceId === "drift-b").click();
+      await waitForStatus(page, /Bluetooth connected/);
+      await waitForNativeIdle(page);
+
+      assert.equal(dialog.hidden, true, "choosing must close the picker");
+      assert.deepEqual(page.tauri.connectDeviceIds, ["drift-b"],
+        "exactly the chosen instrument id must be connected");
+      assert.equal(page.tauri.scanCount, 1);
+      const stored = JSON.parse(
+        page.window.localStorage.getItem(REMEMBERED_DEVICE_KEY));
+      assert.deepEqual(stored, { id: "drift-b", name: "DRIFT Basement" },
+        "the chosen instrument must be remembered by id and name only");
+      assert.equal(page.tauri.frames.some((frame) =>
+        frame.opcode === page.Core.OP.SET_TRANSPORT), false,
+        "picking and connecting must never send Stop");
+    } finally {
+      await page.close();
+    }
+  });
+
+test("native page picker Cancel and Escape connect nothing", async () => {
+  const page = await loadNativePage({
+    scanResults: [
+      { id: "drift-a", name: "DRIFT Studio", rssi: -46 },
+      { id: "drift-b", name: "DRIFT Basement", rssi: -61 },
+    ],
+  });
+  try {
+    const dialog = page.document.getElementById("devicePicker");
+    page.document.getElementById("bleConnect").click();
+    await waitForStatus(page, /Choose a DRIFT instrument/);
+    page.document.getElementById("devicePickerCancel").click();
+    await waitForStatus(page, /Bluetooth unavailable/);
+
+    assert.equal(dialog.hidden, true);
+    assert.deepEqual(page.tauri.connectDeviceIds, [],
+      "Cancel must not start a connection");
+    assert.equal(page.document.activeElement?.id, "bleConnect",
+      "focus must return to Connect after Cancel");
+    const logLines = () => [...page.document.getElementById("log")
+      .querySelectorAll("div")].map((line) => line.textContent);
+    assert.ok(logLines().some((line) =>
+      line.includes("Bluetooth connection cancelled")),
+      "Cancel must leave a clear message");
+    assert.equal(page.tauri.frames.length, 0,
+      "cancelling must not send any protocol frame");
+
+    page.document.getElementById("bleConnect").click();
+    await waitForStatus(page, /Choose a DRIFT instrument/);
+    const active = page.document.activeElement;
+    active.dispatchEvent(new page.window.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }));
+    await waitForStatus(page, /Bluetooth unavailable/);
+    assert.equal(dialog.hidden, true, "Escape must close the picker");
+    assert.deepEqual(page.tauri.connectDeviceIds, [],
+      "Escape must not start a connection");
+    assert.equal(page.tauri.frames.length, 0);
+  } finally {
+    await page.close();
+  }
+});
+
+test("native page connects a single instrument directly without a picker",
+  async () => {
+    const page = await loadNativePage();
+    try {
+      const dialog = page.document.getElementById("devicePicker");
+      page.document.getElementById("bleConnect").click();
+      await waitForStatus(page, /Bluetooth connected/);
+      await waitForNativeIdle(page);
+      assert.equal(dialog.hidden, true,
+        "one instrument must not open the picker");
+      assert.deepEqual(page.tauri.connectDeviceIds, ["drift-1"]);
+      assert.equal(page.tauri.scanCount, 1);
+      assert.equal(page.tauri.frames.some((frame) =>
+        frame.opcode === page.Core.OP.SET_TRANSPORT), false);
+    } finally {
+      await page.close();
+    }
+  });
+
+test("native page offers Reconnect for the remembered instrument on launch",
+  async () => {
+    const page = await loadNativePage({
+      scanResults: [
+        { id: "drift-last", name: "DRIFT Rehearsal", rssi: -52 },
+        { id: "drift-other", name: "DRIFT Other", rssi: -70 },
+      ],
+      rememberedDevice: { id: "drift-last", name: "DRIFT Rehearsal" },
+    });
+    try {
+      assert.deepEqual(page.consoleErrors, []);
+      assert.equal(page.document.getElementById("reconnect").disabled, false,
+        "a remembered instrument must offer Reconnect on launch");
+      assert.equal(page.tauri.scanCount, 0,
+        "launch must not scan or connect automatically");
+
+      page.document.getElementById("reconnect").click();
+      await waitForStatus(page, /Bluetooth connected/);
+      await waitForNativeIdle(page);
+
+      assert.deepEqual(page.tauri.connectDeviceIds, ["drift-last"],
+        "Reconnect must use the remembered device id");
+      assert.equal(page.tauri.scanCount, 0,
+        "Reconnect must not scan for a device");
+      assert.equal(page.document.getElementById("devicePicker").hidden, true,
+        "Reconnect must not open the picker");
+      assert.equal(page.tauri.frames.some((frame) =>
+        frame.opcode === page.Core.OP.SET_TRANSPORT), false,
+        "Reconnect must never send Stop");
+    } finally {
+      await page.close();
+    }
+  });
+
+test("native page keeps the workspace and selected lane across link loss and reconnect",
+  async () => {
+    const page = await loadNativePage({
+      scanResults: [
+        { id: "drift-a", name: "DRIFT Studio", rssi: -46 },
+        { id: "drift-b", name: "DRIFT Basement", rssi: -61 },
+      ],
+    });
+    try {
+      page.document.getElementById("bleConnect").click();
+      await waitForStatus(page, /Choose a DRIFT instrument/);
+      page.document
+        .querySelector("#devicePickerList button[data-device-id='drift-a']")
+        .click();
+      await waitForStatus(page, /Bluetooth connected/);
+      await waitForNativeIdle(page);
+
+      page.document
+        .querySelector("#workspace-nav [data-workspace='sequencer']").click();
+      const lane = page.document.querySelector(
+        "#laneSelector button[data-lane='2']");
+      assert.ok(lane, "the sequencer must expose its lane selector");
+      lane.click();
+      assert.equal(lane.getAttribute("aria-pressed"), "true");
+      assert.equal(page.document.getElementById("laneSelectionName").textContent,
+        "T2");
+
+      page.tauri.dropConnection();
+      await waitForStatus(page, /Bluetooth disconnected/);
+      assert.equal(page.document.getElementById("workspace-sequencer").hidden,
+        false, "link loss must keep the current workspace");
+      assert.equal(page.document
+        .querySelector("#workspace-nav [data-workspace='sequencer']")
+        .getAttribute("aria-current"), "page");
+      assert.equal(lane.getAttribute("aria-pressed"), "true",
+        "link loss must keep the selected lane");
+
+      page.document.getElementById("reconnect").click();
+      await waitForStatus(page, /Bluetooth connected/);
+      await waitForNativeIdle(page);
+
+      assert.equal(page.document.getElementById("workspace-sequencer").hidden,
+        false, "reconnect must keep the same workspace");
+      assert.equal(page.document
+        .querySelector("#workspace-nav [data-workspace='sequencer']")
+        .getAttribute("aria-current"), "page");
+      assert.equal(lane.getAttribute("aria-pressed"), "true",
+        "reconnect must keep the selected lane");
+      assert.deepEqual(page.tauri.connectDeviceIds, ["drift-a", "drift-a"]);
+      assert.equal(page.tauri.frames.some((frame) =>
+        frame.opcode === page.Core.OP.SET_TRANSPORT), false,
+        "link loss and reconnect must never send Stop");
+    } finally {
+      await page.close();
+    }
+  });
+
+test("native page reports an empty scan and Android uses the same GATT link",
+  async () => {
+    const empty = await loadNativePage({ noDevices: true });
+    try {
+      empty.document.getElementById("bleConnect").click();
+      await waitForStatus(empty, /Bluetooth unavailable/);
+      const lines = [...empty.document.getElementById("log")
+        .querySelectorAll("div")].map((line) => line.textContent);
+      assert.ok(lines.some((line) =>
+        line.includes("No DRIFT instrument was found")),
+        "an empty scan must say that no instrument was found");
+      assert.deepEqual(empty.tauri.connectDeviceIds, []);
+    } finally {
+      await empty.close();
+    }
+
+    const android = await loadNativePage({
+      noDevices: true,
+      userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36",
+    });
+    try {
+      assert.equal(android.document.getElementById("bleConnect").disabled, false,
+        "Android must offer the same native GATT link as the desktop builds");
+      android.document.getElementById("bleConnect").click();
+      await waitForStatus(android, /Bluetooth unavailable/);
+      const lines = [...android.document.getElementById("log")
+        .querySelectorAll("div")].map((line) => line.textContent);
+      assert.ok(lines.some((line) =>
+        line.includes("No DRIFT instrument was found")),
+        "Android must attempt a scan and report an empty result");
+      assert.equal(android.tauri.scanCount, 1,
+        "Android must start a real scan rather than show a placeholder");
+      assert.deepEqual(android.tauri.connectDeviceIds, []);
+
+      const panel = android.document.getElementById("androidPermissions");
+      assert.equal(panel.hidden, false,
+        "the Android permission rationale must be visible");
+      const message = android.document.getElementById("androidPermissionMessage");
+      assert.match(message.textContent, /Bluetooth permission/);
+      assert.equal(message.getAttribute("role"), "status");
+      assert.doesNotMatch(message.textContent, /not available in this Android build/,
+        "the Android build must no longer describe the GATT link as missing");
+    } finally {
+      await android.close();
+    }
+  });
+
+test("native page reports a refused connect with the bridge message", async () => {
+  const page = await loadNativePage({
+    failConnect:
+      "The selected instrument does not expose the DRIFT service.",
+  });
+  try {
+    page.document.getElementById("bleConnect").click();
+    await waitForStatus(page, /Bluetooth unavailable/);
+    const failure = [...page.document.getElementById("log")
+      .querySelectorAll("div")]
+      .map((line) => line.textContent)
+      .find((line) => line.includes("Bluetooth connection failed"));
+    assert.ok(failure, "a refused connect must be reported");
+    assert.match(failure, /does not expose the DRIFT service/);
+    assert.equal(page.document.getElementById("play").disabled, true,
+      "a refused connect must leave the disconnected controls disabled");
+    assert.equal(page.tauri.frames.length, 0);
   } finally {
     await page.close();
   }
@@ -5325,6 +5744,267 @@ test("Viewing or leaving Diagnostics never stops transport or issues maintenance
     assert.deepEqual(readConsoleErrors(page), []);
   } finally {
     await page.close();
+  }
+});
+
+test("protocol mismatch shows a banner naming both versions without disabling the surface", async () => {
+  const ranges = [
+    [23 - 2, 23 - 1],
+    [23 + 1, 23 + 2],
+  ];
+  for (const range of ranges) {
+    const page = await loadPage({ protocolRange: range });
+    try {
+      await connect(page);
+      const banner = page.document.getElementById("protocolBanner");
+      const bannerText = page.document.getElementById("protocolBannerText");
+      assert.equal(banner.hidden, false,
+        "a range that excludes the application protocol must warn");
+      assert.equal(banner.closest("#workspace-root"), null,
+        "the warning must live in the shared shell, not in a workspace");
+      assert.equal(banner.getAttribute("role"), "status");
+      assert.match(bannerText.textContent,
+        new RegExp(`application protocol version ${page.Core.VERSION}`),
+        "the warning must name the compiled application protocol version");
+      assert.ok(bannerText.textContent.includes(
+        `${range[0]}\u2013${range[1]}`),
+      "the warning must name the instrument protocol range");
+      assert.equal(page.document.getElementById("play").disabled, false,
+        "a mismatch must not disable the surface");
+      assert.equal(page.bluetooth.gatt.connected, true,
+        "a mismatch must not disconnect the instrument");
+
+      page.document.querySelector('[data-workspace="diagnostics"]').click();
+      assert.equal(banner.hidden, false,
+        "the warning must remain visible in every workspace");
+      page.document.querySelector('[data-workspace="perform"]').click();
+
+      const framesBefore = page.bluetooth.frames.length;
+      page.document.getElementById("play").click();
+      await settleSends();
+      const sent = page.bluetooth.frames.slice(framesBefore);
+      assert.ok(sent.some((frame) =>
+        frame.opcode === page.Core.OP.SET_TRANSPORT &&
+        frame.payload[0] === 1),
+      "the surface must still send ordinary commands after a mismatch");
+      assert.equal(sent.some((frame) =>
+        frame.opcode === page.Core.OP.SET_TRANSPORT &&
+        frame.payload[0] === 0), false,
+      "a mismatch must never send Stop");
+      assert.equal(sent.some((frame) =>
+        frame.opcode === page.Core.OP.SET_PARAM), false,
+      "a mismatch must never send a configuration frame");
+      assert.deepEqual(readConsoleErrors(page), []);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test("a matching hello shows no protocol banner", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    const banner = page.document.getElementById("protocolBanner");
+    assert.equal(banner.hidden, true,
+      "a compatible instrument range must not warn");
+    assert.equal(page.document.getElementById("protocolBannerText")
+      .textContent, "");
+  } finally {
+    await page.close();
+  }
+});
+
+test("undecodable frames are recorded in Diagnostics and the surface stays usable", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    openDiagnostics(page);
+    const log = page.document.getElementById("log");
+    const before = log.childElementCount;
+    page.bluetooth.emit(Uint8Array.from(
+      Array.from({ length: 64 }, () => 0x00)));
+    await flushPageTasks();
+    assert.equal(log.childElementCount, before + 1,
+      "one burst of garbage must add at most one diagnostics line");
+    const line = log.lastElementChild;
+    assert.match(line.textContent, /Dropped .*byte.*DRIFT frame/,
+      "the diagnostics log must explain the decode failure");
+    assert.equal(line.dataset.kind, "bad");
+
+    emitState(page, {
+      cpuPermille: 37, renderAvg: 107, renderMax: 240,
+    });
+    assert.equal(rowValue(summaryRow(page, "timing")),
+      "3.7% · avg 107 us · max 240 us",
+      "STATE updates must keep arriving after an undecodable frame");
+    assert.equal(page.document.getElementById("play").disabled, false,
+      "the surface must remain usable after an undecodable frame");
+
+    for (let index = 0; index < 120; index += 1) {
+      page.bluetooth.emit(Uint8Array.of(0x00));
+    }
+    await flushPageTasks();
+    assert.ok(log.childElementCount <= 80,
+      "a long burst of garbage must stay inside the bounded log");
+  } finally {
+    await page.close();
+  }
+});
+
+test("About shows every version row and is reachable from Perform and Diagnostics", async () => {
+  const page = await loadPage();
+  try {
+    const trigger = page.document.getElementById("aboutOpen");
+    const dialog = page.document.getElementById("aboutDialog");
+    const panel = page.document.getElementById("aboutPanel");
+    assert.ok(trigger, "the About trigger must exist in the shared shell");
+    assert.equal(trigger.closest("#workspace-root"), null,
+      "About must be reachable outside every workspace");
+    assert.equal(dialog.hidden, true, "About must start hidden");
+    assert.equal(panel.getAttribute("role"), "dialog");
+    assert.equal(panel.getAttribute("aria-modal"), "true");
+    assert.equal(panel.getAttribute("aria-labelledby"), "aboutTitle");
+    assert.equal(page.document.getElementById("aboutFirmwareVersion")
+      .textContent, "not connected");
+    assert.equal(page.document.getElementById("aboutProtocolRange")
+      .textContent, "not connected");
+
+    trigger.click();
+    assert.equal(dialog.hidden, false,
+      "About must open from the Perform workspace");
+    assert.equal(page.document.getElementById("aboutAppVersion")
+      .textContent, APP_VERSION,
+    "About must show the explicit application version");
+    assert.equal(page.document.getElementById("aboutAppProtocol")
+      .textContent, String(page.Core.VERSION),
+    "About must show the compiled application protocol version");
+    assert.equal(page.document.getElementById("aboutSceneSchema")
+      .textContent,
+    `${page.Core.SCENE_SCHEMA_MAJOR}.${page.Core.SCENE_SCHEMA_MINOR}`,
+    "About must use the Scene schema constant exposed by the core");
+    assert.equal(page.document.getElementById("aboutPanel")
+      .textContent.includes("Apache-2.0"), true,
+    "About must name the Apache-2.0 licence identity");
+    assert.match(page.document.getElementById("aboutPanel").textContent,
+      /LICENSE/);
+    assert.match(page.document.getElementById("aboutPanel").textContent,
+      /NOTICE/);
+    assert.match(page.document.getElementById("aboutPanel").textContent,
+      /No warranty/i);
+    assert.match(page.document.getElementById("aboutPanel").textContent,
+      /Hearing safety/i);
+    assert.match(page.document.getElementById("aboutPanel").textContent,
+      /Apache License\s+Version 2\.0/,
+    "About must show the full Apache-2.0 licence text");
+    assert.match(page.document.getElementById("aboutPanel").textContent,
+      /Copyright \(c\) 2026 DRIFT/,
+    "About must show the project copyright");
+    for (const component of [
+      "ESP-IDF", "NimBLE", "FreeRTOS", "Tauri", "btleplug", "esbuild",
+      "happy-dom",
+    ]) {
+      assert.ok(page.document.getElementById("aboutNoticeText")
+        .textContent.includes(component),
+      `About notices must name ${component}`);
+    }
+    assert.match(page.document.getElementById("aboutNoticeText").textContent,
+      /THIRD_PARTY_NOTICES\.md/,
+    "About notices must point at the generated inventory");
+    assert.ok(page.document.getElementById("aboutLicenseText")
+      .textContent.length > 10000,
+    "About must embed the complete licence text, not only a reference");
+    const legalCss = pageCss().match(
+      /\.about-legal-text\s*\{[^}]*\}/);
+    assert.ok(legalCss, "About legal text needs a stylesheet rule");
+    assert.match(legalCss[0], /max-height:\s*\d+px/,
+      "the legal text must be bounded");
+    assert.match(legalCss[0], /overflow:\s*auto/,
+      "the legal text must scroll inside the dialog");
+    page.document.getElementById("aboutClose").click();
+    assert.equal(dialog.hidden, true);
+
+    await connect(page);
+    trigger.click();
+    assert.equal(page.document.getElementById("aboutFirmwareVersion")
+      .textContent, "1.0.0",
+    "About must show major.minor.patch from the hello reply");
+    assert.equal(page.document.getElementById("aboutProtocolRange")
+      .textContent,
+    `${page.Core.VERSION}\u2013${page.Core.VERSION}`,
+    "About must show the instrument protocol range from the hello reply");
+    page.document.getElementById("aboutClose").click();
+
+    openDiagnostics(page);
+    trigger.click();
+    assert.equal(dialog.hidden, false,
+      "About must open from the Diagnostics workspace");
+    page.document.getElementById("aboutClose").click();
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("About closes with Escape, restores focus and stays out of the tab order while hidden", async () => {
+  const page = await loadPage();
+  try {
+    const trigger = page.document.getElementById("aboutOpen");
+    const dialog = page.document.getElementById("aboutDialog");
+    const panel = page.document.getElementById("aboutPanel");
+    const close = page.document.getElementById("aboutClose");
+    assert.equal(panel.hasAttribute("inert"), true,
+      "the hidden dialog must be inert");
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+
+    trigger.click();
+    assert.equal(panel.hasAttribute("inert"), false,
+      "the open dialog must be interactive");
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    assert.equal(page.document.activeElement, close,
+      "opening About must move focus into the dialog");
+
+    panel.dispatchEvent(new page.window.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }));
+    assert.equal(dialog.hidden, true, "Escape must close About");
+    assert.equal(panel.hasAttribute("inert"), true,
+      "the closed dialog must return to an inert hidden state");
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+    assert.equal(page.document.activeElement, trigger,
+      "closing About must return focus to its trigger");
+
+    const background = page.document.getElementById("play");
+    background.focus();
+    trigger.click();
+    close.click();
+    assert.equal(dialog.hidden, true);
+    assert.equal(page.document.activeElement, trigger);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("About is reachable in the native desktop and Android shells", async () => {
+  for (const options of [
+    {},
+    { userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36" },
+  ]) {
+    const page = await loadNativePage(options);
+    try {
+      const trigger = page.document.getElementById("aboutOpen");
+      assert.equal(trigger.hidden, false,
+        "the shell must offer About on this platform");
+      trigger.click();
+      assert.equal(page.document.getElementById("aboutDialog").hidden, false);
+      assert.equal(page.document.getElementById("aboutAppVersion").textContent,
+        APP_VERSION);
+    } finally {
+      await page.close();
+    }
   }
 });
 

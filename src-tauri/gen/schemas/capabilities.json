@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Core window, webview and event permissions for the DRIFT surface.","local":true,"windows":["main"],"permissions":["core:window:default","core:webview:default","core:event:allow-listen","core:event:allow-unlisten"]}}

@@ -1,0 +1,385 @@
+# Release workflow for DRIFT firmware and DRIFT Controller.
+#
+# A tag is the only release input:
+#   v<firmware>                paired firmware and application release
+#   v<firmware>-app.<app>      application-only release, firmware unchanged
+#
+# The prepare job is the tag gate: it rejects a tag that does not match
+# firmware/CMakeLists.txt, web/src/app/version.js, the protocol version or the
+# Scene schema. Every later job builds from that tag. The release job runs only
+# when every required build succeeded; firmware is a required build for a paired
+# tag and is deliberately skipped for an application-only tag. No binary is
+# committed: artifacts live only in the release directory and as release assets.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+      - 'v*-app.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  prepare:
+    name: Resolve and validate release tag
+    runs-on: ubuntu-latest
+    outputs:
+      kind: ${{ steps.resolve.outputs.kind }}
+      app_version: ${{ steps.resolve.outputs.app_version }}
+      firmware_version: ${{ steps.resolve.outputs.firmware_version }}
+      protocol_version: ${{ steps.resolve.outputs.protocol_version }}
+      state_schema_version: ${{ steps.resolve.outputs.state_schema_version }}
+      scene_schema_version: ${{ steps.resolve.outputs.scene_schema_version }}
+      build_firmware: ${{ steps.resolve.outputs.build_firmware }}
+      title: ${{ steps.resolve.outputs.title }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Resolve the tag against the version sources
+        id: resolve
+        run: npm run release:resolve -- "$GITHUB_REF_NAME" --github-output "$GITHUB_OUTPUT"
+
+  browser:
+    name: Browser artifact (${{ needs.prepare.outputs.app_version }})
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the single-file artifact
+        run: npm run build
+
+      - name: Check artifact self-containment
+        run: npm run check:artifact
+
+      - name: Run the full automated suite
+        run: npm test
+
+      - name: Build the browser archive and Pages site
+        run: npm run release:collect -- --tag "${{ github.ref_name }}" --kind browser --out dist-release
+
+      - name: Upload the browser archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: DRIFT-Controller-${{ needs.prepare.outputs.app_version }}-browser-any
+          path: dist-release/*.zip
+          if-no-files-found: error
+
+      - name: Stage the Pages site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist-release/site
+          include-hidden-files: true
+
+  windows:
+    name: Windows installers (${{ needs.prepare.outputs.app_version }})
+    runs-on: windows-latest
+    needs: prepare
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build output and cargo registry
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build the NSIS and MSI installers
+        run: npm run tauri:build
+
+      - name: Collect the Windows artifacts
+        run: npm run release:collect -- --tag "${{ github.ref_name }}" --kind windows --out dist-release
+
+      - name: Upload the Windows installers
+        uses: actions/upload-artifact@v7
+        with:
+          name: DRIFT-Controller-${{ needs.prepare.outputs.app_version }}-windows-x64
+          path: dist-release/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux packages (${{ needs.prepare.outputs.app_version }})
+    runs-on: ubuntu-24.04
+    needs: prepare
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config patchelf \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev librsvg2-dev libdbus-1-dev
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build output and cargo registry
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build the AppImage and deb
+        run: npm run tauri:build:linux
+
+      - name: Collect the Linux artifacts
+        run: npm run release:collect -- --tag "${{ github.ref_name }}" --kind linux --out dist-release
+
+      - name: Upload the Linux packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: DRIFT-Controller-${{ needs.prepare.outputs.app_version }}-linux-x86_64
+          path: dist-release/*
+          if-no-files-found: error
+
+  android:
+    name: Android APK (${{ needs.prepare.outputs.app_version }})
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install the Android 36 platform and NDK 27.3
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.3.13750724"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.3.13750724" >> "$GITHUB_ENV"
+
+      - name: Install Rust stable with the Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build output and cargo registry
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Require the Android release signing secrets
+        env:
+          DRIFT_ANDROID_KEYSTORE_BASE64: ${{ secrets.DRIFT_ANDROID_KEYSTORE_BASE64 }}
+          DRIFT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.DRIFT_ANDROID_KEYSTORE_PASSWORD }}
+          DRIFT_ANDROID_KEY_ALIAS: ${{ secrets.DRIFT_ANDROID_KEY_ALIAS }}
+          DRIFT_ANDROID_KEY_PASSWORD: ${{ secrets.DRIFT_ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in \
+            DRIFT_ANDROID_KEYSTORE_BASE64 \
+            DRIFT_ANDROID_KEYSTORE_PASSWORD \
+            DRIFT_ANDROID_KEY_ALIAS \
+            DRIFT_ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Release tag $GITHUB_REF_NAME requires the $name secret; refusing to publish an unsigned APK."
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
+
+      - name: Decode the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DRIFT_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.DRIFT_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DRIFT_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DRIFT_ANDROID_KEY_PASSWORD }}
+        run: |
+          keystore="$RUNNER_TEMP/drift-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          chmod 600 "$keystore"
+          {
+            echo "DRIFT_ANDROID_KEYSTORE_PATH=$keystore"
+            echo "DRIFT_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "DRIFT_ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "DRIFT_ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the signed release APK
+        run: npm run tauri:build:android
+
+      - name: Collect the Android artifact
+        run: npm run release:collect -- --tag "${{ github.ref_name }}" --kind android --out dist-release
+
+      - name: Upload the Android APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: DRIFT-Controller-${{ needs.prepare.outputs.app_version }}-android-universal
+          path: dist-release/*
+          if-no-files-found: error
+
+      - name: Remove the decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/drift-release.jks"
+
+  firmware:
+    name: Firmware image (${{ needs.prepare.outputs.firmware_version }})
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: needs.prepare.outputs.build_firmware == 'true'
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # platformio.ini pins platformio/framework-espidf@4.60100.0, which is
+      # ESP-IDF 6.1.0. Docker Hub has no v6.1.0 image tag, so the matching 6.1
+      # release-line image is used; PlatformIO installs the exact 4.60100.0
+      # framework inside it, so the firmware toolchain version does not float
+      # with the container's micro version. PlatformIO is used because it is the
+      # build documented in README "Build and flash" and it applies
+      # firmware/partitions.csv and the SDK defaults exactly as a local build
+      # does.
+      - name: Build the ESP32-S3 firmware
+        run: |
+          docker run --rm \
+            -e HOME=/tmp \
+            -v "$PWD:/project" \
+            -w /project \
+            espressif/idf:v6.1 \
+            bash -lc 'python -m pip install --quiet "platformio==6.2.0" && python -m platformio run -d firmware -e esp32s3'
+          sudo chown -R "$(id -u):$(id -g)" firmware/.pio
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Collect the firmware images
+        run: npm run release:collect -- --tag "${{ github.ref_name }}" --kind firmware --out dist-release
+
+      - name: Upload the firmware images
+        uses: actions/upload-artifact@v7
+        with:
+          name: DRIFT-firmware-${{ needs.prepare.outputs.firmware_version }}-esp32s3
+          path: dist-release/*
+          if-no-files-found: error
+
+  release:
+    name: Assemble, checksum and publish
+    runs-on: ubuntu-latest
+    needs: [prepare, browser, windows, linux, android, firmware]
+    if: |
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.browser.result == 'success' &&
+      needs.windows.result == 'success' &&
+      needs.linux.result == 'success' &&
+      needs.android.result == 'success' &&
+      (needs.firmware.result == 'success' || needs.firmware.result == 'skipped')
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Download every platform artifact
+        uses: actions/download-artifact@v8
+        with:
+          pattern: DRIFT-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Assemble the release directory
+        run: >-
+          npm run release:assemble --
+          --tag "${{ github.ref_name }}"
+          --from-existing
+          --artifacts-dir artifacts
+          --out release
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --verify-tag \
+            --title "${{ needs.prepare.outputs.title }}" \
+            --notes-file release/release-notes.md
+
+  pages:
+    name: Deploy the browser artifact to Pages
+    runs-on: ubuntu-latest
+    needs: [prepare, browser, release]
+    if: needs.release.result == 'success'
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

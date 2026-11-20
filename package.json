@@ -2,8 +2,33 @@
   "name": "esp-amb",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
+  "scripts": {
+    "build": "node tools/build-web.mjs",
+    "check:artifact": "node tools/check-artifact.mjs",
+    "licenses": "node tools/license-inventory.mjs",
+    "check:licenses": "node tools/license-inventory.mjs --check",
+    "check:rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
+    "check:rust:clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
+    "check:rust:check": "cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked",
+    "pretest": "node tools/build-web.mjs",
+    "test": "node --test tests/app/*.test.mjs tests/web/*.test.mjs",
+    "serve": "node tools/serve-web.mjs",
+    "icons": "node tools/generate-icons.mjs",
+    "tauri": "tauri",
+    "tauri:dev": "node tools/build-web.mjs && tauri dev",
+    "tauri:build": "node tools/build-web.mjs && tauri build",
+    "tauri:build:linux": "node tools/build-web.mjs && tauri build --bundles appimage,deb",
+    "tauri:build:android": "node tools/build-web.mjs && tauri android build --apk",
+    "tauri:build:android:debug": "node tools/build-web.mjs && tauri android build --apk --debug",
+    "release:resolve": "node tools/release/resolve-tag.mjs",
+    "release:collect": "node tools/release/collect-artifacts.mjs",
+    "release:assemble": "node tools/release/assemble-release.mjs"
+  },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
+    "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4"
   }
 }

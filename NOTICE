@@ -1,0 +1,41 @@
+DRIFT
+Copyright (c) 2026 DRIFT
+
+The DRIFT firmware, the DRIFT control surface and the DRIFT Controller
+application are distributed under the Apache License, Version 2.0
+(Apache-2.0). The full licence text is in LICENSE.
+
+This product includes third-party software. The firmware is built on ESP-IDF
+6.1.0 and its bundled components, and the desktop and Android application is
+built with Tauri and the Rust and npm packages listed in
+THIRD_PARTY_NOTICES.md. The generated inventory in that file is checked by
+`npm run check:licenses` and is also displayed in the application's About
+dialog.
+
+Firmware components:
+
+- ESP-IDF 6.1.0, the Espressif IoT Development Framework and its ESP32 HAL,
+  drivers and NVS components. Apache License 2.0.
+- NimBLE, the Bluetooth Low Energy host stack bundled with ESP-IDF and used
+  through its public GAP, GATT and porting APIs. Apache License 2.0.
+- FreeRTOS, the real-time operating system kernel bundled with ESP-IDF and used
+  for the audio, control, storage and Bluetooth host tasks. MIT License.
+
+Application, build and test components:
+
+- Tauri 2.12, the desktop and mobile application shell and its Rust runtime.
+  Apache License 2.0 or MIT License.
+- btleplug 0.13, the cross-platform Bluetooth Low Energy library used by the
+  native bridge. MIT License, Apache License 2.0 or BSD 3-Clause License.
+- esbuild 0.28, the build-only bundler that produces the single-file surface
+  artifact. MIT License.
+- happy-dom 21, the test-only DOM harness used by the automated browser suite.
+  MIT License.
+
+The complete name, version and declared licence inventory for the npm packages
+and Rust crates is maintained in THIRD_PARTY_NOTICES.md.
+
+"DRIFT" and "DRIFT Controller" are project names. The Apache License 2.0
+licenses the software; it does not grant permission to use the project names,
+logos or other brand identifiers except as required for reasonable and
+customary use in describing the origin of the work.

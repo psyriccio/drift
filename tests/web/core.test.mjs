@@ -1,25 +1,55 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import * as Core from "../../web/src/core/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 
-async function loadCore() {
-  const html = await readFile(path.join(root, "web", "index.html"), "utf8");
-  const match = html.match(/<script id="drift-core">([\s\S]*?)<\/script>/);
-  assert.ok(match, "inline DriftCore script must exist");
-  const context = { console };
-  vm.createContext(context);
-  vm.runInContext(match[1], context);
-  assert.ok(context.DriftCore, "DriftCore must be exported");
-  return context.DriftCore;
-}
+test("protocol version and BLE identifiers are exported unchanged", () => {
+  assert.equal(Core.VERSION, 23);
+  assert.equal(Core.SERVICE, "44524946-5403-4a11-8a2b-445249465403");
+  assert.equal(Core.COMMAND, "44524946-5404-4a11-8a2b-445249465403");
+  assert.equal(Core.STATE, "44524946-5405-4a11-8a2b-445249465403");
+  assert.equal(Core.STATE_SIZE, 1024);
+  assert.equal(Core.OP.HELLO, 0x01);
+  assert.equal(Core.OP.HELLO_REPLY, 0x80);
+  assert.equal(Core.OP.STATE, 0x82);
+  assert.equal(Core.OP.STATE_CHUNK, 0x83);
+});
 
-const Core = await loadCore();
+test("scene schema version is exposed from the core", () => {
+  assert.equal(Core.SCENE_SCHEMA_MAJOR, 1);
+  assert.equal(Core.SCENE_SCHEMA_MINOR, 1);
+});
+
+test("core modules are DOM-free and independent of controls, app and transports",
+  async () => {
+    const directory = path.join(root, "web", "src", "core");
+    const files = (await readdir(directory))
+      .filter((name) => name.endsWith(".js"));
+    assert.ok(files.includes("index.js"), "core entry point must exist");
+    for (const file of files) {
+      const source = await readFile(path.join(directory, file), "utf8");
+      assert.doesNotMatch(source,
+        /\b(document|window|navigator|requestAnimationFrame|localStorage|sessionStorage)\b/,
+        `${file} must not reach the DOM`);
+      if (file !== "index.js") {
+        assert.doesNotMatch(source, /\bglobalThis\b/,
+          `${file} must not install globals`);
+      }
+      for (const match of source.matchAll(
+        /^import[\s\S]*?from\s+["']([^"']+)["']/gm,
+      )) {
+        const target = match[1];
+        assert.match(target, /^\.\//, `${file} must only import sibling modules`);
+        assert.doesNotMatch(target, /(?:controls|app|transport)/,
+          `${file} must not import controls, app or a transport module`);
+      }
+    }
+  });
 
 function sampleState(overrides = {}) {
   return {
@@ -264,6 +294,24 @@ test("stream decoder resynchronizes after text logs", () => {
   assert.equal(frames.length, 1);
   assert.equal(frames[0].opcode, Core.OP.HELLO_REPLY);
   assert.deepEqual(Array.from(frames[0].payload), [1, 2, 3]);
+});
+
+test("stream decoder reports the first undecodable frame in a burst", () => {
+  const messages = [];
+  const decoder = new Core.FrameDecoder({
+    onError: (message) => messages.push(message),
+  });
+  const frame = Core.encodeFrame(Core.OP.HELLO_REPLY, 3, Uint8Array.of(1, 2, 3));
+  const corrupt = frame.slice();
+  corrupt[corrupt.length - 1] ^= 1;
+  assert.deepEqual(decoder.push(corrupt), []);
+  assert.equal(messages.length, 1,
+    "a burst of undecodable bytes must produce at most one log line");
+  assert.match(messages[0], /CRC error \(opcode 0x80\)/,
+    "the diagnostics line must name the failure and opcode");
+  assert.deepEqual(decoder.push(frame), [
+    { opcode: Core.OP.HELLO_REPLY, seq: 3, payload: Uint8Array.of(1, 2, 3) },
+  ], "reporting must not change decoder recovery or delivered frames");
 });
 
 test("transport and parameter controls encode stable ids", async () => {
