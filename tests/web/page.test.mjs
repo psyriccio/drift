@@ -2332,6 +2332,506 @@ test("STATE updates respect focused, dragging and exact-entry Texture sessions",
   }
 });
 
+function percussionSubview(page) {
+  const subview = page.document.getElementById("sound-percussion");
+  assert.ok(subview, "the Percussion subview must exist");
+  const groups = new Map();
+  for (const group of subview.querySelectorAll(".sound-group")) {
+    const heading = group.querySelector("h4");
+    assert.ok(heading, "every Percussion group must have a heading");
+    groups.set(heading.textContent.trim(), group);
+  }
+  return { subview, groups };
+}
+
+function percussionVoiceButton(page, voice) {
+  const button = page.document.querySelector(
+    `#percVoiceSelector button[data-voice="${voice}"]`);
+  assert.ok(button, `voice selector button ${voice} must exist`);
+  return button;
+}
+
+function selectPercussionVoice(page, voice) {
+  percussionVoiceButton(page, voice).click();
+}
+
+function percussionVoiceParam(page, voice, field) {
+  return page.Core.percussionParam(voice, field);
+}
+
+test("Sound provides a Percussion subview with a voice selector and one detailed editor", async () => {
+  const page = await loadPage();
+  try {
+    openSoundWorkspace(page);
+    const { subview, groups } = percussionSubview(page);
+    assert.equal(subview.closest("#workspace-sound") !== null, true,
+      "the Percussion subview must live in the Sound workspace");
+    assert.equal(subview.querySelector(".sound-subview-title").textContent,
+      "Percussion");
+    assert.equal(page.document.getElementById("percActivity")
+      .closest("#sound-percussion") !== null, true,
+      "Percussion activity must live in the Percussion subview");
+    assert.deepEqual([...groups.keys()], ["Voices", "Note map / choke"],
+      "voice editing and the mapping overview must be separate groups");
+    const selector = groupMember(page, groups, "Voices", "percVoiceSelector");
+    const buttons = [...selector.querySelectorAll("button")];
+    assert.equal(buttons.length, 4, "the selector must offer four voices");
+    for (const [index, button] of buttons.entries()) {
+      assert.equal(button.textContent.includes(`P${index + 1}`), true,
+        `button ${index} must name voice P${index + 1}`);
+      assert.equal(button.textContent.includes("idle"), true,
+        "every voice must show its activity without expanding an editor");
+      assert.equal(button.getAttribute("aria-pressed"), String(index === 0),
+        "only the selected voice may be pressed");
+    }
+    const editor = groupMember(page, groups, "Voices", "percVoices");
+    assert.equal(editor.querySelectorAll("select").length, 1,
+      "the detailed editor must hold exactly one model select");
+    assert.equal(page.document.querySelectorAll("#percModel").length, 1,
+      "only one detailed editor may exist");
+    assert.equal(page.document.getElementById("percModel").options.length, 4,
+      "the model select must keep four models");
+    assert.equal(page.document.getElementById("percAudition").textContent,
+      "Audition");
+    for (const id of ["percTune", "percDecay", "percTone", "percDirt",
+      "percInharmonicity", "percPan"]) {
+      assert.equal(controlRoot(page, id).classList.contains("ctl-knob"), true,
+        `${id} must be a knob`);
+    }
+    for (const id of ["percLevel", "percFxSend"]) {
+      assert.equal(controlRoot(page, id).classList.contains("ctl-fader"), true,
+        `${id} must be a fader`);
+    }
+    assert.ok(surfaceOf(page, "percPan").querySelector(".ctl-neutral-mark"),
+      "the bipolar pan control must mark its centre");
+    for (const id of ["percTune", "percDecay", "percTone", "percDirt",
+      "percInharmonicity", "percLevel", "percPan", "percFxSend",
+      "percModel", "percAudition"]) {
+      assert.equal(page.document.getElementById(id)
+        .closest("#percVoices") !== null, true,
+        `${id} must live in the detailed editor`);
+    }
+    for (let voice = 0; voice < 4; voice += 1) {
+      const note = groupMember(page, groups, "Note map / choke",
+        `percNote${voice}`);
+      assert.equal(note.tagName, "INPUT",
+        `voice ${voice + 1} must expose an editable note assignment`);
+      const choke = groupMember(page, groups, "Note map / choke",
+        `percChoke${voice}`);
+      assert.deepEqual([...choke.options].map((option) => option.textContent),
+        ["Off", "Group 1", "Group 2"]);
+    }
+    assert.equal(subview.querySelectorAll(".step-grid").length, 0,
+      "no step grids belong in the Percussion subview");
+    const lanes = page.document.getElementById("percLanes");
+    assert.equal(lanes.closest("#workspace-sequencer") !== null, true,
+      "percussion lane editing must stay in the Sequencer");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Percussion model selection keeps all four models and voice defaults", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const defaultModels = [0, 1, 2, 3];
+    for (let voice = 0; voice < 4; voice += 1) {
+      selectPercussionVoice(page, voice);
+      const model = page.document.getElementById("percModel");
+      assert.deepEqual([...model.options].map((option) => option.textContent),
+        ["Pulse", "Noise", "Metal", "Modal"],
+        "the model choices must remain Pulse, Noise, Metal and Modal");
+      assert.equal(model.value, String(defaultModels[voice]),
+        `voice P${voice + 1} must keep its default model`);
+      assert.equal(page.document.querySelector("#percVoices .control-head label")
+        .textContent, `Voice P${voice + 1}`,
+        "the editor must name the selected voice");
+    }
+    selectPercussionVoice(page, 1);
+    setValue(page, page.document.getElementById("percModel"), "0");
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 1,
+      page.Core.PERCUSSION_PARAM.MODEL)), {
+      param: percussionVoiceParam(page, 1, page.Core.PERCUSSION_PARAM.MODEL),
+      value: 0,
+    }, "changing the model must send the voice model parameter");
+    assert.equal(surfaceOf(page, "percTune").getAttribute("aria-valuemin"),
+      "20", "the Pulse model must expose its 20 Hz floor");
+    assert.equal(surfaceOf(page, "percTune").getAttribute("aria-valuemax"),
+      "200", "the Pulse model must expose its 200 Hz ceiling");
+    assert.equal(valueTextOf(page, "percTune"), "200 Hz",
+      "the tune display must adopt the model-specific safe range");
+    commitEntry(page, "percTune", "100");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 1,
+      page.Core.PERCUSSION_PARAM.TUNE_HZ)), {
+      param: percussionVoiceParam(page, 1, page.Core.PERCUSSION_PARAM.TUNE_HZ),
+      value: 100,
+    }, "tune edits must send hertz on the voice parameter");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Tune and Decay preserve model-specific safe ranges and conversions", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const expectations = [
+      { min: "20", max: "200", tune: "55 Hz", decay: "280 ms" },
+      { min: "80", max: "8000", tune: "1800 Hz", decay: "180 ms" },
+      { min: "400", max: "12000", tune: "6500 Hz", decay: "180 ms" },
+      { min: "40", max: "4000", tune: "440 Hz", decay: "600 ms" },
+    ];
+    for (const [voice, expected] of expectations.entries()) {
+      selectPercussionVoice(page, voice);
+      const tune = surfaceOf(page, "percTune");
+      assert.equal(tune.getAttribute("aria-valuemin"), expected.min,
+        `voice P${voice + 1} must expose its model-specific tune floor`);
+      assert.equal(tune.getAttribute("aria-valuemax"), expected.max,
+        `voice P${voice + 1} must expose its model-specific tune ceiling`);
+      assert.equal(valueTextOf(page, "percTune"), expected.tune);
+      const decay = surfaceOf(page, "percDecay");
+      assert.equal(decay.getAttribute("aria-valuemin"), "20");
+      assert.equal(decay.getAttribute("aria-valuemax"), "3000");
+      assert.equal(valueTextOf(page, "percDecay"), expected.decay);
+    }
+    selectPercussionVoice(page, 3);
+    commitEntry(page, "percDecay", "1500");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 3,
+      page.Core.PERCUSSION_PARAM.DECAY_MS)), {
+      param: percussionVoiceParam(page, 3, page.Core.PERCUSSION_PARAM.DECAY_MS),
+      value: 1500,
+    }, "decay edits must send milliseconds on the voice parameter");
+    commitEntry(page, "percTune", "3255");
+    await sleep(130);
+    assert.equal(valueTextOf(page, "percTune"), "3255 Hz",
+      "tune must accept any hertz value inside the safe range");
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 3,
+      page.Core.PERCUSSION_PARAM.TUNE_HZ)), {
+      param: percussionVoiceParam(page, 3, page.Core.PERCUSSION_PARAM.TUNE_HZ),
+      value: 3255,
+    });
+    commitEntry(page, "percTune", "2000");
+    await sleep(130);
+    for (const invalid of ["30", "5000"]) {
+      commitEntry(page, "percTune", invalid);
+      assert.equal(valueTextOf(page, "percTune"), "2000 Hz",
+        `out-of-range entry ${invalid} must be rejected`);
+    }
+    commitEntry(page, "percDecay", "10");
+    assert.equal(valueTextOf(page, "percDecay"), "1500 ms",
+      "decay below the 20 ms floor must be rejected");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 3,
+      page.Core.PERCUSSION_PARAM.DECAY_MS)), {
+      param: percussionVoiceParam(page, 3, page.Core.PERCUSSION_PARAM.DECAY_MS),
+      value: 1500,
+    }, "rejected entries must not send a command");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Tone, Dirt, Inharmonicity, Level, Pan and FX send keep their wire conversions", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    selectPercussionVoice(page, 2);
+    commitEntry(page, "percTone", "64");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.TONE)), {
+      param: percussionVoiceParam(page, 2, page.Core.PERCUSSION_PARAM.TONE),
+      value: 64,
+    }, "tone edits must send the 0-127 value");
+    commitEntry(page, "percDirt", "40");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.DIRT)), {
+      param: percussionVoiceParam(page, 2, page.Core.PERCUSSION_PARAM.DIRT),
+      value: 40,
+    });
+    commitEntry(page, "percInharmonicity", "90");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.INHARMONICITY)), {
+      param: percussionVoiceParam(page, 2,
+        page.Core.PERCUSSION_PARAM.INHARMONICITY),
+      value: 90,
+    });
+    commitEntry(page, "percLevel", "80");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.LEVEL)), {
+      param: percussionVoiceParam(page, 2, page.Core.PERCUSSION_PARAM.LEVEL),
+      value: Math.round((80 * 32767) / 100),
+    }, "level edits must keep the percent-to-Q15 conversion");
+    assert.equal(valueTextOf(page, "percPan"), "Center",
+      "pan must show its centre at zero");
+    commitEntry(page, "percPan", "-50");
+    assert.equal(valueTextOf(page, "percPan"), "L 50%",
+      "negative pan must format with a clear side and sign");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.PAN)), {
+      param: percussionVoiceParam(page, 2, page.Core.PERCUSSION_PARAM.PAN),
+      value: Math.round((-50 * 32767) / 100),
+    });
+    commitEntry(page, "percPan", "60");
+    assert.equal(valueTextOf(page, "percPan"), "R 60%");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.PAN)), {
+      param: percussionVoiceParam(page, 2, page.Core.PERCUSSION_PARAM.PAN),
+      value: Math.round((60 * 32767) / 100),
+    });
+    commitEntry(page, "percFxSend", "25");
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.FX_SEND)), {
+      param: percussionVoiceParam(page, 2, page.Core.PERCUSSION_PARAM.FX_SEND),
+      value: Math.round((25 * 32767) / 100),
+    }, "the FX send fader must keep the percent-to-Q15 conversion");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("The compact overview edits every voice note and choke assignment", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const notes = [36, 38, 42, 45];
+    const chokes = [0, 0, 1, 0];
+    for (let voice = 0; voice < 4; voice += 1) {
+      const note = page.document.getElementById(`percNote${voice}`);
+      const choke = page.document.getElementById(`percChoke${voice}`);
+      assert.ok(note, `percNote${voice} must exist`);
+      assert.ok(choke, `percChoke${voice} must exist`);
+      assert.equal(note.value, String(notes[voice]),
+        `voice P${voice + 1} must show its configured note`);
+      assert.equal(choke.value, String(chokes[voice]),
+        `voice P${voice + 1} must show its choke group`);
+      assert.equal(note.closest("#sound-percussion") !== null, true);
+    }
+    setValue(page, page.document.getElementById("percNote2"), "46");
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.NOTE)), {
+      param: percussionVoiceParam(page, 2, page.Core.PERCUSSION_PARAM.NOTE),
+      value: 46,
+    }, "editing a note must send the voice note parameter");
+    setValue(page, page.document.getElementById("percChoke2"), "2");
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 2,
+      page.Core.PERCUSSION_PARAM.CHOKE_GROUP)), {
+      param: percussionVoiceParam(page, 2,
+        page.Core.PERCUSSION_PARAM.CHOKE_GROUP),
+      value: 2,
+    }, "editing a choke group must send the voice choke parameter");
+    setValue(page, page.document.getElementById("percNote0"), "24");
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 0,
+      page.Core.PERCUSSION_PARAM.NOTE)), {
+      param: percussionVoiceParam(page, 0, page.Core.PERCUSSION_PARAM.NOTE),
+      value: 24,
+    });
+    emitState(page, {
+      percussionNote: [60, 61, 62, 63],
+      percussionChokeGroup: [2, 1, 0, 0],
+    });
+    for (let voice = 0; voice < 4; voice += 1) {
+      assert.equal(page.document.getElementById(`percNote${voice}`).value,
+        String(60 + voice),
+        "STATE must update the compact note assignments");
+      assert.equal(page.document.getElementById(`percChoke${voice}`).value,
+        String([2, 1, 0, 0][voice]),
+        "STATE must update the compact choke assignments");
+    }
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Audition targets the selected voice note and selector activity stays visible", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    page.document.getElementById("percAudition").click();
+    let frames = framesOf(page, page.Core.OP.PERCUSSION_NOTE_ON);
+    assert.equal(frames.length, 1,
+      "each audition click must send exactly one note-on");
+    assert.equal(frames[0].payload[0], 36,
+      "audition must trigger the selected voice's configured note");
+    assert.equal(frames[0].payload[1], 110,
+      "audition must keep the existing note-on velocity");
+    selectPercussionVoice(page, 3);
+    page.document.getElementById("percAudition").click();
+    frames = framesOf(page, page.Core.OP.PERCUSSION_NOTE_ON);
+    assert.equal(frames.length, 2,
+      "audition must stay a one-shot operation per click");
+    assert.equal(frames[1].payload[0], 45,
+      "audition must follow the selected voice's own note");
+    setValue(page, page.document.getElementById("percNote3"), "49");
+    page.document.getElementById("percAudition").click();
+    frames = framesOf(page, page.Core.OP.PERCUSSION_NOTE_ON);
+    assert.equal(frames.length, 3);
+    assert.equal(frames[2].payload[0], 49,
+      "audition must follow the edited note immediately");
+    emitState(page, { percussionFlags: [1, 0, 1, 0] });
+    for (const voice of [0, 2]) {
+      const button = percussionVoiceButton(page, voice);
+      assert.equal(button.textContent.includes("active"), true,
+        `voice P${voice + 1} activity must stay visible on the selector`);
+      assert.equal(button.classList.contains("active"), true);
+    }
+    for (const voice of [1, 3]) {
+      const button = percussionVoiceButton(page, voice);
+      assert.equal(button.textContent.includes("idle"), true);
+      assert.equal(button.classList.contains("active"), false);
+    }
+    assert.equal(page.document.getElementById("percActivity").textContent,
+      "Pulse + Metal");
+    emitState(page, { percussionFlags: [0, 0, 0, 0] });
+    assert.equal(page.document.getElementById("percActivity").textContent,
+      "idle");
+    assert.equal(percussionVoiceButton(page, 0).textContent.includes("idle"),
+      true);
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Switching voices preserves independent values without touching lane or transport", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {
+      flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
+    });
+    openSoundWorkspace(page);
+    setValue(page, page.document.getElementById("percStepLane"), "2");
+    assert.equal(page.document.getElementById("percStepLabel").textContent,
+      "Lane 3 / step 1");
+    selectPercussionVoice(page, 1);
+    commitEntry(page, "percTune", "3000");
+    commitEntry(page, "percTone", "90");
+    await sleep(260);
+    const transportBefore = framesOf(page, page.Core.OP.SET_TRANSPORT).length;
+    selectPercussionVoice(page, 2);
+    assert.equal(valueTextOf(page, "percTune"), "6500 Hz",
+      "the Metal voice must show its own tune");
+    assert.equal(valueTextOf(page, "percTone"), "100",
+      "the Metal voice must show its own tone");
+    commitEntry(page, "percTone", "50");
+    await sleep(130);
+    selectPercussionVoice(page, 1);
+    assert.equal(valueTextOf(page, "percTune"), "3000 Hz",
+      "switching back must preserve the Noise voice's independent tune");
+    assert.equal(valueTextOf(page, "percTone"), "90",
+      "switching back must preserve the Noise voice's independent tone");
+    selectPercussionVoice(page, 0);
+    assert.equal(valueTextOf(page, "percTune"), "55 Hz",
+      "the Pulse voice must keep its own value");
+    assert.equal(valueTextOf(page, "percTone"), "20");
+    assert.equal(page.document.getElementById("percStepLane").value, "2",
+      "voice switching must not alter the selected Sequencer lane");
+    assert.equal(page.document.getElementById("percStepLabel").textContent,
+      "Lane 3 / step 1",
+      "voice switching must not alter the selected step");
+    assert.equal(page.document.getElementById("rhythmLane").value, "0",
+      "voice switching must not alter the Rhythm lane selection");
+    assert.equal(framesOf(page, page.Core.OP.SET_TRANSPORT).length,
+      transportBefore,
+      "voice switching must not send transport commands");
+    assert.equal(page.document.getElementById("play")
+      .classList.contains("active"), true,
+      "voice switching must not stop playback");
+    page.document.querySelector('[data-workspace="perform"]').click();
+    page.document.querySelector('[data-workspace="sound"]').click();
+    assert.equal(percussionVoiceButton(page, 0)
+      .getAttribute("aria-pressed"), "true",
+      "the selected voice must survive workspace navigation");
+    assert.equal(valueTextOf(page, "percTune"), "55 Hz",
+      "the selected voice's values must survive workspace navigation");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("STATE updates respect focused, dragging and exact-entry Percussion sessions", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    emitState(page, {});
+    openSoundWorkspace(page);
+    const tune = surfaceOf(page, "percTune");
+    tune.focus();
+    emitState(page, { percussionTune: [100, 100, 100, 100] });
+    assert.equal(valueTextOf(page, "percTune"), "55 Hz",
+      "a focused knob must keep its session value");
+    tune.blur();
+    emitState(page, { percussionTune: [100, 100, 100, 100] });
+    assert.equal(valueTextOf(page, "percTune"), "100 Hz",
+      "external updates must render once the session ends");
+    valueButtonOf(page, "percLevel").click();
+    const levelEntry = entryOf(page, "percLevel");
+    assert.equal(levelEntry.hidden, false);
+    emitState(page, { percussionLevel: [30000, 24000, 19000, 22000] });
+    assert.equal(valueTextOf(page, "percLevel"), "79%",
+      "an open exact entry must not be overwritten");
+    levelEntry.value = "80";
+    levelEntry.dispatchEvent(keyEvent(page, "Enter"));
+    await sleep(130);
+    assert.deepEqual(lastParam(page, percussionVoiceParam(page, 0,
+      page.Core.PERCUSSION_PARAM.LEVEL)), {
+      param: percussionVoiceParam(page, 0, page.Core.PERCUSSION_PARAM.LEVEL),
+      value: Math.round((80 * 32767) / 100),
+    });
+    surfaceOf(page, "percLevel").blur();
+    emitState(page, { percussionLevel: [30000, 24000, 19000, 22000] });
+    assert.equal(valueTextOf(page, "percLevel"), "92%",
+      "external updates must render once the entry session ends");
+    const pan = surfaceOf(page, "percPan");
+    pan.dispatchEvent(pointerEvent(page, "pointerdown",
+      { clientY: 300, pointerId: 251 }));
+    emitState(page, { percussionPan: [16384, 0, -8192, 0] });
+    assert.equal(valueTextOf(page, "percPan"), "Center",
+      "a dragging knob must keep its session value");
+    pan.dispatchEvent(pointerEvent(page, "pointerup",
+      { clientY: 300, pointerId: 251 }));
+    emitState(page, { percussionPan: [16384, 0, -8192, 0] });
+    assert.equal(valueTextOf(page, "percPan"), "R 50%",
+      "external updates must render after the drag ends");
+    selectPercussionVoice(page, 2);
+    assert.equal(valueTextOf(page, "percLevel"), "58%",
+      "each voice must render its own level");
+    assert.equal(valueTextOf(page, "percPan"), "L 25%",
+      "each voice must render its own signed pan");
+    assert.equal(page.document.getElementById("percNote2").value, "42",
+      "each voice must render its own note in the overview");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test("Transport and metronome operate from the persistent bar without duplicates", async () => {
   const page = await loadPage();
   try {

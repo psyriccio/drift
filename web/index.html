@@ -228,6 +228,11 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
 .knob-row .ctl { margin-top: 0; }
 .sound-group .control-head { margin-top: 10px; }
 .sound-group .control-head:first-of-type { margin-top: 0; }
+#percVoiceSelector button[aria-pressed="true"] {
+  border-color: var(--accent); background: #14262a; color: #d8fff3;
+}
+#percVoiceSelector button .voice-activity { color: var(--muted); }
+#percVoiceSelector button.active .voice-activity { color: var(--good); font-weight: 600; }
 @media (max-width: 860px) {
   .grid { grid-template-columns: 1fr; }
   .brand h1 { font-size: 34px; }
@@ -691,12 +696,23 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         <p class="hint">Gate steps open the layer until the next step; empty steps close it. Filter steps set cutoff and resonance, and S&amp;H steps jump immediately to their hold value.</p>
       </div>
 
-      <div class="control">
+      <div class="control sound-subview" id="sound-percussion">
         <div class="control-head">
-          <label>Percussion</label>
+          <h3 class="sound-subview-title">Percussion</h3>
           <output id="percActivity">idle</output>
         </div>
-        <div id="percVoices"></div>
+
+        <div class="sound-group">
+          <h4>Voices</h4>
+          <div class="inline" id="percVoiceSelector"></div>
+          <div id="percVoices"></div>
+        </div>
+
+        <div class="sound-group">
+          <h4>Note map / choke</h4>
+          <div id="percMapping"></div>
+        </div>
+
         <p class="hint">Four assignable voices: Pulse/Kick, Noise/Snare, Metal/Hat and Modal/Ping. MIDI channel 10 follows the editable note numbers. Voices sharing a nonzero choke group cut each other naturally.</p>
       </div>
 
@@ -5531,6 +5547,8 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     texStepClear: document.getElementById("texStepClear"),
     percActivity: document.getElementById("percActivity"),
     percVoicesHost: document.getElementById("percVoices"),
+    percVoiceSelector: document.getElementById("percVoiceSelector"),
+    percMapping: document.getElementById("percMapping"),
     percLanesHost: document.getElementById("percLanes"),
     percStepLabel: document.getElementById("percStepLabel"),
     percStepLane: document.getElementById("percStepLane"),
@@ -5636,7 +5654,7 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
         "texStepLabel", "percLanes", "percStepLabel", "rhythmLaneLabel",
       ],
       sound: [
-        "sound-harmonic", "sound-texture", "percActivity",
+        "sound-harmonic", "sound-texture", "sound-percussion",
       ],
       fx: ["delayActivity", "reverbActivity", "modActivity"],
       scenes: ["sceneStatus"],
@@ -6220,7 +6238,12 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   });
   buildPerformScenePicker();
 
-  const percussionVoiceControls = [];
+  const percussionVoiceButtons = [];
+  const percussionMappingControls = [];
+  let percussionEditorWidgets = null;
+  let percussionEditorElements = null;
+  let percussionEditorModel = -1;
+  let selectedPercussionVoice = 0;
   const percussionLaneControls = [];
   const modLfoControls = [];
   const modWalkControls = [];
@@ -6271,78 +6294,286 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     return input;
   }
 
-  function buildPercussionVoiceControls() {
-    ui.percVoicesHost.replaceChildren();
-    percussionVoiceControls.length = 0;
-    for (let voice = 0; voice < Core.PERCUSSION_VOICE_COUNT; voice += 1) {
-      const defaults = Core.PERCUSSION_DEFAULTS[voice];
-      const card = document.createElement("div");
-      card.className = "perc-voice";
-      const head = document.createElement("div");
-      head.className = "control-head";
-      const title = document.createElement("label");
-      title.textContent = `Voice ${voice + 1}`;
-      const activity = document.createElement("output");
-      activity.textContent = "idle";
-      head.append(title, activity);
-      card.append(head);
+  const PERCUSSION_MODEL_NAMES = ["Pulse", "Noise", "Metal", "Modal"];
+  const PERCUSSION_TUNE_RANGES = Object.freeze([
+    Object.freeze({ min: 20, max: 200 }),
+    Object.freeze({ min: 80, max: 8000 }),
+    Object.freeze({ min: 400, max: 12000 }),
+    Object.freeze({ min: 40, max: 4000 }),
+  ]);
 
+  const percussionVoiceCache = Core.PERCUSSION_DEFAULTS.map((defaults) => ({
+    model: defaults.model,
+    tune: defaults.tune,
+    decay: defaults.decay,
+    tone: defaults.tone,
+    dirt: defaults.dirt,
+    inharmonicity: defaults.inharmonicity,
+    level: Math.round((defaults.level * 100) / 32767),
+    pan: 0,
+    fxSend: 0,
+    note: defaults.note,
+    choke: defaults.choke,
+  }));
+
+  function refreshPercussionVoiceSelection() {
+    for (let voice = 0; voice < Core.PERCUSSION_VOICE_COUNT; voice += 1) {
+      const button = percussionVoiceButtons[voice].button;
+      button.setAttribute("aria-pressed",
+        String(voice === selectedPercussionVoice));
+    }
+  }
+
+  function selectPercussionVoice(voice) {
+    const next = Math.max(0, Math.min(Core.PERCUSSION_VOICE_COUNT - 1,
+      Math.round(Number(voice) || 0)));
+    if (next === selectedPercussionVoice) {
+      return;
+    }
+    selectedPercussionVoice = next;
+    refreshPercussionVoiceSelection();
+    buildPercussionVoiceEditor();
+  }
+
+  function buildPercussionVoiceSelector() {
+    ui.percVoiceSelector.replaceChildren();
+    percussionVoiceButtons.length = 0;
+    for (let voice = 0; voice < Core.PERCUSSION_VOICE_COUNT; voice += 1) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.voice = String(voice);
+      button.setAttribute("aria-pressed", String(voice === selectedPercussionVoice));
+      const name = document.createElement("span");
+      name.textContent = `P${voice + 1}`;
+      const activity = document.createElement("span");
+      activity.className = "voice-activity";
+      activity.textContent = "idle";
+      button.append(name, document.createTextNode(" "), activity);
+      button.disabled = true;
+      button.addEventListener("click", () => {
+        selectPercussionVoice(voice);
+      });
+      ui.percVoiceSelector.append(button);
+      percussionVoiceButtons.push({ button, activity });
+    }
+  }
+
+  function buildPercussionVoiceEditor() {
+    const voice = selectedPercussionVoice;
+    const cache = percussionVoiceCache[voice];
+    const defaults = Core.PERCUSSION_DEFAULTS[voice];
+    const tuneRange = PERCUSSION_TUNE_RANGES[cache.model] ||
+      PERCUSSION_TUNE_RANGES[0];
+    const enabled = Boolean(client);
+    percussionEditorModel = cache.model;
+    ui.percVoicesHost.replaceChildren();
+    percussionEditorWidgets = {};
+    percussionEditorElements = {};
+
+    const head = document.createElement("div");
+    head.className = "control-head";
+    const title = document.createElement("label");
+    title.textContent = `Voice P${voice + 1}`;
+    head.append(title);
+    ui.percVoicesHost.append(head);
+
+    const row = document.createElement("div");
+    row.className = "inline";
+    const modelLabel = document.createElement("label");
+    modelLabel.className = "toggle";
+    modelLabel.append(document.createTextNode("Model "));
+    const model = document.createElement("select");
+    model.id = "percModel";
+    for (const [name, value] of PERCUSSION_MODEL_NAMES.map((label, index) =>
+      [label, index])) {
+      const option = document.createElement("option");
+      option.value = String(value);
+      option.textContent = name;
+      model.append(option);
+    }
+    model.value = String(cache.model);
+    model.disabled = !enabled;
+    model.addEventListener("change", () => {
+      const value = Math.max(0, Math.min(3, Math.round(Number(model.value) || 0)));
+      sendAction(() => client.setPercussionParam(voice,
+        Core.PERCUSSION_PARAM.MODEL, value));
+      cache.model = value;
+      buildPercussionVoiceEditor();
+    });
+    modelLabel.append(model);
+    row.append(modelLabel);
+    const audition = document.createElement("button");
+    audition.type = "button";
+    audition.id = "percAudition";
+    audition.textContent = "Audition";
+    audition.disabled = !enabled;
+    audition.addEventListener("click", () => {
+      sendAction(() => client.percussionNoteOn(
+        Math.max(0, Math.min(127, Math.round(cache.note))), 110));
+    });
+    row.append(audition);
+    ui.percVoicesHost.append(row);
+
+    const clampToRange = (value) =>
+      Math.max(tuneRange.min, Math.min(tuneRange.max, value));
+    const specs = [
+      {
+        kind: "knob", id: "percTune", label: "Tune",
+        min: tuneRange.min, max: tuneRange.max, step: 1,
+        value: clampToRange(cache.tune), resetValue: clampToRange(defaults.tune),
+        size: "medium",
+        format: (hz) => `${hz} Hz`,
+        onInput: (hz) => {
+          cache.tune = hz;
+          sendParam(Core.percussionParam(voice,
+            Core.PERCUSSION_PARAM.TUNE_HZ), hz, `percTune${voice}`);
+        },
+      },
+      {
+        kind: "knob", id: "percDecay", label: "Decay",
+        min: 20, max: 3000, step: 1,
+        value: cache.decay, resetValue: defaults.decay, size: "medium",
+        format: (ms) => `${ms} ms`,
+        onInput: (ms) => {
+          cache.decay = ms;
+          sendParam(Core.percussionParam(voice,
+            Core.PERCUSSION_PARAM.DECAY_MS), ms, `percDecay${voice}`);
+        },
+      },
+      {
+        kind: "knob", id: "percTone", label: "Tone",
+        min: 0, max: 127, step: 1,
+        value: cache.tone, resetValue: defaults.tone, size: "medium",
+        format: (value) => String(value),
+        onInput: (value) => {
+          cache.tone = value;
+          sendParam(Core.percussionParam(voice,
+            Core.PERCUSSION_PARAM.TONE), value, `percTone${voice}`);
+        },
+      },
+      {
+        kind: "knob", id: "percDirt", label: "Dirt",
+        min: 0, max: 127, step: 1,
+        value: cache.dirt, resetValue: defaults.dirt, size: "medium",
+        format: (value) => String(value),
+        onInput: (value) => {
+          cache.dirt = value;
+          sendParam(Core.percussionParam(voice,
+            Core.PERCUSSION_PARAM.DIRT), value, `percDirt${voice}`);
+        },
+      },
+      {
+        kind: "knob", id: "percInharmonicity", label: "Inharmonicity",
+        min: 0, max: 127, step: 1,
+        value: cache.inharmonicity, resetValue: defaults.inharmonicity,
+        size: "medium",
+        format: (value) => String(value),
+        onInput: (value) => {
+          cache.inharmonicity = value;
+          sendParam(Core.percussionParam(voice,
+            Core.PERCUSSION_PARAM.INHARMONICITY), value,
+            `percInharmonicity${voice}`);
+        },
+      },
+      {
+        kind: "fader", id: "percLevel", label: "Level",
+        min: 0, max: 100, step: 1,
+        value: cache.level,
+        resetValue: Math.round((defaults.level * 100) / 32767),
+        size: "medium",
+        format: (percent) => `${percent}%`,
+        onInput: (percent) => {
+          cache.level = percent;
+          sendParam(Core.percussionParam(voice,
+            Core.PERCUSSION_PARAM.LEVEL),
+            Math.round((percent * 32767) / 100), `percLevel${voice}`);
+        },
+      },
+      {
+        kind: "knob", id: "percPan", label: "Pan",
+        min: -100, max: 100, step: 1,
+        value: cache.pan, neutral: 0, resetValue: 0, size: "medium",
+        format: (percent) => percent === 0
+          ? "Center"
+          : `${percent < 0 ? "L" : "R"} ${Math.abs(percent)}%`,
+        onInput: (percent) => {
+          cache.pan = percent;
+          sendParam(Core.percussionParam(voice,
+            Core.PERCUSSION_PARAM.PAN),
+            Math.round((percent * 32767) / 100), `percPan${voice}`);
+        },
+      },
+      {
+        kind: "fader", id: "percFxSend", label: "FX send",
+        min: 0, max: 100, step: 1,
+        value: cache.fxSend, resetValue: 0, size: "medium",
+        format: (percent) => `${percent}%`,
+        onInput: (percent) => {
+          cache.fxSend = percent;
+          sendParam(Core.percussionParam(voice,
+            Core.PERCUSSION_PARAM.FX_SEND),
+            Math.round((percent * 32767) / 100), `percFxSend${voice}`);
+        },
+      },
+    ];
+    const knobRow = document.createElement("div");
+    knobRow.className = "knob-row";
+    for (const spec of specs) {
+      const create = spec.kind === "fader"
+        ? window.DriftControls.createFader
+        : window.DriftControls.createKnob;
+      const widget = create({ disabled: !enabled, ...spec });
+      percussionEditorWidgets[spec.id] = widget;
+      knobRow.append(widget.root);
+    }
+    ui.percVoicesHost.append(knobRow);
+    percussionEditorElements = { model, audition };
+  }
+
+  function buildPercussionMapping() {
+    ui.percMapping.replaceChildren();
+    percussionMappingControls.length = 0;
+    for (let voice = 0; voice < Core.PERCUSSION_VOICE_COUNT; voice += 1) {
+      const cache = percussionVoiceCache[voice];
       const row = document.createElement("div");
       row.className = "inline";
-      const modelLabel = document.createElement("label");
-      modelLabel.className = "toggle";
-      modelLabel.append(document.createTextNode("Model "));
-      const model = document.createElement("select");
-      for (const [name, value] of [["Pulse", 0], ["Noise", 1],
-                                   ["Metal", 2], ["Modal", 3]]) {
-        const option = document.createElement("option");
-        option.value = String(value);
-        option.textContent = name;
-        model.append(option);
-      }
-      model.value = String(defaults.model);
-      model.disabled = true;
-      modelLabel.append(model);
-      row.append(modelLabel);
-
-      const tune = percussionNumber(row, "Tune", 20, 12000, 10, defaults.tune);
-      const decay = percussionNumber(row, "Decay", 20, 3000, 10,
-        defaults.decay);
-      const tone = percussionNumber(row, "Tone", 0, 127, 1, defaults.tone);
-      const dirt = percussionNumber(row, "Dirt", 0, 127, 1, defaults.dirt);
-      const inharmonicity = percussionNumber(row, "Inharmonicity", 0, 127, 1,
-        defaults.inharmonicity);
+      const name = document.createElement("span");
+      name.textContent = `P${voice + 1}`;
+      row.append(name);
+      const note = percussionNumber(row, "Note", 0, 127, 1, cache.note);
+      note.id = `percNote${voice}`;
+      note.addEventListener("change", () => {
+        const value = Math.max(0, Math.min(127,
+          Math.round(Number(note.value) || 0)));
+        cache.note = value;
+        sendAction(() => client.setPercussionParam(voice,
+          Core.PERCUSSION_PARAM.NOTE, value));
+      });
       const chokeLabel = document.createElement("label");
       chokeLabel.className = "toggle";
       chokeLabel.append(document.createTextNode("Choke "));
       const choke = document.createElement("select");
-      for (const [name, value] of [["Off", 0], ["Group 1", 1],
-                                   ["Group 2", 2]]) {
+      choke.id = `percChoke${voice}`;
+      for (const [chokeName, value] of [["Off", 0], ["Group 1", 1],
+                                        ["Group 2", 2]]) {
         const option = document.createElement("option");
         option.value = String(value);
-        option.textContent = name;
+        option.textContent = chokeName;
         choke.append(option);
       }
-      choke.value = String(defaults.choke);
+      choke.value = String(cache.choke);
       choke.disabled = true;
+      choke.addEventListener("change", () => {
+        const value = Math.max(0, Math.min(2,
+          Math.round(Number(choke.value) || 0)));
+        cache.choke = value;
+        sendAction(() => client.setPercussionParam(voice,
+          Core.PERCUSSION_PARAM.CHOKE_GROUP, value));
+      });
       chokeLabel.append(choke);
       row.append(chokeLabel);
-      const level = percussionNumber(row, "Level", 0, 100, 1,
-        Math.round((defaults.level * 100) / 32767));
-      const pan = percussionNumber(row, "Pan", -100, 100, 1, 0);
-      const fx = percussionNumber(row, "FX", 0, 100, 1, 0);
-      const note = percussionNumber(row, "Note", 0, 127, 1, defaults.note);
-      const hit = document.createElement("button");
-      hit.type = "button";
-      hit.textContent = "Hit";
-      hit.disabled = true;
-      row.append(hit);
-      card.append(row);
-      ui.percVoicesHost.append(card);
-      percussionVoiceControls.push({
-        activity, model, tune, decay, tone, dirt, inharmonicity, choke,
-        level, pan, fx, note, hit,
-      });
+      ui.percMapping.append(row);
+      percussionMappingControls.push({ note, choke });
     }
   }
 
@@ -6419,7 +6650,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   }
 
   function buildPercussionControls() {
-    buildPercussionVoiceControls();
+    buildPercussionVoiceSelector();
+    buildPercussionVoiceEditor();
+    buildPercussionMapping();
     buildPercussionLaneControls();
   }
 
@@ -6669,12 +6902,12 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
       ui.texStepBurstFlag, ui.texStepFilter, ui.texStepHold,
       ui.texStepVelocity, ui.texStepCutoff, ui.texStepResonance,
       ui.texStepBurst, ui.texStepHoldValue, ui.texStepClear,
-      ...percussionVoiceControls.flatMap((controls) => [
-        controls.model, controls.tune, controls.decay, controls.tone,
-        controls.dirt, controls.inharmonicity, controls.choke,
-        controls.level, controls.pan, controls.fx, controls.note,
-        controls.hit,
-      ]),
+      ...percussionVoiceButtons.map((entry) => entry.button),
+      ...(percussionEditorElements
+        ? [percussionEditorElements.model, percussionEditorElements.audition]
+        : []),
+      ...percussionMappingControls.flatMap((entry) =>
+        [entry.note, entry.choke]),
       ...percussionLaneControls.flatMap((controls) => [
         controls.enabled, controls.length, controls.division,
         controls.direction, controls.clear,
@@ -6688,7 +6921,9 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
     }
     for (const widget of [...macroKnobWidgets, masterFader, velocityKnob,
       glideKnob, bendKnob, ...Object.values(harmonicControls),
-      ...Object.values(textureControls)]) {
+      ...Object.values(textureControls),
+      ...(percussionEditorWidgets
+        ? Object.values(percussionEditorWidgets) : [])]) {
       widget.setDisabled(!enabled);
     }
     for (const button of variationButtons) {
@@ -7758,43 +7993,58 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   }
 
   function renderPercussion(state) {
-    const modelNames = ["Pulse", "Noise", "Metal", "Modal"];
     const activeNames = [];
     for (let voice = 0; voice < Core.PERCUSSION_VOICE_COUNT; voice += 1) {
-      const controls = percussionVoiceControls[voice];
       const fallback = Core.PERCUSSION_DEFAULTS[voice];
-      setIfIdle(controls.model,
-        state.percussionModel?.[voice] ?? fallback.model);
-      setIfIdle(controls.tune,
-        state.percussionTune?.[voice] ?? fallback.tune);
-      setIfIdle(controls.decay,
-        state.percussionDecay?.[voice] ?? fallback.decay);
-      setIfIdle(controls.tone,
-        state.percussionTone?.[voice] ?? fallback.tone);
-      setIfIdle(controls.dirt,
-        state.percussionDirt?.[voice] ?? fallback.dirt);
-      setIfIdle(controls.inharmonicity,
-        state.percussionInharmonicity?.[voice] ?? fallback.inharmonicity);
-      setIfIdle(controls.choke,
-        state.percussionChokeGroup?.[voice] ?? fallback.choke);
-      setIfIdle(controls.level, Core.levelPercent(
-        state.percussionLevel?.[voice] ?? fallback.level));
-      setIfIdle(controls.pan, Math.round(
-        ((state.percussionPan?.[voice] ?? 0) / 32767) * 100));
-      setIfIdle(controls.fx, Core.levelPercent(
-        state.percussionFxSend?.[voice] ?? 0));
-      setIfIdle(controls.note,
-        state.percussionNote?.[voice] ?? fallback.note);
+      const cache = percussionVoiceCache[voice];
+      cache.model = state.percussionModel?.[voice] ?? fallback.model;
+      cache.tune = state.percussionTune?.[voice] ?? fallback.tune;
+      cache.decay = state.percussionDecay?.[voice] ?? fallback.decay;
+      cache.tone = state.percussionTone?.[voice] ?? fallback.tone;
+      cache.dirt = state.percussionDirt?.[voice] ?? fallback.dirt;
+      cache.inharmonicity =
+        state.percussionInharmonicity?.[voice] ?? fallback.inharmonicity;
+      cache.level = Core.levelPercent(
+        state.percussionLevel?.[voice] ?? fallback.level);
+      cache.pan = Math.round(
+        ((state.percussionPan?.[voice] ?? 0) / 32767) * 100);
+      cache.fxSend = Core.levelPercent(
+        state.percussionFxSend?.[voice] ?? 0);
+      cache.note = state.percussionNote?.[voice] ?? fallback.note;
+      cache.choke = state.percussionChokeGroup?.[voice] ?? fallback.choke;
       const active = Boolean(state.percussionFlags?.[voice] &
         Core.PERCUSSION_FLAGS.ACTIVE);
-      controls.activity.textContent = active ? "active" : "idle";
+      const selector = percussionVoiceButtons[voice];
+      selector.activity.textContent = active ? "active" : "idle";
+      selector.button.classList.toggle("active", active);
       if (active) {
-        activeNames.push(modelNames[state.percussionModel?.[voice] ??
-          fallback.model] || `Voice ${voice + 1}`);
+        activeNames.push(PERCUSSION_MODEL_NAMES[cache.model] ||
+          `Voice ${voice + 1}`);
       }
+      const mapping = percussionMappingControls[voice];
+      setIfIdle(mapping.note, cache.note);
+      setIfIdle(mapping.choke, cache.choke);
     }
     ui.percActivity.textContent = activeNames.length
       ? activeNames.join(" + ") : "idle";
+
+    const selectedCache = percussionVoiceCache[selectedPercussionVoice];
+    if (percussionEditorModel !== selectedCache.model) {
+      buildPercussionVoiceEditor();
+    }
+    if (percussionEditorWidgets) {
+      setIfIdle(percussionEditorElements.model, selectedCache.model);
+      percussionEditorWidgets.percTune.setValueExternal(selectedCache.tune);
+      percussionEditorWidgets.percDecay.setValueExternal(selectedCache.decay);
+      percussionEditorWidgets.percTone.setValueExternal(selectedCache.tone);
+      percussionEditorWidgets.percDirt.setValueExternal(selectedCache.dirt);
+      percussionEditorWidgets.percInharmonicity.setValueExternal(
+        selectedCache.inharmonicity);
+      percussionEditorWidgets.percLevel.setValueExternal(selectedCache.level);
+      percussionEditorWidgets.percPan.setValueExternal(selectedCache.pan);
+      percussionEditorWidgets.percFxSend.setValueExternal(
+        selectedCache.fxSend);
+    }
 
     const lengthBefore = percussionLaneControls.map((_, lane) =>
       percussionLaneLength(lane));
@@ -8957,75 +9207,6 @@ details.advanced > *:not(summary) { margin: 10px 12px; }
   ui.texStepClear.addEventListener("click", () => {
     updateTextureStep((step) => {
       step.flags = 0;
-    });
-  });
-
-  function sendPercussionParam(voice, field, value) {
-    sendAction(() => client.setPercussionParam(voice, field, value));
-  }
-
-  percussionVoiceControls.forEach((controls, voice) => {
-    controls.model.addEventListener("change", () => {
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.MODEL,
-        Math.max(0, Math.min(3, Math.round(Number(controls.model.value) || 0))));
-    });
-    controls.tune.addEventListener("change", () => {
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.TUNE_HZ,
-        Math.max(20, Math.min(12000,
-          Math.round(Number(controls.tune.value) || 55))));
-    });
-    controls.decay.addEventListener("change", () => {
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.DECAY_MS,
-        Math.max(20, Math.min(3000,
-          Math.round(Number(controls.decay.value) || 200))));
-    });
-    controls.tone.addEventListener("change", () => {
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.TONE,
-        Math.max(0, Math.min(127,
-          Math.round(Number(controls.tone.value) || 0))));
-    });
-    controls.dirt.addEventListener("change", () => {
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.DIRT,
-        Math.max(0, Math.min(127,
-          Math.round(Number(controls.dirt.value) || 0))));
-    });
-    controls.inharmonicity.addEventListener("change", () => {
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.INHARMONICITY,
-        Math.max(0, Math.min(127,
-          Math.round(Number(controls.inharmonicity.value) || 0))));
-    });
-    controls.choke.addEventListener("change", () => {
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.CHOKE_GROUP,
-        Math.max(0, Math.min(2,
-          Math.round(Number(controls.choke.value) || 0))));
-    });
-    controls.level.addEventListener("change", () => {
-      const percent = Math.max(0, Math.min(100,
-        Number(controls.level.value) || 0));
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.LEVEL,
-        Math.round((percent * 32767) / 100));
-    });
-    controls.pan.addEventListener("change", () => {
-      const percent = Math.max(-100, Math.min(100,
-        Number(controls.pan.value) || 0));
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.PAN,
-        Math.round((percent * 32767) / 100));
-    });
-    controls.fx.addEventListener("change", () => {
-      const percent = Math.max(0, Math.min(100,
-        Number(controls.fx.value) || 0));
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.FX_SEND,
-        Math.round((percent * 32767) / 100));
-    });
-    controls.note.addEventListener("change", () => {
-      sendPercussionParam(voice, Core.PERCUSSION_PARAM.NOTE,
-        Math.max(0, Math.min(127,
-          Math.round(Number(controls.note.value) || 0))));
-    });
-    controls.hit.addEventListener("click", () => {
-      sendAction(() => client.percussionNoteOn(
-        Math.max(0, Math.min(127,
-          Math.round(Number(controls.note.value) || 36))), 110));
     });
   });
 
