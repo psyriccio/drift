@@ -5237,8 +5237,8 @@ test("Factory search filters the catalog by name without changing stable IDs", a
     assert.equal(search.disabled, false,
       "search filters the local catalog and stays available");
     const count = page.document.getElementById("factorySearchOut");
-    assert.match(count.textContent, /54 scenes/,
-      "the unfiltered catalog must show all 54 scenes");
+    assert.match(count.textContent, /114 scenes/,
+      "the unfiltered catalog must show all 114 scenes");
     setValue(page, search, "dub", "input");
     const visible = visibleFactoryOptions(page);
     assert.ok(visible.length > 0 && visible.length < page.Core.FACTORY_SCENES.length,
@@ -5250,7 +5250,7 @@ test("Factory search filters the catalog by name without changing stable IDs", a
       expected.map(({ index }) => index).join(","),
       "search results must keep their stable factory IDs");
     assert.match(count.textContent,
-      new RegExp(`${expected.length} of 54 scenes`),
+      new RegExp(`${expected.length} of 114 scenes`),
       "the search must report how many scenes match");
     for (const option of visible) {
       assert.match(option.textContent, /dub/i);

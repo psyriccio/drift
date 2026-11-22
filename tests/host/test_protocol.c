@@ -1674,25 +1674,25 @@ static void test_scene_transfer_commands(void)
     CHECK(command.param == 3u);
     CHECK(command.value == 5u);
 
-    len = drift_protocol_encode_scene_factory_load(45u, 53u, buffer,
+    len = drift_protocol_encode_scene_factory_load(45u, 113u, buffer,
                                                    sizeof(buffer));
     CHECK(len > 0u);
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
     CHECK(command.kind == DRIFT_CMD_SCENE_FACTORY_LOAD);
-    CHECK(command.param == 53u);
+    CHECK(command.param == 113u);
 
-    len = drift_protocol_encode_scene_factory_copy(46u, 53u, 7u, buffer,
+    len = drift_protocol_encode_scene_factory_copy(46u, 113u, 7u, buffer,
                                                    sizeof(buffer));
     CHECK(len > 0u);
     CHECK(drift_protocol_decode_frame(buffer, len, &frame));
     CHECK(drift_protocol_decode_command(&frame, &command) == DRIFT_RESULT_OK);
     CHECK(command.kind == DRIFT_CMD_SCENE_FACTORY_COPY);
-    CHECK(command.param == 53u);
+    CHECK(command.param == 113u);
     CHECK(command.value == 7u);
-    CHECK(drift_protocol_encode_scene_factory_load(47u, 54u, buffer,
+    CHECK(drift_protocol_encode_scene_factory_load(47u, 114u, buffer,
                                                    sizeof(buffer)) == 0u);
-    CHECK(drift_protocol_encode_scene_factory_copy(48u, 54u, 0u, buffer,
+    CHECK(drift_protocol_encode_scene_factory_copy(48u, 114u, 0u, buffer,
                                                    sizeof(buffer)) == 0u);
 
     uint8_t invalid_factory[2] = {DRIFT_SCENE_FACTORY_COUNT, 0u};

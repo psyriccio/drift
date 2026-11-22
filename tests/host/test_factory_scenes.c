@@ -77,6 +77,66 @@ static const char *const s_expected_names[FACTORY_SCENE_COUNT] = {
     "Thunderclap Tape",
     "Ghost Channel",
     "Kingston Orbital",
+    "Concrete Pulse",
+    "Berlin Shadows",
+    "Acid Meridian",
+    "Warehouse Signal",
+    "Hypnotic Circuit",
+    "Detroit Dawn",
+    "Sub Bass Ritual",
+    "Modular Pressure",
+    "Iron Cathedral",
+    "Rave Ghost",
+    "Kinetic Bloom",
+    "Midnight Motor",
+    "Tunnel Vision",
+    "Analog Surge",
+    "Industrial Rite",
+    "Strobe Memory",
+    "Machine Funk",
+    "Acid Rain",
+    "Afterhours Relay",
+    "Final Sequence",
+    "Breakwater",
+    "Jungle Circuit",
+    "Sub Pressure",
+    "Amen Signal",
+    "Liquid Meridian",
+    "Roller State",
+    "Neuro Current",
+    "Night Transit",
+    "Bassline Oracle",
+    "Chrome Breaks",
+    "Deep Step",
+    "Razor Rhythm",
+    "Velvet Jungle",
+    "Darkside Relay",
+    "Solar Roller",
+    "Ghost Amen",
+    "Urban Frequency",
+    "Fractal Break",
+    "Low End Theory",
+    "Final Drop",
+    "Goa Horizon",
+    "Fractal Forest",
+    "Psychedelic Pulse",
+    "Alien Ritual",
+    "Full On Sunrise",
+    "Twilight Circuit",
+    "Mushroom Signal",
+    "Astral Bass",
+    "Sonic Mandala",
+    "Lunar Trip",
+    "Electric Shaman",
+    "Hyperspace Relay",
+    "Crystal Trance",
+    "Quantum Kriya",
+    "Neon Serpent",
+    "Cosmic Offbeat",
+    "Digital Soma",
+    "Infinite Loop",
+    "Desert Yantra",
+    "Final Ascension",
 };
 
 static const char *const s_expected_slugs[FACTORY_SCENE_COUNT] = {
@@ -134,6 +194,66 @@ static const char *const s_expected_slugs[FACTORY_SCENE_COUNT] = {
     "thunderclap-tape",
     "ghost-channel",
     "kingston-orbital",
+    "concrete-pulse",
+    "berlin-shadows",
+    "acid-meridian",
+    "warehouse-signal",
+    "hypnotic-circuit",
+    "detroit-dawn",
+    "sub-bass-ritual",
+    "modular-pressure",
+    "iron-cathedral",
+    "rave-ghost",
+    "kinetic-bloom",
+    "midnight-motor",
+    "tunnel-vision",
+    "analog-surge",
+    "industrial-rite",
+    "strobe-memory",
+    "machine-funk",
+    "acid-rain",
+    "afterhours-relay",
+    "final-sequence",
+    "breakwater",
+    "jungle-circuit",
+    "sub-pressure",
+    "amen-signal",
+    "liquid-meridian",
+    "roller-state",
+    "neuro-current",
+    "night-transit",
+    "bassline-oracle",
+    "chrome-breaks",
+    "deep-step",
+    "razor-rhythm",
+    "velvet-jungle",
+    "darkside-relay",
+    "solar-roller",
+    "ghost-amen",
+    "urban-frequency",
+    "fractal-break",
+    "low-end-theory",
+    "final-drop",
+    "goa-horizon",
+    "fractal-forest",
+    "psychedelic-pulse",
+    "alien-ritual",
+    "full-on-sunrise",
+    "twilight-circuit",
+    "mushroom-signal",
+    "astral-bass",
+    "sonic-mandala",
+    "lunar-trip",
+    "electric-shaman",
+    "hyperspace-relay",
+    "crystal-trance",
+    "quantum-kriya",
+    "neon-serpent",
+    "cosmic-offbeat",
+    "digital-soma",
+    "infinite-loop",
+    "desert-yantra",
+    "final-ascension",
 };
 
 static uint32_t hash_bytes(uint32_t hash, const void *data, size_t length)
@@ -229,7 +349,7 @@ static int lane_has_reachable_event(const pattern_variation_t *variation,
 
 static void test_names(void)
 {
-    CHECK(FACTORY_SCENE_COUNT == 54u);
+    CHECK(FACTORY_SCENE_COUNT == 114u);
     for (uint8_t i = 0u; i < FACTORY_SCENE_COUNT; ++i) {
         CHECK(factory_scene_valid(i));
         CHECK(strcmp(factory_scene_name(i), s_expected_names[i]) == 0);
@@ -307,6 +427,36 @@ static void test_build_and_distinct(void)
         }
 
         const pattern_variation_t *base = &s_scene.variations.variations[0];
+        if (i >= FACTORY_SCENE_DNB_BEGIN && i < FACTORY_SCENE_PSY_BEGIN) {
+            CHECK(s_scene.bpm >= 168u && s_scene.bpm <= 180u);
+            CHECK((base->percussion[0].steps[0].flags &
+                   PERCUSSION_STEP_GATE) != 0u);
+            CHECK((base->percussion[0].steps[10].flags &
+                   PERCUSSION_STEP_GATE) != 0u);
+            CHECK((base->percussion[0].steps[4].flags &
+                   PERCUSSION_STEP_GATE) == 0u);
+            CHECK((base->percussion[0].steps[8].flags &
+                   PERCUSSION_STEP_GATE) == 0u);
+            CHECK((base->percussion[1].steps[4].flags &
+                   PERCUSSION_STEP_GATE) != 0u);
+            CHECK((base->percussion[1].steps[12].flags &
+                   PERCUSSION_STEP_GATE) != 0u);
+        }
+        if (i >= FACTORY_SCENE_PSY_BEGIN) {
+            CHECK(s_scene.bpm >= 138u && s_scene.bpm <= 152u);
+            for (uint8_t step = 0u; step < 16u;
+                 step = (uint8_t)(step + 4u)) {
+                CHECK((base->percussion[0].steps[step].flags &
+                       PERCUSSION_STEP_GATE) != 0u);
+            }
+            for (uint8_t step = 2u; step < 16u;
+                 step = (uint8_t)(step + 4u)) {
+                CHECK(sequencer_step_note_count(
+                          &base->sequence[7].steps[step]) > 0u);
+            }
+            CHECK(sequencer_step_note_count(
+                      &base->sequence[7].steps[0]) == 0u);
+        }
         for (uint8_t lane = 0u; lane < SEQUENCER_LANE_COUNT; ++lane) {
             if (base->sequence[lane].enabled) {
                 CHECK(lane_has_reachable_event(base, lane));

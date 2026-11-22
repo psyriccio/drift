@@ -1,14 +1,17 @@
 # DRIFT release candidate
 
-Status: verification in progress. Firmware 0.25.0 / protocol 23 passes the
-host/browser suites, both embedded builds, objective WAV checks and S3 serial
-screening for all 54 factory scenes. Physical S3/PCM5102A listening, a
-current-catalog long soak and subjective stereo review remain open.
+Status: verification in progress. Firmware 0.26.0 / protocol 23 passes the
+host/browser suites, both embedded builds and the final objective WAV gate with
+114 factory scenes in seven groups. Short S3 serial screening passes for all
+scenes, including new DnB IDs 74-93 and Psy-Trance IDs 94-113. The final WAV
+render contains 114 unique payloads and 114 byte-identical repeat pairs.
+Physical S3/PCM5102A listening, a current-catalog long BLE/MIDI soak and
+subjective stereo review remain open.
 
 Target: ESP32-S3-DevKitC-1 N16R8 with PCM5102A. ESP32-C3 is a build-only,
 best-effort fallback; dense factory scenes are not guaranteed there.
 
-Firmware: `0.25.0`, control protocol `23`, state schema `19`, Scene schema `1.1`.
+Firmware: `0.26.0`, control protocol `23`, state schema `19`, Scene schema `1.1`.
 
 ## Automated gates
 
@@ -19,30 +22,30 @@ cmake -S tests/host -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-host
 ctest --test-dir build-host --output-on-failure
 npm install
-node --test tests/web/*.test.mjs
+npm test
 ```
 
-Expanded-catalog result: **25/25 host tests and 39/39 browser tests pass**.
-Factory coverage includes deterministic builds and validation for all 54 scenes,
-unique names and lowercase-hyphenated slugs, reachable enabled-lane events,
-musical fingerprints, distinct A/B/C/D content and full user-slot round trips
-for every factory. Protocol and browser factory load/copy tests accept ID 53 and
-reject 54. Automated browser group coverage checks Original 0..3,
-Ambient / Drone 4..23, IDM 24..43 and Dub 44..53. The block-configuration test
-expects 384 frames / 768 interleaved stereo samples. A performance-macro
-regression proves that `process(384)` equals three successive `process(128)`
-calls and that split 64+64-frame calls preserve the remainder across quanta.
+Current 114-scene result: **25/25 host tests and 255/255 browser/app tests
+pass** after the Mono Harmonic recipe changes. Factory coverage includes
+deterministic builds and validation for all 114 scenes, unique names and
+lowercase-hyphenated slugs, reachable enabled-lane events, musical fingerprints,
+distinct A/B/C/D content and full user-slot round trips for every factory.
+Protocol and browser factory load/copy tests accept ID 113 and reject 114.
+Automated browser group coverage checks Original 0..3, Ambient / Drone 4..23,
+IDM 24..43, Dub 44..53, Techno 54..73, DnB 74..93 and Psy-Trance 94..113. The
+block-configuration test expects 384 frames / 768 interleaved stereo samples. A
+performance-macro regression proves that `process(384)` equals three successive
+`process(128)` calls and that split 64+64-frame calls preserve the remainder
+across quanta.
 
-The 39/39 browser figure is the state of the suite at the 0.25.0 gate. The
-subsequent Perform-first browser UI redesign (no firmware, protocol, STATE
-schema, Scene schema, opcode, parameter-id or range changes) extended the
-browser suite with a full-page UI seam and a BLE GATT write-queue regression;
-as of 2026-11-20 the suite is **122/122 browser tests passing** alongside the
-unchanged **25/25 host tests**, and the redesigned page boots in a real browser
+Earlier gates recorded 39/39 browser tests at 0.25.0 and 122/122 on
+2026-11-20. The recorded 255/255 browser/app figure includes the subsequent
+Perform-first UI, native-shell and release coverage. The redesigned page boots
 with no console or startup errors. The release-candidate listening, long-soak
 and subjective audio gates below are unchanged and remain open.
 
-Firmware 0.25.0 builds passed with the pinned PlatformIO/ESP-IDF toolchain:
+Firmware 0.26.0 builds pass with the pinned PlatformIO/ESP-IDF toolchain and the
+final 114-scene catalog:
 
 ```powershell
 python -m platformio run -d firmware -e esp32s3
@@ -51,10 +54,14 @@ python -m platformio run -d firmware -e esp32c3
 
 | Target | RAM | Flash |
 |---|---:|---:|
-| ESP32-S3 N16R8 | 65.8% (215616 / 327680) | 54.8% (574097 / 1048576) |
-| ESP32-C3 fallback | 63.5% (208060 / 327680) | 57.7% (605418 / 1048576) |
+| ESP32-S3 N16R8 | 65.8% (215616 / 327680) | 55.3% (580085 / 1048576) |
+| ESP32-C3 fallback | 63.5% (208060 / 327680) | 58.4% (612566 / 1048576) |
 
-## Factory WAV review
+The Windows NSIS and MSI installers and the Android universal debug APK also
+rebuilt successfully with the 114-scene catalog. The Android result is a debug
+package, not a signed release APK.
+
+## Factory WAV review (final 114-scene catalog)
 
 The release renderer builds each read-only factory Scene, runs its active
 patterns through Harmonic, Texture, Percussion, Delay, Reverb and Master, and
@@ -65,7 +72,9 @@ writes a 30-second stereo WAV at 44.1 kHz:
 python tools\release\analyze_factory_wavs.py build-host\factory-wavs
 ```
 
-All 54 output paths were generated with these lowercase-hyphenated slugs:
+All 114 output paths use lowercase-hyphenated slugs. The original 74 paths are
+listed below; DnB and Psy-Trance use the same `factory-<slug>.wav` convention
+with the scene names in `README.md`:
 
 - `build-host/factory-wavs/factory-slow-field.wav`
 - `build-host/factory-wavs/factory-shortwave-garden.wav`
@@ -121,10 +130,29 @@ All 54 output paths were generated with these lowercase-hyphenated slugs:
 - `build-host/factory-wavs/factory-thunderclap-tape.wav`
 - `build-host/factory-wavs/factory-ghost-channel.wav`
 - `build-host/factory-wavs/factory-kingston-orbital.wav`
+- `build-host/factory-wavs/factory-concrete-pulse.wav`
+- `build-host/factory-wavs/factory-berlin-shadows.wav`
+- `build-host/factory-wavs/factory-acid-meridian.wav`
+- `build-host/factory-wavs/factory-warehouse-signal.wav`
+- `build-host/factory-wavs/factory-hypnotic-circuit.wav`
+- `build-host/factory-wavs/factory-detroit-dawn.wav`
+- `build-host/factory-wavs/factory-sub-bass-ritual.wav`
+- `build-host/factory-wavs/factory-modular-pressure.wav`
+- `build-host/factory-wavs/factory-iron-cathedral.wav`
+- `build-host/factory-wavs/factory-rave-ghost.wav`
+- `build-host/factory-wavs/factory-kinetic-bloom.wav`
+- `build-host/factory-wavs/factory-midnight-motor.wav`
+- `build-host/factory-wavs/factory-tunnel-vision.wav`
+- `build-host/factory-wavs/factory-analog-surge.wav`
+- `build-host/factory-wavs/factory-industrial-rite.wav`
+- `build-host/factory-wavs/factory-strobe-memory.wav`
+- `build-host/factory-wavs/factory-machine-funk.wav`
+- `build-host/factory-wavs/factory-acid-rain.wav`
+- `build-host/factory-wavs/factory-afterhours-relay.wav`
+- `build-host/factory-wavs/factory-final-sequence.wav`
 
-Current final-code 30-second objective checks, measured by running
-`python tools\release\analyze_factory_wavs.py build-host\factory-wavs` on the
-regenerated output:
+Recorded 30-second objective checks for IDs 0-73, whose files were unchanged by
+the final Mono Harmonic edits:
 
 | Scene (ID) | Peak | RMS | DC L/R | Stereo correlation |
 |---|---:|---:|---:|---:|
@@ -182,28 +210,59 @@ regenerated output:
 | Thunderclap Tape (51) | 23941 | 3788.8 | 1020.8 / 507.9 | 0.830 |
 | Ghost Channel (52) | 19803 | 3660.2 | 838.1 / 836.5 | 0.570 |
 | Kingston Orbital (53) | 25312 | 3924.3 | 1112.4 / 553.4 | 0.754 |
+| Concrete Pulse (54) | 21974 | 4955.3 | 126.7 / 127.1 | 0.994 |
+| Berlin Shadows (55) | 19789 | 4697.8 | 217.8 / 219.8 | 0.990 |
+| Acid Meridian (56) | 20177 | 6553.7 | 36.6 / 37.1 | 0.996 |
+| Warehouse Signal (57) | 19099 | 5536.7 | 138.8 / 138.7 | 0.995 |
+| Hypnotic Circuit (58) | 20240 | 4408.5 | 329.9 / 329.1 | 0.991 |
+| Detroit Dawn (59) | 21771 | 5405.9 | 294.9 / 296.9 | 0.984 |
+| Sub Bass Ritual (60) | 20134 | 4832.1 | 40.3 / 40.9 | 0.994 |
+| Modular Pressure (61) | 20432 | 7444.7 | -936.8 / -748.4 | 0.997 |
+| Iron Cathedral (62) | 21317 | 7079.7 | 288.0 / 287.4 | 0.996 |
+| Rave Ghost (63) | 20867 | 7122.1 | 331.1 / 331.0 | 0.989 |
+| Kinetic Bloom (64) | 20621 | 4860.3 | 369.0 / 367.6 | 0.990 |
+| Midnight Motor (65) | 20072 | 4857.0 | 332.3 / 331.3 | 0.983 |
+| Tunnel Vision (66) | 21215 | 7899.5 | 557.9 / 461.0 | 0.996 |
+| Analog Surge (67) | 20429 | 5641.9 | 378.0 / 375.6 | 0.981 |
+| Industrial Rite (68) | 21271 | 8230.6 | 105.9 / 106.5 | 0.997 |
+| Strobe Memory (69) | 20906 | 6182.4 | 281.8 / 280.1 | 0.991 |
+| Machine Funk (70) | 21602 | 7748.2 | 186.0 / 185.9 | 0.996 |
+| Acid Rain (71) | 21706 | 7691.6 | 240.9 / 239.1 | 0.993 |
+| Afterhours Relay (72) | 22514 | 5380.5 | 478.9 / 477.4 | 0.953 |
+| Final Sequence (73) | 22765 | 8326.2 | 141.9 / 148.2 | 0.995 |
 
-All 54 final-code renders in both `build-host/factory-wavs` and
-`build-host/factory-wavs-repeat` are non-silent (RMS > 1), below full scale and
-have zero clipped samples. Each run contains 54 unique payloads, and
-corresponding files form 54 byte-identical pairs. This repeatability claim
-applies only to the two final-code runs; the current PCM/timing is not claimed
-to be byte-identical to renders from older 128-frame-block builds. Negative
-correlations are intentional stereo/anti-phase width. These measurements do not
-replace listening; DC and stereo character still require subjective review.
+The previous full 114-scene render was non-silent, clip-free and contained 114
+unique payloads, with 114 byte-identical pairs on repeat. After the Mono
+Harmonic edits, the final full re-render again produced **114 unique payloads
+and 114 byte-identical pairs**. The other 112 files were unchanged and retain
+their full non-silent/clip-free analysis. The two changed scenes have these
+final measurements:
+
+| Scene (ID) | Peak | RMS | Clipped samples |
+|---|---:|---:|---:|
+| Amen Signal (77) | 19405 | 6140.4 | 0 |
+| Sonic Mandala (102) | 19931 | 5992.3 | 0 |
+
+The final WAV gate therefore passes for all 114 scenes. This repeatability claim
+does not make the current PCM/timing byte-identical to older 128-frame-block
+builds. Negative correlations in the recorded table are intentional
+stereo/anti-phase width. These measurements do not replace listening; DC and
+stereo character still require subjective review.
 
 ## S3 soak and CPU evidence
 
-### Current 0.25.0 S3 serial screening (54 scenes)
+### Archived 0.25.0 S3 serial screening (original 54 scenes)
 
-Current firmware uses `DRIFT_BLOCK_FRAMES = 384` at 44100 Hz stereo, so one
-I2S/render block is approximately 8.71 ms. Sequencer events retain exact sample
-offsets, while Harmonic performer servicing and performance-macro smoothing
-retain 128-frame control quanta. The measurements below are therefore current
-384-frame-block results, not the historical 128-frame benchmarks.
+The recorded firmware used `DRIFT_BLOCK_FRAMES = 384` at 44100 Hz stereo, so
+one I2S/render block was approximately 8.71 ms. Sequencer events retained exact
+sample offsets, while Harmonic performer servicing and performance-macro
+smoothing retained 128-frame control quanta. The measurements below are
+therefore archived 384-frame-block results, not the historical 128-frame
+benchmarks.
 
 The final all-54 native-USB serial screening used `settle=1s` and `seconds=3`
-per scene:
+per scene. IDs 54-73 were added after this hardware run and are not covered by
+these CPU measurements:
 
 ```powershell
 python tools/release/measure_factory_serial.py --port COM7 --first 0 --last 53 --settle 1 --seconds 3
@@ -273,6 +332,44 @@ The overall range is **29.3-70.5%**, with Modular Torrent (ID 37) worst at
 **70.5%**. These 3-second measurement intervals are intentionally distinct from
 the historical 10-second screening below and do not constitute a long soak.
 
+### Archived Techno hardware screening (IDs 54-73)
+
+The new group was measured on the primary ESP32-S3 over native USB with
+`--settle 1 --seconds 2`:
+
+```powershell
+python tools/release/measure_factory_serial.py --port COM7 --first 54 --last 73 --settle 1 --seconds 2
+```
+
+| ID | Techno scene | CPU estimate |
+|---:|---|---:|
+| 54 | Concrete Pulse | 72.8% |
+| 55 | Berlin Shadows | 58.8% |
+| 56 | Acid Meridian | 78.6% |
+| 57 | Warehouse Signal | 78.9% |
+| 58 | Hypnotic Circuit | 72.0% |
+| 59 | Detroit Dawn | 70.9% |
+| 60 | Sub Bass Ritual | 66.0% |
+| 61 | Modular Pressure | 71.8% |
+| 62 | Iron Cathedral | 78.9% |
+| 63 | Rave Ghost | **80.7%** |
+| 64 | Kinetic Bloom | 77.8% |
+| 65 | Midnight Motor | 61.6% |
+| 66 | Tunnel Vision | 77.6% |
+| 67 | Analog Surge | 74.7% |
+| 68 | Industrial Rite | 75.8% |
+| 69 | Strobe Memory | 78.9% |
+| 70 | Machine Funk | 72.7% |
+| 71 | Acid Rain | 68.0% |
+| 72 | Afterhours Relay | 78.4% |
+| 73 | Final Sequence | 77.6% |
+
+All 20 scenes loaded and ran with zero underruns and zero I2S overflows. The
+range is **58.8-80.7%**, worst Rave Ghost (63) at **80.7%**, inside the 85%
+ceiling. Acid Meridian (56) reported one deadline delta during its 2-second
+interval; a 5-second repeat measured 75.2% with zero deadline deltas. Only the
+clean repeat is claimed as passing. These short runs are not a long soak.
+
 Additional post-fix scene-switch checks on Falling Orbits (3), Broken
 Tessellations (26), Terminal Frost (33), Modular Torrent (37) and Machine
 Reverie (43) completed their final clean runs with zero post-switch faults. An
@@ -284,6 +381,23 @@ driver is:
 ```powershell
 python tools/release/diagnose_scene_switch.py --cycles 2 --seconds 10 --window 6 --scenes 26 43
 ```
+
+### DnB and Psy-Trance hardware screening (IDs 74-113)
+
+The final short S3 serial screening passes for all 40 new scenes. Every scene
+loaded; final/clean CPU measurements ranged from **59.0% to 81.6%**, with
+Crystal Trance (ID 106) highest at **81.6%**. Underruns and I2S overflows were
+zero across the screening.
+
+Initial deadline deltas at Amen Signal (77), Urban Frequency (90) and Sonic
+Mandala (102) were resolved and confirmed by clean 5-second repeats. Urban
+Frequency measured **77.5%** with zero deadline deltas, underruns and I2S
+overflows. Amen Signal and Sonic Mandala required Mono Harmonic mode recipe
+optimizations to reduce Poly load; their clean repeats measured **73.6%** and
+**69.2%** respectively, each with zero deadline deltas, underruns and I2S
+overflows. The earlier first-pass 83.3% maximum is superseded and is not the
+final post-optimization maximum. These short runs do not replace the open long
+BLE/MIDI soak.
 
 ### Historical 128-frame baseline soak
 
@@ -373,16 +487,17 @@ python tools/release/check_autosave_restart.py
 
 ## Open gates
 
-- 0.25.0 host/browser tests, both firmware builds, all 54 objective WAV checks
-  and all-54 S3 serial screening pass. A long current-catalog BLE/MIDI soak
-  remains pending; the 3-second-per-scene screening and final clean scene-switch
-  runs do not establish long-run stability.
+- Current 0.26.0 host/browser tests, both firmware builds, all 114 objective WAV
+  checks and short S3 serial screening pass for the full 114-scene catalog. A
+  long current-catalog BLE/MIDI soak remains pending. The short screening
+  intervals and clean scene-switch runs do not establish long-run stability.
 - Physical S3 plus PCM5102A listening is still required for stereo routing,
   GPIO0 BOOT feel, power-cycle autostart and Bluetooth range. The current C3
   build succeeds, but C3 is not a release target and is not guaranteed for dense
   scenes.
 - Subjective listening has not been signed off: stereo routing, clicks, DC,
-  rumble, resonance, delay/reverb modulation and all 54 factory WAVs need review.
+  rumble, resonance, delay/reverb modulation and all 114 factory WAVs still need
+  listening review despite passing the objective WAV gate.
 - The historical 128-frame Falling Orbits soak had deadline misses even though
   no I2S underrun or overflow occurred after warm-up. Historical 0.24.0
   128-frame 10-second screening also saw small non-zero deadline deltas on

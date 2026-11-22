@@ -20,7 +20,22 @@ order = [
     "machine-reverie", "blackboard-echo", "copper-spring-dub",
     "midnight-version", "red-clay-echoes", "submarine-skank",
     "velvet-one-drop", "static-horizon-dub", "thunderclap-tape",
-    "ghost-channel", "kingston-orbital",
+    "ghost-channel", "kingston-orbital", "concrete-pulse", "berlin-shadows",
+    "acid-meridian", "warehouse-signal", "hypnotic-circuit", "detroit-dawn",
+    "sub-bass-ritual", "modular-pressure", "iron-cathedral", "rave-ghost",
+    "kinetic-bloom", "midnight-motor", "tunnel-vision", "analog-surge",
+    "industrial-rite", "strobe-memory", "machine-funk", "acid-rain",
+    "afterhours-relay", "final-sequence", "breakwater", "jungle-circuit",
+    "sub-pressure", "amen-signal", "liquid-meridian", "roller-state",
+    "neuro-current", "night-transit", "bassline-oracle", "chrome-breaks",
+    "deep-step", "razor-rhythm", "velvet-jungle", "darkside-relay",
+    "solar-roller", "ghost-amen", "urban-frequency", "fractal-break",
+    "low-end-theory", "final-drop", "goa-horizon", "fractal-forest",
+    "psychedelic-pulse", "alien-ritual", "full-on-sunrise", "twilight-circuit",
+    "mushroom-signal", "astral-bass", "sonic-mandala", "lunar-trip",
+    "electric-shaman", "hyperspace-relay", "crystal-trance", "quantum-kriya",
+    "neon-serpent", "cosmic-offbeat", "digital-soma", "infinite-loop",
+    "desert-yantra", "final-ascension",
 ]
 print("| ID | Scene | Peak | RMS | DC L/R | Correlation | Clipped |")
 print("|---:|---|---:|---:|---:|---:|---:|")

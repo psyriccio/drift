@@ -302,7 +302,7 @@ async def run(args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--minutes", type=float, default=30.0)
-    parser.add_argument("--factory", type=int, default=3, choices=range(54))
+    parser.add_argument("--factory", type=int, default=3, choices=range(114))
     parser.add_argument("--interval", type=float, default=1.0)
     parser.add_argument("--settle", type=float, default=8.0)
     parser.add_argument("--reconnect-minutes", type=float, default=10.0)

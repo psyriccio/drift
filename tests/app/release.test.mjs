@@ -190,13 +190,25 @@ test("application artifact names carry product, version, platform and architectu
   const names = expectedApplicationArtifacts(paired).map((item) => item.name);
   assert.equal(new Set(names).size, names.length, "artifact names must be unique");
   assert.ok(
-    names.some((name) => name === "DRIFT-Controller-0.1.0-windows-x64-setup.exe"),
+    names.some(
+      (name) =>
+        name ===
+        `DRIFT-Controller-${sources.app.version}-windows-x64-setup.exe`,
+    ),
   );
   assert.ok(
-    names.some((name) => name === "DRIFT-Controller-0.1.0-linux-x86_64.AppImage"),
+    names.some(
+      (name) =>
+        name ===
+        `DRIFT-Controller-${sources.app.version}-linux-x86_64.AppImage`,
+    ),
   );
   assert.ok(
-    names.some((name) => name === "DRIFT-Controller-0.1.0-android-universal.apk"),
+    names.some(
+      (name) =>
+        name ===
+        `DRIFT-Controller-${sources.app.version}-android-universal.apk`,
+    ),
   );
   assert.ok(names.some((name) => name.endsWith("-browser-any.zip")));
 });
@@ -724,7 +736,11 @@ test("README documents the tag rules, local reproduction and Pages secure contex
   assert.match(section, /npm run release:assemble/);
   assert.match(section, /python -m platformio run -d firmware -e esp32s3/);
   assert.match(readme, /esptool\.py --chip esp32s3/);
-  assert.match(readme, /DRIFT-firmware-0\.25\.0-esp32s3-full\.bin/);
+  assert.ok(
+    readme.includes(
+      `DRIFT-firmware-${sources.firmware.version}-esp32s3-full.bin`,
+    ),
+  );
   assert.match(section, /secure context/i);
   assert.match(section, /GitHub Pages/);
   assert.match(section, /release\//);

@@ -13,7 +13,7 @@ receive the surface as a release artifact next to the firmware. A user without
 Python, or a user on a phone, cannot control the instrument without developer
 tooling.
 
-The surface itself is complete: six workspaces, 54 factory Scenes, eight user
+The surface itself is complete: six workspaces, 114 factory Scenes, eight user
 slots, volatile Scene save/recall, the JSON archive, diagnostics, and both
 Bluetooth and Serial control transports. The problem is packaging, not
 features. The entire surface lives in one document with three inline scripts
@@ -23,6 +23,11 @@ and one global core object. That coupling blocks packaging in three ways:
 - the protocol and Scene codecs cannot be tested without a DOM;
 - the browser-only control transports cannot be replaced with a native
   Bluetooth bridge without editing the monolith.
+
+Current packaging verification: the Windows NSIS and MSI installers and the
+Android universal debug APK rebuilt successfully with the 114-scene catalog.
+The release candidate is application `0.1.1` paired with firmware `0.26.0`.
+The Android result is a debug package, not a signed release APK.
 
 A public release in the same repository as the firmware also needs a licence, a
 continuous integration path that produces firmware and application artifacts

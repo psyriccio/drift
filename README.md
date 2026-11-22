@@ -3,7 +3,8 @@
 Release-candidate gate status, measured factory renders and soak evidence are
 recorded in `RELEASE.md`.
 
-DRIFT is an ESP32-S3 + PCM5102A instrument for ambient, noise, drone and IDM.
+DRIFT is an ESP32-S3 + PCM5102A instrument for ambient, noise, drone, IDM,
+dub, techno, DnB and psy-trance.
 The ESP32-C3 Super Mini remains buildable as a best-effort fallback; dense
 factory scenes are not guaranteed on C3.
 The current firmware provides a sample-accurate transport, an optional metronome that is silent by default,
@@ -240,17 +241,32 @@ render block; the I2S/render block itself is 384 frames.
   dense-scene profile.
 - Four Harmonic voices are implemented in the voice pool but deliberately not
   selectable: the complete mixed path did not satisfy the release budget.
-- **Current 0.25.0 S3 serial screening covers all 54 scenes.** With a 1-second
-  settle and a 3-second measurement interval per scene, CPU estimates ranged
-  from **29.3% to 70.5%**; Modular Torrent (ID 37) was worst at **70.5%**. Every
-  scene had zero deadline deltas, zero underruns and zero I2S overflows. This is
-  short-interval 384-frame-block evidence, not a long soak or a like-for-like
-  repeat of the historical 10-second screening. The full current table is in
-  `RELEASE.md`.
+- **The archived 0.25.0 S3 serial screening covers the original 54-scene
+  catalog.** With a 1-second settle and a 3-second measurement interval per
+  scene, CPU estimates ranged from **29.3% to 70.5%**; Modular Torrent (ID 37)
+  was worst at **70.5%**. Every measured scene had zero deadline deltas, zero
+  underruns and zero I2S overflows. This is short-interval 384-frame-block
+  evidence, not a long soak or a like-for-like repeat of the historical
+  10-second screening. The full table is in `RELEASE.md`.
+- **Archived S3 serial screening also covers the 20 Techno scenes.** A 2-second
+  interval per scene measured **58.8-80.7%** CPU, worst Rave Ghost (ID 63) at
+  **80.7%**, with zero underruns and zero I2S overflows. Acid Meridian (ID 56)
+  showed one deadline delta in its 2-second interval; a 5-second repeat was
+  clean at **75.2%**. These are historical short screening runs, not a long soak.
+- **S3 serial screening passes for DnB/Psy-Trance IDs 74-113.** All 40 scenes
+  loaded; final/clean measurements ranged from **59.0% to 81.6%** CPU, with
+  Crystal Trance (ID 106) highest at **81.6%**, zero underruns and zero I2S
+  overflows. Initial deadline deltas at Amen Signal (77), Urban Frequency (90)
+  and Sonic Mandala (102) were cleared by clean 5-second repeats. Amen Signal
+  and Sonic Mandala required Mono Harmonic mode optimization to reduce Poly
+  load, then measured **73.6%** and **69.2%** respectively with zero deadline
+  deltas, underruns and I2S overflows; Urban Frequency's clean repeat measured
+  **77.5%** with the same zero counters. These are short screening runs, not a
+  long soak.
 - Historical 0.24.0 screening of the previous 24-scene catalog used 128-frame
   blocks and measured **34.2-79.9%**; Broken Tessellations (old ID 16) and
   Terminal Frost (old ID 23) were the 79.9% worst cases. Those results are not
-  current 54-scene evidence. `RELEASE.md` preserves them separately.
+  evidence for the expanded 114-scene catalog. `RELEASE.md` preserves them separately.
 - Profile and voice limit are explicit parameters (`0x0d00`, `0x0d01`) and
   browser controls. Lowering either limit releases excess voices through their
   normal release envelopes; no sample rate, FX allocation or voice limit changes
@@ -296,8 +312,8 @@ render block; the I2S/render block itself is 384 frames.
   scene**. Save and Recall
   are protocol opcodes `0x20` and `0x21`; both are also available over Bluetooth.
 - The volatile snapshot is separate from the eight user slots and the autosaved
-  working state, which survive power-off in NVS. Fifty-four read-only factory
-  scenes are firmware content and never occupy user-slot storage.
+  working state, which survive power-off in NVS. One hundred fourteen read-only
+  factory scenes are firmware content and never occupy user-slot storage.
 
 ## Scene transfer and JSON archive
 
@@ -340,9 +356,14 @@ render block; the I2S/render block itself is 384 frames.
   the same atomic recall path as a volatile snapshot. The browser marks occupied
   slots from the slot mask (`0x2b` SCENE_SLOT_INFO, `0x88` SCENE_SLOT_DATA).
 - MIDI Program Change values 0-7 load user slots 1-8 on any channel.
-- The read-only factory catalog contains 54 scenes in four contiguous UI/ID
-  groups. In protocol 23 the former IDM IDs 14-23 moved to 24-33; Null Pointer
-  Dub remains an IDM scene, now at ID 32:
+- The read-only factory catalog contains 114 scenes in seven contiguous UI/ID
+  groups. IDs 54-73 form the Techno group, with four-on-the-floor kick patterns,
+  bass/stab sequences, noise and metal percussion, modulation and A/B/C/D
+  variations. DnB IDs 74-93 use two-step/breakbeat kicks, syncopated sub/reese
+  bass, ghost snares, hats and A/B/C/D variations. Psy-Trance IDs 94-113 use
+  four-on-the-floor kicks, offbeat bass steps 2/6/10/14, 16th-note arps, hats
+  and A/B/C/D variations. In protocol 23 the former IDM IDs 14-23 moved to
+  24-33; Null Pointer Dub remains an IDM scene, now at ID 32:
 
   | Group | ID | Factory Scene |
   |---|---:|---|
@@ -400,8 +421,68 @@ render block; the I2S/render block itself is 384 frames.
   | Dub | 51 | Thunderclap Tape |
   | Dub | 52 | Ghost Channel |
   | Dub | 53 | Kingston Orbital |
+  | Techno | 54 | Concrete Pulse |
+  | Techno | 55 | Berlin Shadows |
+  | Techno | 56 | Acid Meridian |
+  | Techno | 57 | Warehouse Signal |
+  | Techno | 58 | Hypnotic Circuit |
+  | Techno | 59 | Detroit Dawn |
+  | Techno | 60 | Sub Bass Ritual |
+  | Techno | 61 | Modular Pressure |
+  | Techno | 62 | Iron Cathedral |
+  | Techno | 63 | Rave Ghost |
+  | Techno | 64 | Kinetic Bloom |
+  | Techno | 65 | Midnight Motor |
+  | Techno | 66 | Tunnel Vision |
+  | Techno | 67 | Analog Surge |
+  | Techno | 68 | Industrial Rite |
+  | Techno | 69 | Strobe Memory |
+  | Techno | 70 | Machine Funk |
+  | Techno | 71 | Acid Rain |
+  | Techno | 72 | Afterhours Relay |
+  | Techno | 73 | Final Sequence |
+  | DnB | 74 | Breakwater |
+  | DnB | 75 | Jungle Circuit |
+  | DnB | 76 | Sub Pressure |
+  | DnB | 77 | Amen Signal |
+  | DnB | 78 | Liquid Meridian |
+  | DnB | 79 | Roller State |
+  | DnB | 80 | Neuro Current |
+  | DnB | 81 | Night Transit |
+  | DnB | 82 | Bassline Oracle |
+  | DnB | 83 | Chrome Breaks |
+  | DnB | 84 | Deep Step |
+  | DnB | 85 | Razor Rhythm |
+  | DnB | 86 | Velvet Jungle |
+  | DnB | 87 | Darkside Relay |
+  | DnB | 88 | Solar Roller |
+  | DnB | 89 | Ghost Amen |
+  | DnB | 90 | Urban Frequency |
+  | DnB | 91 | Fractal Break |
+  | DnB | 92 | Low End Theory |
+  | DnB | 93 | Final Drop |
+  | Psy-Trance | 94 | Goa Horizon |
+  | Psy-Trance | 95 | Fractal Forest |
+  | Psy-Trance | 96 | Psychedelic Pulse |
+  | Psy-Trance | 97 | Alien Ritual |
+  | Psy-Trance | 98 | Full On Sunrise |
+  | Psy-Trance | 99 | Twilight Circuit |
+  | Psy-Trance | 100 | Mushroom Signal |
+  | Psy-Trance | 101 | Astral Bass |
+  | Psy-Trance | 102 | Sonic Mandala |
+  | Psy-Trance | 103 | Lunar Trip |
+  | Psy-Trance | 104 | Electric Shaman |
+  | Psy-Trance | 105 | Hyperspace Relay |
+  | Psy-Trance | 106 | Crystal Trance |
+  | Psy-Trance | 107 | Quantum Kriya |
+  | Psy-Trance | 108 | Neon Serpent |
+  | Psy-Trance | 109 | Cosmic Offbeat |
+  | Psy-Trance | 110 | Digital Soma |
+  | Psy-Trance | 111 | Infinite Loop |
+  | Psy-Trance | 112 | Desert Yantra |
+  | Psy-Trance | 113 | Final Ascension |
 
-- **Load factory** applies ID `0..53` through the same validated recall path;
+- **Load factory** applies ID `0..113` through the same validated recall path;
   **Copy to slot** writes a factory scene into any user slot without changing
   the live Scene or the factory original (`0x2c` SCENE_FACTORY_LOAD, `0x2d`
   SCENE_FACTORY_COPY).
@@ -705,8 +786,8 @@ at its partition offset. The full image covers the NVS range with `0xFF`, so it
 clears the eight user Scene slots; the application image preserves them.
 
 ```powershell
-esptool.py --chip esp32s3 -p COM7 write_flash 0x0 "DRIFT-firmware-0.25.0-esp32s3-full.bin"
-esptool.py --chip esp32s3 -p COM7 write_flash 0x90000 "DRIFT-firmware-0.25.0-esp32s3.bin"
+esptool.py --chip esp32s3 -p COM7 write_flash 0x0 "DRIFT-firmware-0.26.0-esp32s3-full.bin"
+esptool.py --chip esp32s3 -p COM7 write_flash 0x90000 "DRIFT-firmware-0.26.0-esp32s3.bin"
 ```
 
 ## Serial control
@@ -822,8 +903,8 @@ npm run tauri:build   # builds the surface, then the NSIS and MSI installers
 Installers are written under `src-tauri/target/release/bundle/`:
 
 ```text
-bundle/nsis/DRIFT Controller_0.1.0_x64-setup.exe
-bundle/msi/DRIFT Controller_0.1.0_x64_en-US.msi
+bundle/nsis/DRIFT Controller_0.1.1_x64-setup.exe
+bundle/msi/DRIFT Controller_0.1.1_x64_en-US.msi
 ```
 
 The NSIS installer is per-user (`currentUser`), needs no administrator rights
@@ -897,15 +978,15 @@ NSIS and MSI installers from `src-tauri/tauri.conf.json`.
 Artifacts are written under `src-tauri/target/release/bundle/`:
 
 ```text
-bundle/appimage/DRIFT Controller_0.1.0_amd64.AppImage
-bundle/deb/DRIFT Controller_0.1.0_amd64.deb
+bundle/appimage/DRIFT Controller_0.1.1_amd64.AppImage
+bundle/deb/DRIFT Controller_0.1.1_amd64.deb
 ```
 
 Run the AppImage without installing it:
 
 ```bash
-chmod +x "src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.0_amd64.AppImage"
-"src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.0_amd64.AppImage"
+chmod +x "src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.1_amd64.AppImage"
+"src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.1_amd64.AppImage"
 ```
 
 The AppImage mounts itself with FUSE. Ubuntu 24.04 no longer installs the
@@ -915,8 +996,8 @@ FUSE 2 runtime by default; install `libfuse2t64`, or run the AppImage with
 Install, launch and remove the deb:
 
 ```bash
-sudo apt install "./src-tauri/target/release/bundle/deb/DRIFT Controller_0.1.0_amd64.deb"
-# or: sudo dpkg -i "DRIFT Controller_0.1.0_amd64.deb"
+sudo apt install "./src-tauri/target/release/bundle/deb/DRIFT Controller_0.1.1_amd64.deb"
+# or: sudo dpkg -i "DRIFT Controller_0.1.1_amd64.deb"
 sudo apt remove drift-controller
 ```
 
@@ -1111,9 +1192,10 @@ Losing the key means losing the ability to update installed applications.
   mixes, separate movement groups, a compact eight-route modulation matrix,
   collapsible LFO, Random Walk, S&H and MIDI CC source groups, and read-only
   live modulation values.
-- **Scenes** separates the 54 read-only Factory scenes (grouped Original 0..3,
-  Ambient / Drone 4..23, IDM 24..43 and Dub 44..53, with search and a Copy to
-  slot action that names its destination), the eight persistent user slots
+- **Scenes** separates the 114 read-only Factory scenes (grouped Original 0..3,
+  Ambient / Drone 4..23, IDM 24..43, Dub 44..53, Techno 54..73, DnB 74..93 and
+  Psy-Trance 94..113, with search and a Copy to slot action that names its
+  destination), the eight persistent user slots
   with occupied state and Save/Load, the volatile Scene Save/Recall, the JSON
   Download/Import archive, and the persistent Resume-on-power-on setting.
 - **Diagnostics** is the on-demand health and maintenance workspace rather than
@@ -1174,7 +1256,7 @@ chunks and reassembled by the browser.
 
 ### Control protocol
 
-Firmware 0.25.0 uses protocol version 23. STATE remains schema 19 and Scene
+Firmware 0.26.0 uses protocol version 23. STATE remains schema 19 and Scene
 snapshots remain schema 1.1. The maximum payload is 1024 bytes. Frames use
 little-endian fields:
 
@@ -1217,8 +1299,8 @@ opcodes:
 | `0x29` | client to device | SCENE_SLOT_SAVE, `u8` slot `0..7` |
 | `0x2a` | client to device | SCENE_SLOT_LOAD, `u8` slot `0..7` |
 | `0x2b` | client to device | SCENE_SLOT_INFO, empty payload |
-| `0x2c` | client to device | SCENE_FACTORY_LOAD, `u8` factory `0..53` |
-| `0x2d` | client to device | SCENE_FACTORY_COPY, `u8` factory `0..53`, `u8` user slot `0..7` |
+| `0x2c` | client to device | SCENE_FACTORY_LOAD, `u8` factory `0..113` |
+| `0x2d` | client to device | SCENE_FACTORY_COPY, `u8` factory `0..113`, `u8` user slot `0..7` |
 | `0x2e` | client to device | PANIC, empty payload; releases voices and clears FX tails with 5 ms ramps |
 | `0x80` | device to client | HELLO_REPLY |
 | `0x81` | device to client | ACK, acked opcode, result and optional `u16` detail |
@@ -1400,7 +1482,7 @@ Both parts are semantic versions. The rules are:
   identifiers, for example `v0.26.0-rc.1`;
 - build metadata (`+...`) is not accepted in a tag;
 - the application-only marker is the final `-app.` followed by a full semantic
-  version, for example `v0.25.0-app.0.1.1` or
+  version, for example `v0.26.0-app.0.1.1` or
   `v0.26.0-rc.1-app.0.2.0`;
 - a firmware pre-release must not itself begin with `app.`, because that would
   be ambiguous with the application-only marker;
@@ -1478,31 +1560,31 @@ npm run build
 npm run check:artifact
 npm test
 npm run tauri:build
-npm run release:collect -- --tag v0.25.0 --kind windows --out artifacts/windows
+npm run release:collect -- --tag v0.26.0 --kind windows --out artifacts/windows
 ```
 
 ```bash
 # Linux, on Ubuntu 24.04 with the Tauri packages from the section above
 npm ci
 npm run tauri:build:linux
-npm run release:collect -- --tag v0.25.0 --kind linux --out artifacts/linux
+npm run release:collect -- --tag v0.26.0 --kind linux --out artifacts/linux
 ```
 
 ```powershell
 # Android, with the release keystore and the DRIFT_ANDROID_* variables set
 npm run tauri:build:android
-npm run release:collect -- --tag v0.25.0 --kind android --out artifacts/android
+npm run release:collect -- --tag v0.26.0 --kind android --out artifacts/android
 ```
 
 ```powershell
 # Firmware, from the repository root
 python -m platformio run -d firmware -e esp32s3
-npm run release:collect -- --tag v0.25.0 --kind firmware --out artifacts/firmware
+npm run release:collect -- --tag v0.26.0 --kind firmware --out artifacts/firmware
 ```
 
 ```powershell
 # Browser archive and Pages site
-npm run release:collect -- --tag v0.25.0 --kind browser --out artifacts/browser
+npm run release:collect -- --tag v0.26.0 --kind browser --out artifacts/browser
 ```
 
 Move the `artifacts` tree to one machine and assemble. `--dry-run` lists what
@@ -1511,8 +1593,8 @@ already exist and must not be rebuilt. `--app-only` rejects a paired tag, so an
 application-only release cannot accidentally attach firmware.
 
 ```powershell
-npm run release:assemble -- --tag v0.25.0 --from-existing --artifacts-dir artifacts --out release/v0.25.0
-npm run release:assemble -- --tag v0.25.0 --from-existing --app-only --artifacts-dir artifacts --out release/v0.25.0
+npm run release:assemble -- --tag v0.26.0 --from-existing --artifacts-dir artifacts --out release/v0.26.0
+npm run release:assemble -- --tag v0.26.0 --from-existing --app-only --artifacts-dir artifacts --out release/v0.26.0
 ```
 
 The assembly script copies the files under their canonical names, merges
@@ -1629,12 +1711,12 @@ The current host/browser suite covers:
 - NVS container round trips for all eight user slots and autosave, simulated
   restart recovery, latest-debounced-edit persistence, corrupt/truncated/
   wrong-slot/version rejection, failed-write preservation and slot isolation;
-- all 54 factory scenes validate, have unique names/slugs and musical
+- all 114 factory scenes validate, have unique names/slugs and musical
   fingerprints, contain reachable enabled-lane events, build deterministically
   and round-trip through user-slot containers; rebuilding after a copy proves
   every factory source stays unchanged;
 - browser factory grouping covers Original 0..3, Ambient / Drone 4..23,
-  IDM 24..43 and Dub 44..53;
+  IDM 24..43, Dub 44..53, Techno 54..73, DnB 74..93 and Psy-Trance 94..113;
 - texture and percussion protocol step chunks, lane settings, delay, reverb,
   master, modulation, macro, quality, generative and autostart parameter ranges,
   control counters and schema-19 state encoding;
@@ -1642,9 +1724,9 @@ The current host/browser suite covers:
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
 
-Firmware 0.25.0 / protocol 23 passes 25/25 host tests and 39/39 browser tests.
-Protocol and browser factory tests accept ID 53 and reject 54 for both load and
-copy.
+Firmware 0.26.0 / protocol 23 passes 25/25 host tests and 255/255 browser/app
+tests with the 114-scene catalog. Protocol and browser factory tests accept ID
+113 and reject ID 114 for both load and copy.
 
 The browser tests use a mock control transport and load the built artifact
 `web/dist/index.html` in happy-dom, with a mocked Web Bluetooth transport for the
@@ -1688,13 +1770,19 @@ python tools/release/soak_ble.py --minutes 30 --factory 3
 
 It reported zero underruns, zero post-warm-up I2S overflows and a stable heap.
 Those connected-hardware and soak results remain historical 128-frame-block
-evidence for the original four-scene baseline. Current final-code objective
-30-second WAV checks and S3 serial screening pass for all 54 scenes. The final
-screening used a 1-second settle and 3 seconds per scene, with zero deadline
-deltas, underruns or I2S overflows across the catalog. A long current-catalog
-soak remains open. `RELEASE.md` contains the current CPU/WAV tables and preserves
-historical 128-frame results separately. Physical PCM5102A listening, Bluetooth
-radio-range review and subjective listening remain open.
+evidence for the original four-scene baseline. Historical S3 serial screening
+covers the original 54 and Techno groups. The new DnB/Psy-Trance groups now also
+pass short S3 serial screening: all 40 loaded, final/clean CPU measurements were
+59.0-81.6%, and underruns and I2S overflows were zero. The final 114-scene WAV
+gate passes: the full post-optimization render contains 114 unique payloads and
+114 byte-identical repeat pairs, all files are non-silent and clip-free, and the
+changed Amen Signal and Sonic Mandala renders have zero clipped samples. Both
+embedded builds pass, and the Windows NSIS/MSI packages and Android universal
+debug APK were rebuilt successfully with the 114-scene catalog. A long
+current-catalog BLE/MIDI soak remains open.
+`RELEASE.md` contains the recorded CPU/WAV evidence and preserves historical
+128-frame results separately. Physical PCM5102A listening, Bluetooth radio-range
+review and subjective listening remain open.
 
 ## Known limitations
 

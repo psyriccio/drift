@@ -1476,8 +1476,68 @@ test("factory scenes load and copy without touching the user mask", async () => 
     "Thunderclap Tape",
     "Ghost Channel",
     "Kingston Orbital",
+    "Concrete Pulse",
+    "Berlin Shadows",
+    "Acid Meridian",
+    "Warehouse Signal",
+    "Hypnotic Circuit",
+    "Detroit Dawn",
+    "Sub Bass Ritual",
+    "Modular Pressure",
+    "Iron Cathedral",
+    "Rave Ghost",
+    "Kinetic Bloom",
+    "Midnight Motor",
+    "Tunnel Vision",
+    "Analog Surge",
+    "Industrial Rite",
+    "Strobe Memory",
+    "Machine Funk",
+    "Acid Rain",
+    "Afterhours Relay",
+    "Final Sequence",
+    "Breakwater",
+    "Jungle Circuit",
+    "Sub Pressure",
+    "Amen Signal",
+    "Liquid Meridian",
+    "Roller State",
+    "Neuro Current",
+    "Night Transit",
+    "Bassline Oracle",
+    "Chrome Breaks",
+    "Deep Step",
+    "Razor Rhythm",
+    "Velvet Jungle",
+    "Darkside Relay",
+    "Solar Roller",
+    "Ghost Amen",
+    "Urban Frequency",
+    "Fractal Break",
+    "Low End Theory",
+    "Final Drop",
+    "Goa Horizon",
+    "Fractal Forest",
+    "Psychedelic Pulse",
+    "Alien Ritual",
+    "Full On Sunrise",
+    "Twilight Circuit",
+    "Mushroom Signal",
+    "Astral Bass",
+    "Sonic Mandala",
+    "Lunar Trip",
+    "Electric Shaman",
+    "Hyperspace Relay",
+    "Crystal Trance",
+    "Quantum Kriya",
+    "Neon Serpent",
+    "Cosmic Offbeat",
+    "Digital Soma",
+    "Infinite Loop",
+    "Desert Yantra",
+    "Final Ascension",
   ];
-  assert.equal(Core.FACTORY_SCENES.length, 54);
+  assert.equal(Core.FACTORY_SCENES.length, 114);
   assert.deepEqual(Array.from(Core.FACTORY_SCENES), expectedNames);
   assert.equal(new Set(Core.FACTORY_SCENES).size, expectedNames.length);
   const expectedGroups = [
@@ -1485,6 +1545,9 @@ test("factory scenes load and copy without touching the user mask", async () => 
     ["Ambient / Drone", 4, 23],
     ["IDM", 24, 43],
     ["Dub", 44, 53],
+    ["Techno", 54, 73],
+    ["DnB", 74, 93],
+    ["Psy-Trance", 94, 113],
   ];
   const groups = Array.from(Core.FACTORY_SCENE_GROUPS,
     (group) => [group.label, group.first, group.last]);
@@ -1494,21 +1557,21 @@ test("factory scenes load and copy without touching the user mask", async () => 
       (_, offset) => group.first + offset));
   assert.deepEqual(Array.from(groupedIds),
     Array.from({ length: Core.FACTORY_SCENES.length }, (_, index) => index));
-  const loaded = await client.loadFactoryScene(53);
+  const loaded = await client.loadFactoryScene(113);
   assert.equal(loaded.result, 0);
-  assert.equal(transport.factoryLoaded, 53);
+  assert.equal(transport.factoryLoaded, 113);
   assert.equal(transport.frames[0].opcode, Core.OP.SCENE_FACTORY_LOAD);
-  assert.deepEqual(Array.from(transport.frames[0].payload), [53]);
+  assert.deepEqual(Array.from(transport.frames[0].payload), [113]);
   assert.equal(await client.requestSceneSlots(), 0);
-  const copied = await client.copyFactoryScene(53, 5);
+  const copied = await client.copyFactoryScene(113, 5);
   assert.equal(copied.result, 0);
-  assert.deepEqual(transport.factoryCopied, [53, 5]);
+  assert.deepEqual(transport.factoryCopied, [113, 5]);
   assert.equal(transport.frames[2].opcode, Core.OP.SCENE_FACTORY_COPY);
-  assert.deepEqual(Array.from(transport.frames[2].payload), [53, 5]);
+  assert.deepEqual(Array.from(transport.frames[2].payload), [113, 5]);
   assert.equal(await client.requestSceneSlots(), 0x20);
-  assert.throws(() => client.loadFactoryScene(54), /factory scene must be 0\.\.53/);
-  assert.throws(() => client.copyFactoryScene(54, 0), /factory scene must be 0\.\.53/);
-  assert.throws(() => client.copyFactoryScene(53, 8), /scene slot must be 0\.\.7/);
+  assert.throws(() => client.loadFactoryScene(114), /factory scene must be 0\.\.113/);
+  assert.throws(() => client.copyFactoryScene(114, 0), /factory scene must be 0\.\.113/);
+  assert.throws(() => client.copyFactoryScene(113, 8), /scene slot must be 0\.\.7/);
 });
 
 test("autostart is a persistent parameter and state flag", async () => {
