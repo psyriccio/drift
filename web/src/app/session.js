@@ -58,6 +58,7 @@ export const ui = {
   autostart: document.getElementById("autostart"),
   startupStatus: document.getElementById("startupStatus"),
   macroStatus: document.getElementById("macroStatus"),
+  performMacrosEnabled: document.getElementById("performMacrosEnabled"),
   variationStatus: document.getElementById("variationStatus"),
   variationButtons: document.getElementById("variationButtons"),
   variationMode: document.getElementById("variationMode"),

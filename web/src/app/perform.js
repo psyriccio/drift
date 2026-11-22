@@ -22,6 +22,107 @@ let velocityKnob = null;
 let glideKnob = null;
 let bendKnob = null;
 let bendTimer = null;
+let controlsEnabled = false;
+let performMacrosEnabled = false;
+let firstMacroState = true;
+let presetMacroCapture = null;
+let presetCaptureTimer = null;
+let presetMacros = Array(Core.MACRO_COUNT).fill(Core.MACRO_NEUTRAL);
+
+const neutralMacros = () =>
+  Array(Core.MACRO_COUNT).fill(Core.MACRO_NEUTRAL);
+const macrosAreNeutral = (macros) =>
+  macros.every((value) => value === Core.MACRO_NEUTRAL);
+
+function macroStatusFor(macros) {
+  const active = macros.filter(
+    (value) => value !== Core.MACRO_NEUTRAL).length;
+  return active === 0 ? "Neutral" : `${active} shaped`;
+}
+
+function syncMacroAvailability() {
+  ui.performMacrosEnabled.disabled =
+    !controlsEnabled || presetMacroCapture !== null;
+  for (const widget of macroKnobWidgets) {
+    widget.setDisabled(!controlsEnabled || !performMacrosEnabled);
+  }
+}
+
+function displayMacros(macros) {
+  for (let index = 0; index < Core.MACRO_COUNT; index += 1) {
+    macroKnobWidgets[index].setValueExternal(Core.macroPercent(macros[index]));
+  }
+}
+
+function sendMacroValues(macros, { force = false } = {}) {
+  if (!client || (!force && macrosAreNeutral(macros))) {
+    return;
+  }
+  sendAction(async () => {
+    for (let index = 0; index < Core.MACRO_COUNT; index += 1) {
+      await client.setParam(
+        Core.macroParam(index), macros[index]);
+    }
+  });
+}
+
+function setPerformMacroMode(enabled, { apply = true } = {}) {
+  performMacrosEnabled = enabled;
+  ui.performMacrosEnabled.checked = enabled;
+  syncMacroAvailability();
+  if (!enabled) {
+    displayMacros(neutralMacros());
+    ui.macroStatus.textContent = "Off · neutral 50%";
+    if (apply) {
+      sendMacroValues(neutralMacros(), { force: true });
+    }
+    return;
+  }
+  displayMacros(presetMacros);
+  ui.macroStatus.textContent = macroStatusFor(presetMacros);
+  if (apply) {
+    sendMacroValues(presetMacros);
+  }
+}
+
+function resolvePresetCapture(macros) {
+  if (!presetMacroCapture) {
+    return;
+  }
+  const resolve = presetMacroCapture;
+  presetMacroCapture = null;
+  clearTimeout(presetCaptureTimer);
+  presetCaptureTimer = null;
+  presetMacros = [...macros];
+  syncMacroAvailability();
+  if (!macrosAreNeutral(presetMacros)) {
+    sendMacroValues(neutralMacros(), { force: true });
+  }
+  resolve();
+}
+
+/**
+ * Call after a preset, user slot, archived scene or volatile scene recall
+ * succeeds. The next State carries that preset's macro values; they are cached
+ * before the off-state neutral values are sent to the instrument.
+ */
+export function onPerformPresetLoaded() {
+  setPerformMacroMode(false, { apply: false });
+  presetMacroCapture = () => {};
+  clearTimeout(presetCaptureTimer);
+  presetCaptureTimer = setTimeout(() => {
+    if (presetMacroCapture) {
+      presetMacroCapture = null;
+      presetCaptureTimer = null;
+      syncMacroAvailability();
+      sendMacroValues(neutralMacros(), { force: true });
+    }
+  }, 2000);
+  syncMacroAvailability();
+  if (client) {
+    client.requestState().catch(() => {});
+  }
+}
 
 function createKnobs() {
   const macroKnobHost = document.getElementById("macroKnobs");
@@ -46,7 +147,8 @@ function createKnobs() {
       disabled: true,
       format: (percent) => `${percent}%`,
       onInput: (percent) => {
-        sendParam(Core.macroParam(index), Core.macroToWire(percent),
+        presetMacros[index] = Core.macroToWire(percent);
+        sendParam(Core.macroParam(index), presetMacros[index],
           `macro${index}`, 50);
       },
     });
@@ -348,18 +450,34 @@ ui.octave.addEventListener("change", () => {
   buildNotePads();
 });
 
+ui.performMacrosEnabled.addEventListener("change", () => {
+  setPerformMacroMode(ui.performMacrosEnabled.checked);
+});
+
 export function renderPerformState(state) {
-  let activeMacros = 0;
-  for (let index = 0; index < Core.MACRO_COUNT; index += 1) {
-    const value = state.macros?.[index] ?? Core.MACRO_NEUTRAL;
-    macroKnobWidgets[index].setValueExternal(Core.macroPercent(value));
-    if (value !== Core.MACRO_NEUTRAL) {
-      activeMacros += 1;
-    }
+  const incomingMacros = Array.from(
+    { length: Core.MACRO_COUNT },
+    (_, index) => state.macros?.[index] ?? Core.MACRO_NEUTRAL,
+  );
+  if (firstMacroState) {
+    firstMacroState = false;
+    presetMacros = [...incomingMacros];
   }
-  ui.macroStatus.textContent = activeMacros === 0
-    ? "Neutral"
-    : `${activeMacros} shaped`;
+  if (presetMacroCapture) {
+    resolvePresetCapture(incomingMacros);
+  } else if (performMacrosEnabled) {
+    presetMacros = [...incomingMacros];
+  } else if (!macrosAreNeutral(incomingMacros)) {
+    sendMacroValues(neutralMacros(), { force: true });
+  }
+
+  if (performMacrosEnabled) {
+    displayMacros(incomingMacros);
+    ui.macroStatus.textContent = macroStatusFor(incomingMacros);
+  } else {
+    displayMacros(neutralMacros());
+    ui.macroStatus.textContent = "Off · neutral 50%";
+  }
   const voiceCount = state.harmonicActiveVoices ?? 0;
   const voiceLimit = state.harmonicVoiceLimit ?? 2;
   ui.noteOut.textContent = state.harmonicNote > 127
@@ -376,10 +494,11 @@ export function initPerform() {
   createKnobs();
   buildGenerativeControls();
   buildNotePads();
+  setPerformMacroMode(false, { apply: false });
   registerControlPart((enabled) => {
-    for (const widget of [
-      ...macroKnobWidgets, velocityKnob, glideKnob, bendKnob,
-    ]) {
+    controlsEnabled = enabled;
+    syncMacroAvailability();
+    for (const widget of [velocityKnob, glideKnob, bendKnob]) {
       widget.setDisabled(!enabled);
     }
     for (const element of [

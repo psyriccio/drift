@@ -266,6 +266,16 @@ function neutralMacros() {
   return [64, 64, 64, 64, 64, 64];
 }
 
+async function enablePerformMacros(page) {
+  const toggle = page.document.getElementById("performMacrosEnabled");
+  assert.ok(toggle, "the Perform mode toggle must exist");
+  assert.equal(toggle.disabled, false, "the toggle must be available when connected");
+  if (!toggle.checked) {
+    toggle.click();
+    await flushPageTasks();
+  }
+}
+
 function controlRoot(page, id) {
   const root = page.document.getElementById(id);
   assert.ok(root, `${id} must exist`);
@@ -912,6 +922,8 @@ test("Web Bluetooth bursts stay serialized under Chrome's one-GATT-operation rul
     assert.equal(page.document.getElementById("sceneSlot").options[0].textContent,
       "1 *", "the slot picker must keep its occupied marker");
 
+    await enablePerformMacros(page);
+    const editStart = page.bluetooth.frames.length;
     emitState(page, {
       flags: page.Core.FLAGS.PLAYING | page.Core.FLAGS.BLE_CONNECTED,
       bpm: 126,
@@ -941,15 +953,15 @@ test("Web Bluetooth bursts stay serialized under Chrome's one-GATT-operation rul
 
     assert.equal(page.bluetooth.gattCollisions, 0,
       "play and edit flows must never overlap GATT writes");
-    assert.deepEqual(opcodesAfter(page, expectedBurst.length), [
+    assert.deepEqual(opcodesAfter(page, editStart), [
       page.Core.OP.SET_TRANSPORT,
       page.Core.OP.NOTE_ON,
       page.Core.OP.NOTE_OFF,
       page.Core.OP.SET_PARAM,
     ], "play, note and macro commands must reach the transport without overlap");
-    assert.deepEqual([...page.bluetooth.frames[expectedBurst.length].payload],
+    assert.deepEqual([...page.bluetooth.frames[editStart].payload],
       [1], "play must send SET_TRANSPORT with value 1");
-    const burstTail = page.bluetooth.frames.slice(expectedBurst.length);
+    const burstTail = page.bluetooth.frames.slice(editStart);
     assert.deepEqual([...burstTail[1].payload], [note, 100],
       "the note press must send NOTE_ON with the pad velocity");
     assert.deepEqual([...burstTail[2].payload], [note],
@@ -1071,10 +1083,70 @@ test("existing controls move once into persistent shell and assigned workspaces"
   }
 });
 
+test("Perform mode bypasses preset macros until explicitly enabled", async () => {
+  const page = await loadPage();
+  try {
+    await connect(page);
+    const toggle = page.document.getElementById("performMacrosEnabled");
+    assert.ok(toggle, "Perform must expose the macro mode toggle");
+    assert.equal(toggle.checked, false, "Perform mode must start off");
+    const before = paramFrames(page).length;
+    emitState(page, { macros: [102, 64, 64, 64, 64, 13] });
+    await flushPageTasks();
+    assert.equal(toggle.checked, false);
+    assert.equal(valueTextOf(page, "macroDensity"), "50%");
+    assert.equal(valueTextOf(page, "macroChaos"), "50%");
+    assert.equal(page.document.getElementById("macroStatus").textContent,
+      "Off · neutral 50%");
+    assert.equal(controlRoot(page, "macroDensity").driftControl.disabled, true,
+      "macro knobs must be locked while Perform mode is off");
+    let macroFrames = paramFrames(page).slice(before).filter(
+      (frame) => frame.param >= page.Core.macroParam(0) &&
+        frame.param <= page.Core.macroParam(page.Core.MACRO_COUNT - 1));
+    assert.equal(macroFrames.length, page.Core.MACRO_COUNT,
+      "the initial off state must force all six macros to neutral");
+    assert.deepEqual(macroFrames.map((frame) => frame.value),
+      neutralMacros());
+
+    const beforeEnable = paramFrames(page).length;
+    await enablePerformMacros(page);
+    assert.equal(toggle.checked, true);
+    assert.equal(controlRoot(page, "macroDensity").driftControl.disabled, false);
+    assert.equal(valueTextOf(page, "macroDensity"), "80%");
+    assert.equal(valueTextOf(page, "macroChaos"), "10%");
+    assert.equal(page.document.getElementById("macroStatus").textContent,
+      "2 shaped");
+    macroFrames = paramFrames(page).slice(beforeEnable).filter(
+      (frame) => frame.param >= page.Core.macroParam(0) &&
+        frame.param <= page.Core.macroParam(page.Core.MACRO_COUNT - 1));
+    assert.deepEqual(macroFrames.map((frame) => frame.value),
+      [102, 64, 64, 64, 64, 13],
+      "enabling Perform mode must restore the preset macro values");
+
+    page.document.getElementById("performSceneLoad").click();
+    await flushPageTasks();
+    assert.equal(toggle.checked, false,
+      "loading a preset must reset Perform mode to off");
+    assert.equal(controlRoot(page, "macroDensity").driftControl.disabled, true);
+    emitState(page, { macros: [38, 64, 76, 64, 64, 64] });
+    await flushPageTasks();
+    assert.equal(valueTextOf(page, "macroDensity"), "50%");
+    assert.equal(valueTextOf(page, "macroTension"), "50%");
+    await enablePerformMacros(page);
+    assert.equal(valueTextOf(page, "macroDensity"), "30%");
+    assert.equal(valueTextOf(page, "macroTension"), "60%",
+      "enabling after a preset load must use that preset's macros");
+    assert.deepEqual(readConsoleErrors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test("Perform macros render as large knobs with neutral marks and accessible values", async () => {
   const page = await loadPage();
   try {
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: neutralMacros() });
     MACRO_IDS.forEach((id, index) => {
       const root = controlRoot(page, id);
@@ -1117,6 +1189,7 @@ test("Macro knob vertical drag and fine-adjust drag send parameter operations", 
   const page = await loadPage();
   try {
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: neutralMacros() });
     const density = surfaceOf(page, "macroDensity");
     density.dispatchEvent(pointerEvent(page, "pointerdown",
@@ -1159,6 +1232,7 @@ test("Knob keyboard changes, range extremes and wheel gating work", async () => 
   const page = await loadPage();
   try {
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: neutralMacros() });
     const density = surfaceOf(page, "macroDensity");
     density.focus();
@@ -1203,6 +1277,7 @@ test("Activating the value opens exact entry with validated commit and cancel", 
   const page = await loadPage();
   try {
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: neutralMacros() });
     const entry = entryOf(page, "macroDensity");
     valueButtonOf(page, "macroDensity").click();
@@ -1249,6 +1324,7 @@ test("Explicit reset restores declared neutral and default values", async () => 
   const page = await loadPage();
   try {
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: neutralMacros(), masterVolume: 32767 });
     const density = surfaceOf(page, "macroDensity");
     density.dispatchEvent(pointerEvent(page, "pointerdown",
@@ -1297,6 +1373,7 @@ test("Incoming STATE respects focused, dragging and exact-entry sessions", async
   const page = await loadPage();
   try {
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: neutralMacros() });
     const density = surfaceOf(page, "macroDensity");
     density.focus();
@@ -1344,6 +1421,7 @@ test("Pointer cancellation and lost pointer capture end drags cleanly", async ()
   const page = await loadPage();
   try {
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: neutralMacros() });
     const dirt = surfaceOf(page, "macroDirt");
     dirt.dispatchEvent(pointerEvent(page, "pointerdown",
@@ -1426,6 +1504,7 @@ test("Disabled controls reject interaction and expose disabled state", async () 
       "is-disabled"), true);
     assert.equal(controlRoot(page, "macroDensity").driftControl.disabled, true);
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: neutralMacros() });
     assert.equal(density.getAttribute("aria-disabled"), "false");
     assert.equal(density.tabIndex, 0);
@@ -6304,6 +6383,7 @@ test("state cues never rely on colour alone", async () => {
   const page = await loadPage();
   try {
     await connect(page);
+    await enablePerformMacros(page);
     emitState(page, { macros: [102, 64, 64, 64, 64, 13] });
     assert.equal(controlRoot(page, "macroDensity").classList.contains(
       "is-non-neutral"), true);
@@ -6333,7 +6413,7 @@ test("contract audit: pre-redesign capabilities remain reachable without duplica
     assert.equal(doc.querySelectorAll("#laneSelector button").length, 8,
       "all eight lanes must use one selection model");
     const inventory = {
-      "workspace-perform": ["macroDensity", "macroChaos",
+      "workspace-perform": ["performMacrosEnabled", "macroDensity", "macroChaos",
         "generativeRegenerate", "generativeSeed", "notePads", "harmonicMode",
         "octave", "velocity", "glide", "bend", "allNotes", "performScenePick",
         "performSceneLoad", "performSceneStatus"],

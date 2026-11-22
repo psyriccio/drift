@@ -704,9 +704,16 @@ test("the CI workflow also parses and keeps its existing shape", () => {
 
 test("release output and signing material stay out of version control", () => {
   const gitignore = readText(".gitignore").split(/\r?\n/);
-  for (const pattern of ["release/", "dist-release/", "*.jks", "*.keystore", "*.p12", "*.pfx"]) {
+  for (const pattern of [
+    "/release/", "/dist-release/", "*.jks", "*.keystore", "*.p12", "*.pfx",
+  ]) {
     assert.ok(gitignore.includes(pattern), `.gitignore misses ${pattern}`);
   }
+  assert.equal(
+    gitignore.filter((line) => line === "release/").length,
+    0,
+    "the release-output ignore must not also hide tools/release",
+  );
 
   const tracked = execFileSync("git", ["ls-files"], {
     cwd: root,
@@ -720,6 +727,17 @@ test("release output and signing material stay out of version control", () => {
       /(?:\.jks|\.keystore|\.p12|\.pfx|(?:^|\/)keystore\.properties)$/,
       `${file} must not be tracked`,
     );
+  }
+  for (const file of [
+    "tools/release/artifacts.mjs",
+    "tools/release/assemble-release.mjs",
+    "tools/release/collect-artifacts.mjs",
+    "tools/release/mini-yaml.mjs",
+    "tools/release/resolve-tag.mjs",
+    "tools/release/version.mjs",
+    "tools/release/zip.mjs",
+  ]) {
+    assert.ok(tracked.includes(file), `${file} must be tracked for releases`);
   }
   assert.ok(
     existsSync(path.join(root, "src-tauri/gen/android/keystore.properties.example")),

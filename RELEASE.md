@@ -25,8 +25,8 @@ npm install
 npm test
 ```
 
-Current 114-scene result: **25/25 host tests and 255/255 browser/app tests
-pass** after the Mono Harmonic recipe changes. Factory coverage includes
+Current 114-scene result: **25/25 host tests and 256/256 browser/app tests
+pass** after the Mono Harmonic recipe changes and Perform mode. Factory coverage includes
 deterministic builds and validation for all 114 scenes, unique names and
 lowercase-hyphenated slugs, reachable enabled-lane events, musical fingerprints,
 distinct A/B/C/D content and full user-slot round trips for every factory.

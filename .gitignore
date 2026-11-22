@@ -8,6 +8,8 @@ build-host/
 .vscode/
 node_modules/
 web/dist/
+__pycache__/
+*.pyc
 
 # Rust and Tauri packaging output
 src-tauri/target/
@@ -24,6 +26,6 @@ src-tauri/bundle/
 *.pfx
 
 # Assembled release directories: binaries live only as release assets
-release/
-dist-release/
+/release/
+/dist-release/
 

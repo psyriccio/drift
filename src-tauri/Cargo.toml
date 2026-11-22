@@ -1,6 +1,6 @@
 [package]
 name = "drift-controller"
-version = "0.1.1"
+version = "0.1.2"
 description = "DRIFT Controller desktop and Android shell"
 authors = ["DRIFT"]
 license = "Apache-2.0"

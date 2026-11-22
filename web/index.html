@@ -749,10 +749,13 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
       <div class="control">
         <div class="control-head">
           <label>Performance macros</label>
-          <output id="macroStatus">Neutral</output>
+          <output id="macroStatus">Off · neutral 50%</output>
+        </div>
+        <div class="inline">
+          <label class="toggle"><input id="performMacrosEnabled" type="checkbox" disabled> Perform mode (use preset macro values)</label>
         </div>
         <div id="macroKnobs" class="knob-grid"></div>
-        <p class="hint">Drag a knob vertically; hold Shift for fine adjustment, double-click to reset to neutral, or click the value to type an exact number.</p>
+        <p class="hint">Perform mode is off by default: all six macros are forced to their neutral 50% position. Enable it to apply the macro values stored in the loaded preset. Every preset load resets it to off.</p>
         <details class="advanced">
           <summary>Macro details</summary>
           <p class="hint">Density gates events and adds ratchets without changing the voice limit. Motion scales modulation depth and delay/reverb movement. Tension adds dissonance, drift, resonance and inharmonicity. Space opens sends, tail size, feedback and stereo width. Dirt adds drive, folding and percussion roughness. Chaos scales probabilistic deviation; at zero playback is deterministic. MIDI CC20-25 match these controls, CC1 aliases Motion and CC26 is Master Volume.</p>

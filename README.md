@@ -292,6 +292,11 @@ render block; the I2S/render block itself is 384 frames.
   Chaos match the browser macros. CC1 aliases Motion and CC26 controls Master
   Volume. The Perform panel sends the same parameter ids without downloading a
   scene.
+- The Perform workspace has a **Perform mode** toggle. It starts off, and every
+  factory, user-slot, archive or volatile Scene load resets it to off. While off,
+  all six macros are locked at 50% and DRIFT receives neutral macro values. The
+  loaded Scene's macro values are cached; enabling Perform mode restores them.
+  Turning it off again immediately returns all macros to neutral.
 
 ## Volatile scene
 
@@ -903,8 +908,8 @@ npm run tauri:build   # builds the surface, then the NSIS and MSI installers
 Installers are written under `src-tauri/target/release/bundle/`:
 
 ```text
-bundle/nsis/DRIFT Controller_0.1.1_x64-setup.exe
-bundle/msi/DRIFT Controller_0.1.1_x64_en-US.msi
+bundle/nsis/DRIFT Controller_0.1.2_x64-setup.exe
+bundle/msi/DRIFT Controller_0.1.2_x64_en-US.msi
 ```
 
 The NSIS installer is per-user (`currentUser`), needs no administrator rights
@@ -978,15 +983,15 @@ NSIS and MSI installers from `src-tauri/tauri.conf.json`.
 Artifacts are written under `src-tauri/target/release/bundle/`:
 
 ```text
-bundle/appimage/DRIFT Controller_0.1.1_amd64.AppImage
-bundle/deb/DRIFT Controller_0.1.1_amd64.deb
+bundle/appimage/DRIFT Controller_0.1.2_amd64.AppImage
+bundle/deb/DRIFT Controller_0.1.2_amd64.deb
 ```
 
 Run the AppImage without installing it:
 
 ```bash
-chmod +x "src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.1_amd64.AppImage"
-"src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.1_amd64.AppImage"
+chmod +x "src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.2_amd64.AppImage"
+"src-tauri/target/release/bundle/appimage/DRIFT Controller_0.1.2_amd64.AppImage"
 ```
 
 The AppImage mounts itself with FUSE. Ubuntu 24.04 no longer installs the
@@ -996,8 +1001,8 @@ FUSE 2 runtime by default; install `libfuse2t64`, or run the AppImage with
 Install, launch and remove the deb:
 
 ```bash
-sudo apt install "./src-tauri/target/release/bundle/deb/DRIFT Controller_0.1.1_amd64.deb"
-# or: sudo dpkg -i "DRIFT Controller_0.1.1_amd64.deb"
+sudo apt install "./src-tauri/target/release/bundle/deb/DRIFT Controller_0.1.2_amd64.deb"
+# or: sudo dpkg -i "DRIFT Controller_0.1.2_amd64.deb"
 sudo apt remove drift-controller
 ```
 
@@ -1164,6 +1169,7 @@ Losing the key means losing the ability to update installed applications.
 
 - **Perform** holds the six performance macros as large knobs — Density,
   Motion, Tension, Space, Dirt and Chaos, each with a marked neutral centre —
+  a Perform mode toggle that bypasses preset macros to neutral 50% until enabled,
   a compact Generative summary
   with an explicit Regenerate action plus an advanced seed/lock/bounds editor,
   the Harmonic note keyboard, Velocity, Glide and Pitch Bend, the Poly/Mono/
@@ -1482,7 +1488,7 @@ Both parts are semantic versions. The rules are:
   identifiers, for example `v0.26.0-rc.1`;
 - build metadata (`+...`) is not accepted in a tag;
 - the application-only marker is the final `-app.` followed by a full semantic
-  version, for example `v0.26.0-app.0.1.1` or
+  version, for example `v0.26.0-app.0.1.2` or
   `v0.26.0-rc.1-app.0.2.0`;
 - a firmware pre-release must not itself begin with `app.`, because that would
   be ambiguous with the application-only marker;
@@ -1724,7 +1730,7 @@ The current host/browser suite covers:
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
 
-Firmware 0.26.0 / protocol 23 passes 25/25 host tests and 255/255 browser/app
+Firmware 0.26.0 / protocol 23 passes 25/25 host tests and 256/256 browser/app
 tests with the 114-scene catalog. Protocol and browser factory tests accept ID
 113 and reject ID 114 for both load and copy.
 

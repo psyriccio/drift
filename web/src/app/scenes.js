@@ -12,6 +12,9 @@ import {
 import {
   sendAction,
 } from "./commands.js";
+import {
+  onPerformPresetLoaded,
+} from "./perform.js";
 
 function buildFactorySceneOptions() {
   ui.factoryScene.replaceChildren();
@@ -134,7 +137,7 @@ ui.performSceneLoad.addEventListener("click", async () => {
       }
       ui.performSceneStatus.textContent = `Slot ${slot + 1} loaded`;
       log(`Scene loaded from slot ${slot + 1}`, "good");
-      client.requestState().catch(() => {});
+      onPerformPresetLoaded();
       refreshSceneSlots();
     } catch (error) {
       ui.performSceneStatus.textContent =
@@ -154,7 +157,7 @@ ui.performSceneLoad.addEventListener("click", async () => {
       }
       ui.performSceneStatus.textContent = `${name} loaded`;
       log(`Factory scene loaded: ${name}`, "good");
-      client.requestState().catch(() => {});
+      onPerformPresetLoaded();
     } catch (error) {
       ui.performSceneStatus.textContent = `Load failed: ${error.message}`;
       log(`Factory scene load failed: ${error.message}`, "bad");
@@ -199,7 +202,10 @@ ui.sceneSave.addEventListener("click", () => {
 });
 ui.sceneRecall.addEventListener("click", () => {
   ui.sceneStatus.textContent = "Scene recall requested";
-  sendAction(() => client.recallScene());
+  sendAction(async () => {
+    await client.recallScene();
+    onPerformPresetLoaded();
+  });
 });
 ui.sceneDownload.addEventListener("click", async () => {
   if (!client || !transport) {
@@ -268,7 +274,7 @@ ui.sceneSlotLoad.addEventListener("click", async () => {
     }
     ui.slotStatus.textContent = `Slot ${slot + 1} loaded`;
     log(`Scene loaded from slot ${slot + 1}`, "good");
-    client.requestState().catch(() => {});
+    onPerformPresetLoaded();
     refreshSceneSlots();
   } catch (error) {
     ui.slotStatus.textContent = `Slot load failed: ${error.message}`;
@@ -290,7 +296,7 @@ ui.factoryLoad.addEventListener("click", async () => {
     }
     ui.factoryStatus.textContent = `${name} loaded`;
     log(`Factory scene loaded: ${name}`, "good");
-    client.requestState().catch(() => {});
+    onPerformPresetLoaded();
   } catch (error) {
     ui.factoryStatus.textContent = `Factory load failed: ${error.message}`;
     log(`Factory scene load failed: ${error.message}`, "bad");
@@ -355,6 +361,7 @@ ui.sceneFile.addEventListener("change", async () => {
     });
     ui.archiveStatus.textContent = "Scene imported and recalled";
     log("Scene imported from JSON", "good");
+    onPerformPresetLoaded();
   } catch (error) {
     ui.archiveStatus.textContent = `Import failed: ${error.message}`;
     log(`Scene import failed: ${error.message}`, "bad");

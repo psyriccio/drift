@@ -26,8 +26,11 @@ and one global core object. That coupling blocks packaging in three ways:
 
 Current packaging verification: the Windows NSIS and MSI installers and the
 Android universal debug APK rebuilt successfully with the 114-scene catalog.
-The release candidate is application `0.1.1` paired with firmware `0.26.0`.
-The Android result is a debug package, not a signed release APK.
+The release candidate is application `0.1.2` paired with firmware `0.26.0`.
+Perform mode is off by default and after every Scene load; it locks all six
+macros at neutral 50% and only applies the loaded preset's macro values when
+the user enables it. The Android result is a debug package, not a signed release
+APK.
 
 A public release in the same repository as the firmware also needs a licence, a
 continuous integration path that produces firmware and application artifacts
