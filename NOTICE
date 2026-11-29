@@ -23,7 +23,7 @@ Firmware components:
 
 Application, build and test components:
 
-- Tauri 2.12, the desktop and mobile application shell and its Rust runtime.
+- Tauri 2.13, the desktop and mobile application shell and its Rust runtime.
   Apache License 2.0 or MIT License.
 - btleplug 0.13, the cross-platform Bluetooth Low Energy library used by the
   native bridge. MIT License, Apache License 2.0 or BSD 3-Clause License.
