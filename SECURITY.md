@@ -20,7 +20,7 @@ Security fixes are made on the latest release line only.
 
 Use GitHub's private vulnerability reporting:
 
-<https://github.com/psyriccio/esp_amb/security/advisories/new>
+<https://github.com/psyriccio/drift/security/advisories/new>
 
 If that form is unavailable, contact the maintainer
 [@psyriccio](https://github.com/psyriccio) through GitHub and ask for a private

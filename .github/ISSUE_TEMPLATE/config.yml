@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Read the DRIFT manual
-    url: https://github.com/psyriccio/esp_amb#readme
+    url: https://github.com/psyriccio/drift#readme
     about: Hardware, toolchain, build and flash, controller and protocol documentation.
   - name: Report a security vulnerability privately
-    url: https://github.com/psyriccio/esp_amb/security/advisories/new
+    url: https://github.com/psyriccio/drift/security/advisories/new
     about: Do not open a public issue for a security problem.
   - name: Read the contribution guide
-    url: https://github.com/psyriccio/esp_amb/blob/main/CONTRIBUTING.md
+    url: https://github.com/psyriccio/drift/blob/main/CONTRIBUTING.md
     about: Coding expectations, checks and licence terms for contributions.
