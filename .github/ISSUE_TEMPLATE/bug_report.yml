@@ -10,7 +10,7 @@ body:
         Thanks for taking the time to report a problem.
 
         Do **not** report security vulnerabilities here. Use the
-        [security policy](https://github.com/psyriccio/esp_amb/security/policy)
+        [security policy](https://github.com/psyriccio/drift/security/policy)
         instead. Remove serial numbers, personal paths and secrets from logs.
 
   - type: textarea

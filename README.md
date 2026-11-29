@@ -3,9 +3,9 @@
 **A generative ambient instrument for the ESP32-S3, with a browser, desktop and
 Android controller.**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/psyriccio/esp_amb/ci.yml?branch=main&label=CI)](https://github.com/psyriccio/esp_amb/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/psyriccio/drift/ci.yml?branch=main&label=CI)](https://github.com/psyriccio/drift/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/psyriccio/esp_amb?include_prereleases&label=release)](https://github.com/psyriccio/esp_amb/releases)
+[![Latest release](https://img.shields.io/github/v/release/psyriccio/drift?include_prereleases&label=release)](https://github.com/psyriccio/drift/releases)
 
 ![The DRIFT Perform workspace in the browser controller](docs/media/perform.png)
 
