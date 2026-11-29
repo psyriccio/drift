@@ -1510,9 +1510,9 @@ It has six jobs:
   `npm run tauri:build:linux` and uploads both packages.
 - **Host DSP tests** configures `tests/host` with CMake and Ninja and runs all
   25 C tests with `ctest`, using the same DSP sources as the firmware.
-- **Firmware** compiles both `esp32s3` and `esp32c3` in the pinned
-  `espressif/idf:v6.1` container with PlatformIO 6.2.0, using the same command
-  as the release workflow.
+- **Firmware** installs PlatformIO 6.2.0 on the runner, caches `~/.platformio`
+  and compiles both `esp32s3` and `esp32c3`. `platformio.ini` pins the platform,
+  ESP-IDF framework and target toolchains, so the build does not float.
 
 The gate needs no Bluetooth adapter, no instrument and no signing secrets; the
 shell is compiled unsigned. The same commands run locally from the repository
@@ -1598,11 +1598,10 @@ The `prepare` job resolves the tag. Then:
 - **android** requires the four `DRIFT_ANDROID_*` secrets, decodes the keystore
   into `DRIFT_ANDROID_KEYSTORE_PATH`, refuses to continue when any is missing,
   and builds the signed universal APK;
-- **firmware** runs only for a paired tag, inside the official
-  `espressif/idf:v6.1` container. `platformio.ini` pins
-  `platformio/framework-espidf@4.60100.0`, which is ESP-IDF 6.1.0; Docker Hub
-  has no `v6.1.0` tag, so the 6.1 release-line image is used and PlatformIO
-  installs the exact 6.1.0 framework inside it;
+- **firmware** runs only for a paired tag. PlatformIO 6.2.0 installs the
+  platform, `platformio/framework-espidf@4.60100.0` (ESP-IDF 6.1.0) and the
+  target toolchains pinned in `platformio.ini`, then builds the `esp32s3`
+  image on the runner;
 - **release** runs only if every required build succeeded and firmware either
   succeeded or was deliberately skipped. It assembles the directory, writes
   `release-notes.md`, `manifest.json` and `SHA256SUMS`, and creates the GitHub

@@ -613,8 +613,8 @@ test("the release workflow builds every platform and gates publication on all of
   assert.match(runOf("linux"), /--kind linux/);
   assert.match(runOf("android"), /npm run tauri:build:android\b/);
   assert.match(runOf("android"), /--kind android/);
-  assert.match(runOf("firmware"), /espressif\/idf:v6\.1\s/);
-  assert.match(runOf("firmware"), /platformio/);
+  assert.match(runOf("firmware"), /platformio==6\.2\.0/);
+  assert.match(runOf("firmware"), /platformio run -d firmware -e esp32s3/);
   assert.match(runOf("firmware"), /--kind firmware/);
   assert.match(runOf("release"), /npm run release:assemble/);
   assert.match(runOf("release"), /--from-existing/);
