@@ -67,6 +67,23 @@ test("CI builds the Linux AppImage and deb with the documented command", () => {
   assert.ok(!/flatpak|snap\.yaml|snapcraft/i.test(workflow));
 });
 
+test("CI builds and runs the host DSP suite", () => {
+  assert.match(workflow, /^\s+host-tests:\s*$/m);
+  assert.match(
+    workflow,
+    /run:\s*cmake -S tests\/host -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release\b/,
+  );
+  assert.match(workflow, /run:\s*cmake --build build-host\b/);
+  assert.match(workflow, /run:\s*ctest --test-dir build-host --output-on-failure\b/);
+});
+
+test("CI compiles both documented firmware environments", () => {
+  assert.match(workflow, /^\s+firmware:\s*$/m);
+  assert.match(workflow, /env:\s*\[esp32s3, esp32c3\]/);
+  assert.match(workflow, /platformio==6\.2\.0/);
+  assert.match(workflow, /platformio run -d firmware -e \$\{\{ matrix\.env \}\}/);
+});
+
 test("CI commands are the documented local npm scripts", () => {
   const scripts = packageJson.scripts;
   assert.equal(scripts["check:artifact"], "node tools/check-artifact.mjs");

@@ -5977,7 +5977,7 @@ test("About shows every version row and is reachable from Perform and Diagnostic
       /Apache License\s+Version 2\.0/,
     "About must show the full Apache-2.0 licence text");
     assert.match(page.document.getElementById("aboutPanel").textContent,
-      /Copyright \(c\) 2026 DRIFT/,
+      /Copyright \(c\) 2026 psyriccio/,
     "About must show the project copyright");
     for (const component of [
       "ESP-IDF", "NimBLE", "FreeRTOS", "Tauri", "btleplug", "esbuild",

@@ -176,3 +176,43 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
+
+  host-tests:
+    name: Host DSP tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Configure the host harness
+        run: cmake -S tests/host -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build the host harness
+        run: cmake --build build-host
+
+      - name: Run the host DSP suite
+        run: ctest --test-dir build-host --output-on-failure
+
+  firmware:
+    name: Firmware (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [esp32s3, esp32c3]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # The same pinned ESP-IDF container and PlatformIO version as the release
+      # workflow. This job needs no board, no adapter and no signing secret; it
+      # proves that both documented environments still compile.
+      - name: Build the firmware image
+        run: |
+          docker run --rm \
+            -e HOME=/tmp \
+            -v "$PWD:/project" \
+            -w /project \
+            espressif/idf:v6.1 \
+            bash -lc 'python -m pip install --quiet "platformio==6.2.0" && python -m platformio run -d firmware -e ${{ matrix.env }}'
+          sudo chown -R "$(id -u):$(id -g)" firmware/.pio

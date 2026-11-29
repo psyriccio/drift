@@ -45,7 +45,7 @@ test("LICENSE carries the complete Apache-2.0 text and project copyright", () =>
     "Disclaimer of Warranty",
     "Limitation of Liability",
     "END OF TERMS AND CONDITIONS",
-    "Copyright 2026 DRIFT",
+    "Copyright 2026 psyriccio",
   ]) {
     assert.ok(license.includes(phrase), `LICENSE is missing "${phrase}"`);
   }
@@ -54,7 +54,7 @@ test("LICENSE carries the complete Apache-2.0 text and project copyright", () =>
 
 test("NOTICE names the project, scope and explicit firmware components", () => {
   assert.match(notice, /^DRIFT\s*$/m);
-  assert.match(notice, /Copyright \(c\) 2026 DRIFT/);
+  assert.match(notice, /Copyright \(c\) 2026 psyriccio/);
   assert.match(notice, /Apache-2\.0/);
   assert.match(notice, /LICENSE/);
   assert.match(notice, /THIRD_PARTY_NOTICES\.md/);
@@ -209,7 +209,7 @@ test("built artifact embeds the full licence and notices without external fetche
 
   for (const phrase of [
     "Apache License",
-    "Copyright (c) 2026 DRIFT",
+    "Copyright (c) 2026 psyriccio",
     "ESP-IDF",
     "NimBLE",
     "FreeRTOS",

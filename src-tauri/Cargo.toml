@@ -2,7 +2,7 @@
 name = "drift-controller"
 version = "0.1.2"
 description = "DRIFT Controller desktop and Android shell"
-authors = ["DRIFT"]
+authors = ["psyriccio"]
 license = "Apache-2.0"
 edition = "2021"
 rust-version = "1.77.2"

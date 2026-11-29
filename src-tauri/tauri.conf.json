@@ -29,7 +29,7 @@
     "active": true,
     "targets": ["nsis", "msi"],
     "publisher": "DRIFT",
-    "copyright": "Copyright (c) 2026 DRIFT",
+    "copyright": "Copyright (c) 2026 psyriccio",
     "license": "Apache-2.0",
     "licenseFile": "../LICENSE",
     "category": "Music",

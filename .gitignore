@@ -11,6 +11,9 @@ web/dist/
 __pycache__/
 *.pyc
 
+# Local issue tracker, design notes and agent scratch space
+.scratch/
+
 # Rust and Tauri packaging output
 src-tauri/target/
 src-tauri/bundle/

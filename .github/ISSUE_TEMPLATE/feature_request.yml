@@ -1,0 +1,82 @@
+name: Feature request
+description: Propose a capability, a workflow or a documentation improvement.
+title: "[Feature]: "
+labels:
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        DRIFT keeps the firmware, protocol, Scene schema and parameter
+        identifiers stable. Explain the problem before the solution, and say
+        whether the change needs a protocol or schema break.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the musical, usability or maintenance need.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: The behaviour you would like, including controls, defaults and failure cases.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing workarounds, simpler options or reasons to do nothing.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Firmware / audio engine
+        - Firmware / Bluetooth or Serial control
+        - Browser controller
+        - Desktop controller
+        - Android controller
+        - Build, release or CI
+        - Documentation
+        - Hardware
+    validations:
+      required: true
+
+  - type: dropdown
+    id: compatibility
+    attributes:
+      label: Compatibility impact
+      options:
+        - No protocol, Scene schema or parameter change
+        - Adds a parameter or message without breaking existing clients
+        - Changes the protocol or Scene schema
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, references, audio examples or related issues.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and the README.
+          required: true
+        - label: This request is about DRIFT, not a third-party component with its own tracker.
+          required: true

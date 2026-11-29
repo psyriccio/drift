@@ -1,40 +1,101 @@
 # DRIFT
 
-Release-candidate gate status, measured factory renders and soak evidence are
-recorded in `RELEASE.md`.
+**A generative ambient instrument for the ESP32-S3, with a browser, desktop and
+Android controller.**
 
-DRIFT is an ESP32-S3 + PCM5102A instrument for ambient, noise, drone, IDM,
-dub, techno, DnB and psy-trance.
-The ESP32-C3 Super Mini remains buildable as a best-effort fallback; dense
-factory scenes are not guaranteed on C3.
-The current firmware provides a sample-accurate transport, an optional metronome that is silent by default,
-independent two-oscillator Harmonic voices with Poly, Mono/Legato and latched
-Drone modes (two in Balanced Space, three in Wide Harmony), two editable sample-offset Harmonic sequencer lanes, a root/scale
-harmonic field with optional MIDI quantization and user-scale editing, exact ratio
-intervals, detune and dissonance, long envelopes,
-band-limited saw/square waves, a resonant multimode filter, filter envelope, drift
-and optional sync/fold/drive, a synthesized stereo Texture engine with two
-independent noise colours, resonant filter paths, dust/crackle, slow random
-movement and two scheduler lanes, a four-voice Percussion engine with Pulse/Kick,
-Noise/Snare, Metal/Hat and Modal/Ping models and four more scheduler lanes,
-Euclidean masks, event probability, bounded velocity variation, ratchets, swing and
-signed microtiming across all eight lanes, four independent A/B/C/D pattern
-variations with bar-aligned manual and seeded probabilistic switching, a
-non-destructive seeded generative overlay with global and per-lane locks, a
-shared stereo delay with independent
-Harmonic, Texture and Percussion sends, ping-pong and multi-tap modes, filtered
-feedback and interpolated time modulation, a four-line half-rate FDN reverb with
-damping and modulated stereo tails, a protected master stage with soft saturation,
-Master Volume and a fixed ceiling, a twenty-source eight-slot modulation matrix with
-four LFOs, random walks, triggered sample-and-hold, sequencer values and MIDI CC,
-six smoothed performance macros for Density, Motion, Tension, Space, Dirt and
-Chaos, a complete volatile Scene snapshot with atomic validated recall, BLE-MIDI channels 1, 2 and 10, Serial and
-Bluetooth control, live diagnostics, a diagnostic stereo tone, and
-offline tone/drone/texture/percussion renderers built from the same DSP source as
-the firmware. The dependency-free
-browser application, built from modules under `web/src/` into the single
-self-contained document `web/dist/index.html`, exposes the same controls and
-diagnostics over Web Bluetooth and Web Serial.
+[![CI](https://img.shields.io/github/actions/workflow/status/psyriccio/esp_amb/ci.yml?branch=main&label=CI)](https://github.com/psyriccio/esp_amb/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/psyriccio/esp_amb?include_prereleases&label=release)](https://github.com/psyriccio/esp_amb/releases)
+
+![The DRIFT Perform workspace in the browser controller](docs/media/perform.png)
+
+DRIFT is an ESP32-S3 + PCM5102A instrument for ambient, noise, drone, IDM, dub,
+techno, DnB and psy-trance. The firmware synthesizes every sound on the chip;
+the controller is a dependency-free web surface that also ships as a native
+desktop application and an Android app. It talks to the instrument over
+Bluetooth LE, Web Serial or BLE-MIDI, and the instrument keeps playing if the
+control link drops. The ESP32-C3 Super Mini remains buildable as a best-effort
+fallback; dense factory scenes are not guaranteed on C3.
+
+## Highlights
+
+- **114 factory Scenes** in seven groups: Original, Ambient / Drone, IDM, Dub,
+  Techno, DnB and Psy-Trance, plus eight user slots and a JSON archive.
+- **Two-oscillator Harmonic voices** with Poly, Mono/Legato and latched Drone
+  modes, a root/scale field, exact-ratio intervals, detune and dissonance.
+- **Stereo Texture and four-voice Percussion engines** across eight sequencer
+  lanes, with Euclidean masks, probability, ratchets, swing and microtiming.
+- **A/B/C/D pattern variations** and a non-destructive seeded generative
+  overlay with global and per-lane locks.
+- **Stereo delay, FDN reverb and a protected master stage** with soft
+  saturation, a fixed ceiling and one authoritative Master Volume.
+- **A 20-source, 8-slot modulation matrix**, four LFOs and six smoothed
+  performance macros: Density, Motion, Tension, Space, Dirt and Chaos.
+- **Sample-accurate transport**, versioned STATE, live diagnostics, a diagnostic
+  stereo tone and BLE-MIDI on channels 1, 2 and 10.
+- **Browser, Windows, Linux and Android controllers** built from the same
+  dependency-free surface, with no CDN or runtime network dependency.
+
+| Sequencer | Sound | FX & Mod |
+|---|---|---|
+| ![Sequencer workspace](docs/media/sequencer.png) | ![Sound workspace](docs/media/sound.png) | ![FX and modulation workspace](docs/media/fx.png) |
+
+## Documentation map
+
+| I want to… | Read |
+|---|---|
+| Wire the DAC, LED and board | [Hardware](#hardware) |
+| Build and flash the firmware | [Build and flash](#build-and-flash) |
+| Run the controller in a browser | [Browser control](#browser-control) |
+| Install the desktop or Android app | [Windows](#windows-desktop-application) · [Linux](#linux-desktop-application) · [Android](#android-application) |
+| Understand the synthesis engine | [Harmonic performance](#harmonic-performance) · [Texture engine](#texture-engine) · [Percussion engine](#percussion-engine) |
+| Connect MIDI or Serial | [Serial control](#serial-control) · [Control protocol](#control-protocol) |
+| Contribute a change | [CONTRIBUTING.md](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) |
+| Build or verify a release | [Release engineering](#release-engineering) · [RELEASE.md](RELEASE.md) |
+| Report a security problem | [SECURITY.md](SECURITY.md) |
+
+## Project status
+
+Firmware **0.26.0** / protocol **23** / Scene schema **1.1** is a release
+candidate. The 25-test host DSP suite and the 258-test browser/application suite
+pass, both embedded environments compile, and the 114 factory Scenes render
+deterministically. Physical listening, a long BLE/MIDI soak and the subjective
+stereo review remain open; measured gate evidence is recorded in
+[RELEASE.md](RELEASE.md).
+
+<details>
+<summary>Full feature list</summary>
+
+The firmware provides a sample-accurate transport, an optional metronome that is
+silent by default, independent two-oscillator Harmonic voices with Poly,
+Mono/Legato and latched Drone modes (two in Balanced Space, three in Wide
+Harmony), two editable sample-offset Harmonic sequencer lanes, a root/scale
+harmonic field with optional MIDI quantization and user-scale editing, exact
+ratio intervals, detune and dissonance, long envelopes, band-limited saw/square
+waves, a resonant multimode filter, filter envelope, drift and optional
+sync/fold/drive, a synthesized stereo Texture engine with two independent noise
+colours, resonant filter paths, dust/crackle, slow random movement and two
+scheduler lanes, a four-voice Percussion engine with Pulse/Kick, Noise/Snare,
+Metal/Hat and Modal/Ping models and four more scheduler lanes, Euclidean masks,
+event probability, bounded velocity variation, ratchets, swing and signed
+microtiming across all eight lanes, four independent A/B/C/D pattern variations
+with bar-aligned manual and seeded probabilistic switching, a non-destructive
+seeded generative overlay with global and per-lane locks, a shared stereo delay
+with independent Harmonic, Texture and Percussion sends, ping-pong and multi-tap
+modes, filtered feedback and interpolated time modulation, a four-line half-rate
+FDN reverb with damping and modulated stereo tails, a protected master stage with
+soft saturation, Master Volume and a fixed ceiling, a twenty-source eight-slot
+modulation matrix with four LFOs, random walks, triggered sample-and-hold,
+sequencer values and MIDI CC, six smoothed performance macros for Density,
+Motion, Tension, Space, Dirt and Chaos, a complete volatile Scene snapshot with
+atomic validated recall, BLE-MIDI channels 1, 2 and 10, Serial and Bluetooth
+control, live diagnostics, a diagnostic stereo tone, and offline
+tone/drone/texture/percussion renderers built from the same DSP source as the
+firmware. The dependency-free browser application, built from modules under
+`web/src/` into the single self-contained document `web/dist/index.html`, exposes
+the same controls and diagnostics over Web Bluetooth and Web Serial.
+
+</details>
 
 ## Safety, warranty and licensing
 
@@ -62,7 +123,9 @@ licence before installation, and the Linux deb installs all three files.
 **Contributions.** Contributions are accepted under Apache-2.0 without an
 additional contributor licence agreement. By submitting a change you confirm
 that you have the right to license it under those terms. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). Please report security problems through
+the private process in [SECURITY.md](SECURITY.md), never in a public issue.
 
 **Project names.** The Apache-2.0 licence covers the software. It does not
 grant permission to use the names "DRIFT" or "DRIFT Controller", the project
@@ -1430,20 +1493,26 @@ events when enabled. Other channels are ignored.
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
-It has four jobs:
+It has six jobs:
 
 - **Frontend** installs dependencies with `npm ci`, builds
   `web/dist/index.html`, checks that the artifact is self-contained and runs
-  the complete `npm test` suite.
+  the complete `npm test` suite on Linux and Windows.
 - **Licence inventory** installs the Rust toolchain, caches the cargo registry
   and the Rust build output, builds the artifact once and runs
   `npm run check:licenses`. The check regenerates the inventory from
   `package-lock.json` and `cargo metadata --locked` and fails if
   `THIRD_PARTY_NOTICES.md` or the required component lists have drifted.
 - **Rust shell** installs the Tauri system libraries on Ubuntu, then checks
-  formatting, compilation and clippy with warnings denied for `src-tauri`.
+  formatting, compilation and clippy with warnings denied for `src-tauri` on
+  Linux and Windows.
 - **Linux bundles** builds the AppImage and deb on Ubuntu 24.04 with
   `npm run tauri:build:linux` and uploads both packages.
+- **Host DSP tests** configures `tests/host` with CMake and Ninja and runs all
+  25 C tests with `ctest`, using the same DSP sources as the firmware.
+- **Firmware** compiles both `esp32s3` and `esp32c3` in the pinned
+  `espressif/idf:v6.1` container with PlatformIO 6.2.0, using the same command
+  as the release workflow.
 
 The gate needs no Bluetooth adapter, no instrument and no signing secrets; the
 shell is compiled unsigned. The same commands run locally from the repository
@@ -1459,6 +1528,9 @@ npm run check:licenses
 npm run check:rust:fmt
 npm run check:rust:check
 npm run check:rust:clippy
+cmake -S tests/host -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-host
+ctest --test-dir build-host --output-on-failure
 ```
 
 The licence inventory reads the local cargo registry and the lockfile. On a
@@ -1730,7 +1802,7 @@ The current host/browser suite covers:
 - lane chunk encoding, transport, Harmonic parameter and diagnostics state encoding;
 - chunked state reassembly, fault formatting and reconnect without Stop.
 
-Firmware 0.26.0 / protocol 23 passes 25/25 host tests and 256/256 browser/app
+Firmware 0.26.0 / protocol 23 passes 25/25 host tests and 258/258 browser/app
 tests with the 114-scene catalog. Protocol and browser factory tests accept ID
 113 and reject ID 114 for both load and copy.
 

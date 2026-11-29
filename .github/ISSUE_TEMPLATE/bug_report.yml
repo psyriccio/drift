@@ -1,0 +1,107 @@
+name: Bug report
+description: Report a reproducible problem in the firmware, the controller or the documentation.
+title: "[Bug]: "
+labels:
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        Do **not** report security vulnerabilities here. Use the
+        [security policy](https://github.com/psyriccio/esp_amb/security/policy)
+        instead. Remove serial numbers, personal paths and secrets from logs.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the actual behaviour and how it differs from what you expected.
+      placeholder: The instrument stops scheduling notes after a Scene load.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest reliable sequence that shows the problem.
+      placeholder: |
+        1. Flash firmware 0.26.0 to an ESP32-S3 N16R8.
+        2. Connect over Bluetooth in the browser controller.
+        3. Load factory scene 12.
+        4. Press Play.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Firmware / audio engine
+        - Firmware / Bluetooth or Serial control
+        - Browser controller
+        - Windows controller
+        - Linux controller
+        - Android controller
+        - Build, release or CI
+        - Documentation
+        - Hardware wiring
+    validations:
+      required: true
+
+  - type: input
+    id: firmware-version
+    attributes:
+      label: Firmware version
+      description: Shown in the controller's About dialog, the release tag or HELLO_REPLY.
+      placeholder: "0.26.0 (protocol 23)"
+    validations:
+      required: true
+
+  - type: input
+    id: controller-version
+    attributes:
+      label: Controller version and platform
+      placeholder: "0.1.2, Windows 11, Chrome 140"
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      description: Board, flash/PSRAM, DAC and power supply.
+      placeholder: "ESP32-S3-DevKitC-1 N16R8, PCM5102A, USB 5 V"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and evidence
+      description: Serial log, browser console, Diagnostics screenshot or a rendered WAV.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and the README.
+          required: true
+        - label: I removed secrets, personal paths and device identifiers from this report.
+          required: true
+        - label: I understand that DRIFT is provided without warranty.
+          required: true

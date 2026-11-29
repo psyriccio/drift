@@ -694,7 +694,9 @@ test("the Pages job deploys the staged browser site", () => {
 test("the CI workflow also parses and keeps its existing shape", () => {
   const parsed = parseYaml(readText(".github/workflows/ci.yml"));
   assert.deepEqual(Object.keys(parsed.jobs).sort(), [
+    "firmware",
     "frontend",
+    "host-tests",
     "licences",
     "linux-bundles",
     "rust",
